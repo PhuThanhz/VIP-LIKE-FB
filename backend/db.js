@@ -25,14 +25,21 @@ function loadAccountsCache() {
   return [];
 }
 
+let lastAccountsCacheJson = null;
+
 function saveAccountsCache(accounts) {
-  // Always save to accounts_cache.json as durable local backup
+  // Always save to accounts_cache.json as durable local backup (skip disk I/O if unchanged)
   try {
+    const payload = JSON.stringify(accounts);
+    if (payload === lastAccountsCacheJson) return false;
     const tmp = `${ACCOUNTS_CACHE_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(accounts, null, 2), 'utf8');
+    fs.writeFileSync(tmp, payload, 'utf8');
     fs.renameSync(tmp, ACCOUNTS_CACHE_FILE);
+    lastAccountsCacheJson = payload;
+    return true;
   } catch (e) {
     console.warn('[DB Cache] ⚠️ Could not save accounts_cache.json:', e.message);
+    return false;
   }
 }
 
@@ -857,6 +864,7 @@ async function ensureBuffLogsTable(p) {
       already_liked_count INT DEFAULT 0,
       failed_count INT DEFAULT 0,
       comment_count INT DEFAULT 0,
+      customer_tag VARCHAR(64) NULL,
       details LONGTEXT,
       created_at DATETIME(3) NOT NULL,
       INDEX idx_buff_logs_created (created_at),
@@ -864,6 +872,18 @@ async function ensureBuffLogsTable(p) {
       INDEX idx_logs_type_time (run_type, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  // Migrate existing tables created before customer_tag existed
+  if (p?.driver === 'sqlite' && p?.raw) {
+    try {
+      const cols = p.raw.prepare('PRAGMA table_info(buff_logs)').all();
+      if (!cols.some((c) => c.name === 'customer_tag')) {
+        p.raw.exec("ALTER TABLE buff_logs ADD COLUMN customer_tag TEXT DEFAULT ''");
+        p.raw.exec('CREATE INDEX IF NOT EXISTS idx_buff_logs_customer ON buff_logs (customer_tag, created_at)');
+      }
+    } catch (_) {}
+  } else {
+    await p.query('ALTER TABLE buff_logs ADD COLUMN customer_tag VARCHAR(64) NULL').catch(() => {});
+  }
   buffLogsTableReady = true;
 }
 
@@ -879,15 +899,22 @@ function loadBuffLogsCache() {
   return [];
 }
 
+let lastBuffLogsCacheJson = null;
+
 function saveBuffLogsCache(logs) {
-  // Always save to buff_logs_cache.json as durable local backup
+  // Always save to buff_logs_cache.json as durable local backup (skip disk I/O if unchanged)
   try {
     const sorted = [...logs].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    const payload = JSON.stringify(sorted.slice(0, BUFF_LOGS_CACHE_MAX));
+    if (payload === lastBuffLogsCacheJson) return false;
     const tmp = `${BUFF_LOGS_CACHE_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(sorted.slice(0, BUFF_LOGS_CACHE_MAX)), 'utf8');
+    fs.writeFileSync(tmp, payload, 'utf8');
     fs.renameSync(tmp, BUFF_LOGS_CACHE_FILE);
+    lastBuffLogsCacheJson = payload;
+    return true;
   } catch (e) {
     console.warn('[BuffLogs Cache] ⚠️ Could not save buff_logs_cache.json:', e.message);
+    return false;
   }
 }
 
@@ -914,6 +941,7 @@ function normalizeBuffLog(log) {
     alreadyLikedCount: toInt(log.alreadyLikedCount),
     failedCount: toInt(log.failedCount),
     commentCount: toInt(log.commentCount),
+    customerTag: log.customerTag ? String(log.customerTag).trim().slice(0, 60) : '',
     details: Array.isArray(log.details) ? log.details : [],
   };
 }
@@ -941,6 +969,7 @@ function rowToBuffLog(row) {
     alreadyLikedCount: row.alreadyLikedCount,
     failedCount: row.failedCount,
     commentCount: row.commentCount,
+    customerTag: row.customerTag ? String(row.customerTag).trim() : '',
     details: Array.isArray(details) ? details : [],
   };
 }
@@ -948,7 +977,7 @@ function rowToBuffLog(row) {
 async function upsertBuffLogsToMysql(p, logs) {
   if (logs.length === 0) return;
   await ensureBuffLogsTable(p);
-  const placeholders = logs.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+  const placeholders = logs.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
   const params = logs.flatMap((l) => [
     l.id,
     l.type,
@@ -962,20 +991,21 @@ async function upsertBuffLogsToMysql(p, logs) {
     l.alreadyLikedCount,
     l.failedCount,
     l.commentCount,
+    l.customerTag || '',
     JSON.stringify(l.details),
     new Date(l.createdAt),
   ]);
   await p.query(
     `INSERT INTO buff_logs
       (id, run_type, target_url, reaction_type, engagement_mode, account_name, total_pages, target_likes,
-       success_count, already_liked_count, failed_count, comment_count, details, created_at)
+       success_count, already_liked_count, failed_count, comment_count, customer_tag, details, created_at)
      VALUES ${placeholders}
      ON DUPLICATE KEY UPDATE
        run_type = VALUES(run_type), target_url = VALUES(target_url), reaction_type = VALUES(reaction_type),
        engagement_mode = VALUES(engagement_mode), account_name = VALUES(account_name),
        total_pages = VALUES(total_pages), target_likes = VALUES(target_likes), success_count = VALUES(success_count),
        already_liked_count = VALUES(already_liked_count), failed_count = VALUES(failed_count),
-       comment_count = VALUES(comment_count), details = VALUES(details), created_at = VALUES(created_at)`,
+       comment_count = VALUES(comment_count), customer_tag = VALUES(customer_tag), details = VALUES(details), created_at = VALUES(created_at)`,
     params
   );
 }
@@ -1020,11 +1050,11 @@ async function getBuffLogs(optionsOrLimit = 500, summaryOnlyArg = false) {
       ? `id, run_type as type, target_url as targetUrl, reaction_type as reactionType,
          engagement_mode as engagementMode, account_name as accountName, total_pages as totalPages, target_likes as targetLikes,
          success_count as successCount, already_liked_count as alreadyLikedCount,
-         failed_count as failedCount, comment_count as commentCount, created_at as createdAt`
+         failed_count as failedCount, comment_count as commentCount, customer_tag as customerTag, created_at as createdAt`
       : `id, run_type as type, target_url as targetUrl, reaction_type as reactionType,
          engagement_mode as engagementMode, account_name as accountName, total_pages as totalPages, target_likes as targetLikes,
          success_count as successCount, already_liked_count as alreadyLikedCount,
-         failed_count as failedCount, comment_count as commentCount, details, created_at as createdAt`;
+         failed_count as failedCount, comment_count as commentCount, customer_tag as customerTag, details, created_at as createdAt`;
 
     let sql = `SELECT ${selectCols} FROM buff_logs`;
     const params = [];
@@ -1064,6 +1094,41 @@ async function getBuffLogs(optionsOrLimit = 500, summaryOnlyArg = false) {
 }
 
 /**
+ * Gets buff_logs summaries within [startDate, endDate) (without heavy JSON details)
+ * for accurate weekly / period reporting across the full database.
+ */
+async function getBuffLogsBetween(startDate, endDate, { pool: overridePool = null } = {}) {
+  const start = startDate instanceof Date ? startDate : new Date(startDate);
+  const end = endDate instanceof Date ? endDate : new Date(endDate);
+  try {
+    const p = overridePool || getPool();
+    await ensureBuffLogsTable(p);
+    if (!overridePool) await flushPendingBuffLogs(p).catch(() => {});
+    const [rows] = await p.query(
+      `SELECT id, run_type as type, target_url as targetUrl, reaction_type as reactionType,
+        engagement_mode as engagementMode, account_name as accountName, total_pages as totalPages, target_likes as targetLikes,
+        success_count as successCount, already_liked_count as alreadyLikedCount,
+        failed_count as failedCount, comment_count as commentCount, customer_tag as customerTag, created_at as createdAt
+       FROM buff_logs
+       WHERE created_at >= ? AND created_at < ?
+       ORDER BY created_at DESC, id DESC`,
+      [start, end]
+    );
+    return rows.map((r) => ({ ...r, details: [] }));
+  } catch (err) {
+    console.warn('[DB] ⚠️ Error reading buff_logs range, falling back to cache:', err.message);
+    const sMs = start.getTime();
+    const eMs = end.getTime();
+    return loadBuffLogsCache()
+      .filter((l) => {
+        const t = l?.createdAt ? new Date(l.createdAt).getTime() : NaN;
+        return Number.isFinite(t) && t >= sMs && t < eMs;
+      })
+      .map(({ _pending, ...l }) => ({ ...l, details: [] }));
+  }
+}
+
+/**
  * Gets the full details of a run by ID (including JSON details)
  */
 async function getBuffLogById(id) {
@@ -1075,7 +1140,7 @@ async function getBuffLogById(id) {
       `SELECT id, run_type as type, target_url as targetUrl, reaction_type as reactionType,
         engagement_mode as engagementMode, account_name as accountName, total_pages as totalPages, target_likes as targetLikes,
         success_count as successCount, already_liked_count as alreadyLikedCount,
-        failed_count as failedCount, comment_count as commentCount, details, created_at as createdAt
+        failed_count as failedCount, comment_count as commentCount, customer_tag as customerTag, details, created_at as createdAt
        FROM buff_logs WHERE id = ? LIMIT 1`,
       [id]
     );
@@ -1122,6 +1187,59 @@ async function clearBuffLogs() {
   await p.query('DELETE FROM buff_logs');
   saveBuffLogsCache([]);
   return { success: true };
+}
+
+/**
+ * Removes aged operational logs & interaction history older than `retentionDays` (default 60, min 7)
+ * so SQLite/MySQL tables and local caches do not grow unbounded over months of operation.
+ */
+async function pruneOldData({ retentionDays = parseInt(process.env.LOG_RETENTION_DAYS || '60', 10) || 60, pool: overridePool = null } = {}) {
+  const parsedDays = parseInt(retentionDays, 10);
+  const safeDays = Number.isFinite(parsedDays) ? Math.max(7, parsedDays) : 60;
+  const cutoffDate = new Date(Date.now() - safeDays * 86400_000);
+  const cutoffStr = cutoffDate.toISOString().replace('T', ' ').slice(0, 23);
+
+  const p = overridePool || getPool();
+  await ensureBuffLogsTable(p).catch(() => {});
+
+  const deleteOlder = async (table) => {
+    try {
+      const [res] = await p.execute(`DELETE FROM ${table} WHERE created_at < ?`, [cutoffStr]);
+      return Number(res?.affectedRows || 0);
+    } catch (_) {
+      return 0;
+    }
+  };
+
+  const deletedLogs = await deleteOlder('buff_logs');
+  const deletedHistory = await deleteOlder('buff_history');
+  const deletedNotifications = await deleteOlder('telegram_notifications');
+
+  // Keep local JSON cache aligned with retention cutoff
+  try {
+    const cutoffMs = cutoffDate.getTime();
+    const cached = loadBuffLogsCache();
+    const kept = cached.filter((l) => {
+      const t = l?.createdAt ? new Date(l.createdAt).getTime() : Date.now();
+      return Number.isNaN(t) || t >= cutoffMs;
+    });
+    if (kept.length !== cached.length) saveBuffLogsCache(kept);
+  } catch (_) {}
+
+  if (p?.driver === 'sqlite' && p?.raw && (deletedLogs > 0 || deletedHistory > 0 || deletedNotifications > 0)) {
+    try {
+      p.raw.exec('PRAGMA optimize; PRAGMA wal_checkpoint(TRUNCATE);');
+    } catch (_) {}
+  }
+
+  return {
+    success: true,
+    retentionDays: safeDays,
+    cutoff: cutoffStr,
+    deletedLogs,
+    deletedHistory,
+    deletedNotifications,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1510,9 +1628,11 @@ module.exports = {
   loadLicensesCache,
   saveLicensesCache,
   getBuffLogs,
+  getBuffLogsBetween,
   getBuffLogById,
   saveBuffLogs,
   clearBuffLogs,
+  pruneOldData,
   ensureTelegramTable,
   saveTelegramNotification,
   getTelegramNotifications,

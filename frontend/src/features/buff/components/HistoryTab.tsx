@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { App, Button, Card, Col, Dropdown, Input, Row, Select, Table, Tag } from 'antd';
+import React, { lazy, Suspense, useMemo, useState } from 'react';
+import { App, Button, Card, Col, Dropdown, Input, Row, Segmented, Select, Table, Tag, Tooltip } from 'antd';
 import type { BuffLogEntry } from '../types';
 import { CopyOutlined, ExportOutlined, HistoryOutlined, MoreOutlined, PlayCircleOutlined, RedoOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { REACTIONS } from '../constants';
 import { TableSkeleton } from '../../../components/common/SaaSLoadingSkeleton';
 import api from '../../../config/axios';
 import { getLogCounts } from '../utils';
+const WeeklyReportPanel = lazy(() => import('./WeeklyReportPanel'));
 
 export interface HistoryTabProps {
   buffLogs: BuffLogEntry[];
@@ -40,6 +41,7 @@ export default function HistoryTab({
   const [logFilterType, setLogFilterType] = useState<'ALL' | 'SINGLE' | 'BATCH' | 'QUEUE'>('ALL');
   const [logFilterVia, setLogFilterVia] = useState<string>('ALL');
   const [logFilterResult, setLogFilterResult] = useState<'ALL' | 'CLEAN' | 'UNVERIFIED' | 'FAILED'>('ALL');
+  const [historyView, setHistoryView] = useState<'LOGS' | 'WEEKLY'>('LOGS');
 
   const logViaOptions = useMemo(
     () => Array.from(new Set(buffLogs.map((l) => l.accountName).filter(Boolean) as string[])).sort(),
@@ -153,8 +155,57 @@ export default function HistoryTab({
   };
 
 
+  const daily7Kpi = useMemo(() => {
+    const days: Array<{ key: string; label: string; success: number; failed: number; runs: number }> = [];
+    const byKey = new Map<string, { success: number; failed: number; runs: number }>();
+    const now = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const label = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const bucket = { success: 0, failed: 0, runs: 0 };
+      byKey.set(key, bucket);
+      days.push({ key, label, ...bucket });
+    }
+    for (const log of buffLogs) {
+      if (!log.createdAt) continue;
+      const d = new Date(log.createdAt);
+      if (Number.isNaN(d.getTime())) continue;
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const target = byKey.get(key);
+      if (!target) continue;
+      const c = getLogCounts(log);
+      target.success += c.success;
+      target.failed += c.failed;
+      target.runs += 1;
+    }
+    const merged = days.map((d) => ({ ...d, ...(byKey.get(d.key) || { success: 0, failed: 0, runs: 0 }) }));
+    const maxSuccess = Math.max(1, ...merged.map((d) => d.success + d.failed));
+    const totalSuccess = merged.reduce((s, d) => s + d.success, 0);
+    const totalFailed = merged.reduce((s, d) => s + d.failed, 0);
+    const rate = totalSuccess + totalFailed > 0 ? Math.round((totalSuccess / (totalSuccess + totalFailed)) * 100) : 100;
+    return { days: merged, maxSuccess, totalSuccess, rate };
+  }, [buffLogs]);
+
   return (
               <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <Segmented<'LOGS' | 'WEEKLY'>
+                    value={historyView}
+                    onChange={setHistoryView}
+                    options={[
+                      { value: 'LOGS', label: 'Nhật ký chi tiết' },
+                      { value: 'WEEKLY', label: 'Báo cáo tuần' },
+                    ]}
+                  />
+                </div>
+
+                {historyView === 'WEEKLY' ? (
+                  <Suspense fallback={<TableSkeleton rows={4} columns={4} />}>
+                    <WeeklyReportPanel />
+                  </Suspense>
+                ) : (
+                <>
                 {/* Metric Summary Cards */}
                 <Row gutter={[12, 12]}>
                   <Col xs={12} sm={6}>
@@ -188,6 +239,48 @@ export default function HistoryTab({
                     </div>
                   </Col>
                 </Row>
+
+                {/* 7-Day KPI Mini Bar Chart */}
+                {buffLogs.length > 0 && (
+                  <div className="app-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="shrink-0">
+                      <div className="text-xs font-semibold text-slate-200">Hiệu suất 7 ngày qua</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
+                        <b className="text-emerald-300">{daily7Kpi.totalSuccess}</b> like · tỷ lệ thành công{' '}
+                        <b className="text-sky-300">{daily7Kpi.rate}%</b>
+                      </div>
+                    </div>
+                    <div className="flex-1 grid grid-cols-7 gap-2 items-end h-14 pt-1">
+                      {daily7Kpi.days.map((d) => {
+                        const total = d.success + d.failed;
+                        const hPct = total > 0 ? Math.max(12, Math.round((total / daily7Kpi.maxSuccess) * 100)) : 6;
+                        const okPct = total > 0 ? Math.round((d.success / total) * 100) : 100;
+                        return (
+                          <Tooltip
+                            key={d.key}
+                            title={`${d.label}: ${d.success} thành công · ${d.failed} lỗi (${d.runs} lượt)`}
+                          >
+                            <div className="flex flex-col items-center gap-1 h-full justify-end cursor-default">
+                              <div className="w-full max-w-[28px] h-9 flex items-end justify-center bg-white/[0.03] rounded-md overflow-hidden">
+                                <div
+                                  className="w-full rounded-t-sm transition-all"
+                                  style={{
+                                    height: `${hPct}%`,
+                                    background:
+                                      total === 0
+                                        ? 'rgba(148,163,184,0.16)'
+                                        : `linear-gradient(to top, rgba(16,185,129,0.85) ${okPct}%, rgba(244,63,94,0.75) ${okPct}%)`,
+                                  }}
+                                />
+                              </div>
+                              <span className="text-[10px] font-mono text-slate-500 leading-none">{d.label}</span>
+                            </div>
+                          </Tooltip>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Filter and Actions Bar */}
                 <Card className="app-surface p-0">
@@ -526,6 +619,7 @@ export default function HistoryTab({
                     />
                   </Card>
                 )}
+              </>)}
               </div>
   );
 }

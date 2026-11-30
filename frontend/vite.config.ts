@@ -25,7 +25,7 @@ export default defineConfig(({ command }) => ({
     port: 5188,
     proxy: {
       '/api': {
-        target: 'http://localhost:3100',
+        target: process.env.VITE_WORKER_BASE_URL || 'http://localhost:3100',
         changeOrigin: true,
       },
       '/spring-api': {

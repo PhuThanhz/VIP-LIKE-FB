@@ -1,29 +1,74 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { WORKER_BASE_URL } from '../../../config/axios';
 import { useVisibleInterval } from '../../../hooks/useVisibleInterval';
 import type { BuffMonitor } from '../types';
 
+/**
+ * Shared JSON polling helper:
+ * - Prevents overlapping in-flight requests if the backend is busy
+ * - Aborts pending requests on unmount
+ * - Commits state only when the serialized payload actually changed
+ */
+function usePolledResource<T>(
+  url: string,
+  extract: (data: any) => T | null,
+  onCommit: (next: T) => void,
+  intervalMs: number
+) {
+  const lastJsonRef = useRef<string>('');
+  const inFlightRef = useRef<boolean>(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const extractRef = useRef(extract);
+  extractRef.current = extract;
+  const commitRef = useRef(onCommit);
+  commitRef.current = onCommit;
+
+  const refetch = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const res = await axios.get(url, { signal: controller.signal });
+      const next = extractRef.current(res.data);
+      if (next !== null) {
+        const sig = JSON.stringify(next);
+        if (sig !== lastJsonRef.current) {
+          lastJsonRef.current = sig;
+          commitRef.current(next);
+        }
+      }
+    } catch {
+      // Ignore canceled / transient polling errors
+    } finally {
+      inFlightRef.current = false;
+      if (abortRef.current === controller) abortRef.current = null;
+    }
+  }, [url]);
+
+  useEffect(() => {
+    refetch();
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, [refetch]);
+
+  useVisibleInterval(refetch, intervalMs);
+  return refetch;
+}
+
 /** Buff queue: every 3s while a post is running, 8s when idle; stops while the tab is hidden */
 export function useBuffQueue() {
   const [queueItems, setQueueItems] = useState<any[]>([]);
-
-  const fetchBuffQueue = useCallback(async () => {
-    try {
-      const res = await axios.get(`${WORKER_BASE_URL}/api/buff-queue/list`);
-      if (res.data?.success) {
-        setQueueItems(res.data.queue || []);
-      }
-    } catch {}
-  }, []);
-
-  // Depends only on the "a post is running" flag (boolean), not on the queueItems array:
-  // previously each fetch created a new array → effect re-ran → fetched immediately → endless API call loop.
   const queueHasRunning = queueItems.some((i) => i.status === 'RUNNING');
-  useEffect(() => {
-    fetchBuffQueue();
-  }, [fetchBuffQueue]);
-  useVisibleInterval(fetchBuffQueue, queueHasRunning ? 3000 : 8000);
+
+  const fetchBuffQueue = usePolledResource<any[]>(
+    `${WORKER_BASE_URL}/api/buff-queue/list`,
+    (data) => (data?.success ? data.queue || [] : null),
+    setQueueItems,
+    queueHasRunning ? 3000 : 8000
+  );
 
   return { queueItems, fetchBuffQueue };
 }
@@ -33,20 +78,18 @@ export function useBuffMonitors() {
   const [monitors, setMonitors] = useState<BuffMonitor[]>([]);
   const [postHunterPaused, setPostHunterPaused] = useState<boolean>(false);
 
-  const fetchBuffMonitors = useCallback(async () => {
-    try {
-      const res = await axios.get(`${WORKER_BASE_URL}/api/buff-monitors`);
-      if (res.data?.success) {
-        setMonitors(res.data.monitors || []);
-        setPostHunterPaused(Boolean(res.data.postHunterPaused));
-      }
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    fetchBuffMonitors();
-  }, [fetchBuffMonitors]);
-  useVisibleInterval(fetchBuffMonitors, 15000);
+  const fetchBuffMonitors = usePolledResource<{ paused: boolean; monitors: BuffMonitor[] }>(
+    `${WORKER_BASE_URL}/api/buff-monitors`,
+    (data) =>
+      data?.success
+        ? { paused: Boolean(data.postHunterPaused), monitors: data.monitors || [] }
+        : null,
+    (next) => {
+      setMonitors(next.monitors);
+      setPostHunterPaused(next.paused);
+    },
+    15000
+  );
 
   return { monitors, postHunterPaused, setPostHunterPaused, fetchBuffMonitors };
 }
@@ -55,24 +98,20 @@ export function useBuffMonitors() {
 export function useBmOverview() {
   const [bmOverview, setBmOverview] = useState<any>(null);
 
-  const fetchBmOverview = useCallback(async () => {
-    try {
-      const res = await axios.get(`${WORKER_BASE_URL}/api/buff-vias/overview`);
-      if (res.data?.success) {
-        setBmOverview({
-          ...(res.data.bmHealth || {}),
-          antiOverlap: res.data.antiOverlap || { totalTrackedPosts: 0, totalProtectedInteractions: 0 },
-          system: res.data.system || { isEmergencyStopped: false, telegramConfigured: false },
-          stats: res.data.stats || {},
-        });
-      }
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    fetchBmOverview();
-  }, [fetchBmOverview]);
-  useVisibleInterval(fetchBmOverview, 15000);
+  const fetchBmOverview = usePolledResource<any>(
+    `${WORKER_BASE_URL}/api/buff-vias/overview`,
+    (data) =>
+      data?.success
+        ? {
+            ...(data.bmHealth || {}),
+            antiOverlap: data.antiOverlap || { totalTrackedPosts: 0, totalProtectedInteractions: 0 },
+            system: data.system || { isEmergencyStopped: false, telegramConfigured: false },
+            stats: data.stats || {},
+          }
+        : null,
+    setBmOverview,
+    15000
+  );
 
   return { bmOverview, fetchBmOverview };
 }
@@ -89,9 +128,9 @@ export function useSystemSettings() {
     maxDailyPageActions: 25,
   });
 
-  const fetchSettings = useCallback(async () => {
+  const fetchSettings = useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await axios.get(`${WORKER_BASE_URL}/api/buff-settings`);
+      const res = await axios.get(`${WORKER_BASE_URL}/api/buff-settings`, { signal });
       if (res.data?.success && res.data.settings) {
         setSystemSettings(res.data.settings);
       }
@@ -99,7 +138,9 @@ export function useSystemSettings() {
   }, []);
 
   useEffect(() => {
-    fetchSettings();
+    const controller = new AbortController();
+    fetchSettings(controller.signal);
+    return () => controller.abort();
   }, [fetchSettings]);
 
   return { systemSettings, setSystemSettings, fetchSettings };

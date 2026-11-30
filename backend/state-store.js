@@ -62,12 +62,15 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
     }
   }
 
+const COMPACT_KEYS = new Set(['page_post_registry', 'pages_cache', 'buff_history', 'buff_queue', 'post_url_aliases']);
+
   function writeFile(key, value) {
     // Always persist to local JSON file so standalone desktop app survives restarts without MySQL
     try {
       const fp = filePath(key);
       const tmp = `${fp}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf-8');
+      const payload = COMPACT_KEYS.has(key) ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+      fs.writeFileSync(tmp, payload, 'utf-8');
       fs.renameSync(tmp, fp);
     } catch (_) {}
   }

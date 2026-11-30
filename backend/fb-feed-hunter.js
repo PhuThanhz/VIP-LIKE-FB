@@ -311,7 +311,10 @@ async function defaultRemoveFacebookLoginOverlays(page) {
 
 async function huntFacebookFeed(params, deps = {}) {
   const removeFacebookLoginOverlays = deps.removeFacebookLoginOverlays || defaultRemoveFacebookLoginOverlays;
-  const { groupUrl, limit = 20, cookieString, dateFrom, dateTo, keyword, sortViral, minReactions = 0, excludeUrls = [], excludeIds = [], excludeSnippets = [] } = params || {};
+  const { groupUrl, sourceType = '', limit = 20, cookieString, dateFrom, dateTo, keyword, sortViral, minReactions = 0, excludeUrls = [], excludeIds = [], excludeSnippets = [], signal = null } = params || {};
+  if (signal?.aborted) {
+    return { status: 499, body: { success: false, aborted: true, error: 'Đã hủy lượt quét theo yêu cầu.' } };
+  }
   const trimmedKeyword = keyword ? String(keyword).trim() : '';
 
   // Chuyển danh sách bài trùng sang Set O(1) để tra cứu siêu tốc, không bị lag event loop khi có hàng nghìn bài cũ
@@ -341,7 +344,16 @@ async function huntFacebookFeed(params, deps = {}) {
   let rawUrl = String(groupUrl || '').trim();
   let normalizedGroupUrl = rawUrl;
   const isGlobalSearch = !rawUrl && Boolean(trimmedKeyword);
-  const pageTarget = (!rawUrl || /^\d+$/.test(rawUrl)) ? null : detectPageTarget(rawUrl);
+  const explicitSource = String(sourceType || '').toUpperCase();
+  const isBareNumeric = /^\d+$/.test(rawUrl);
+  let pageTarget = null;
+  if (rawUrl && explicitSource === 'PAGE' && !/\/groups\//i.test(rawUrl)) {
+    pageTarget = isBareNumeric
+      ? { pageId: rawUrl, slug: '', url: `https://www.facebook.com/profile.php?id=${rawUrl}` }
+      : detectPageTarget(rawUrl);
+  } else if (rawUrl && explicitSource !== 'GROUP' && !isBareNumeric) {
+    pageTarget = detectPageTarget(rawUrl);
+  }
   const isPage = Boolean(pageTarget);
 
   if (isGlobalSearch) {
@@ -405,6 +417,8 @@ async function huntFacebookFeed(params, deps = {}) {
 
   // Dùng context từ browserPool (chung process Chromium) thay vì chromium.launch() riêng mỗi lần quét.
   let releaseContext = null;
+  let scanAborted = Boolean(signal?.aborted);
+  let abortListener = null;
   try {
     const acquired = await browserPool.acquireContext({
       userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
@@ -415,6 +429,9 @@ async function huntFacebookFeed(params, deps = {}) {
     }
     releaseContext = acquired.release;
     const context = acquired.context;
+    if (signal?.aborted) {
+      return { status: 499, body: { success: false, aborted: true, error: 'Đã hủy lượt quét theo yêu cầu.' } };
+    }
 
     let cUserId = '';
     if (cookieString && String(cookieString).trim().length > 0) {
@@ -457,12 +474,21 @@ async function huntFacebookFeed(params, deps = {}) {
       console.warn('[FB_Group_Hunter] 💥 Trang quét bị crash — dừng cuộn, trả về các bài đã thu được.');
       page.close().catch(() => { });
     });
+    abortListener = () => {
+      scanAborted = true;
+      console.log('[FB_Group_Hunter] 🛑 Nhận tín hiệu hủy quét — đóng trang ngay.');
+      page.close().catch(() => { });
+    };
+    if (signal) {
+      if (signal.aborted) abortListener();
+      else signal.addEventListener('abort', abortListener, { once: true });
+    }
     var huntWatchdog = setTimeout(() => {
       if (page.isClosed()) return;
       console.warn('[FB_Group_Hunter] ⏱️ Watchdog: quét quá hạn chót + 60s (trang bị treo) — đóng trang, trả về các bài đã thu được.');
       page.close().catch(() => { });
     }, Math.max(10_000, scanDeadline - Date.now() + 60_000));
-    const pageGone = () => pageCrashed || page.isClosed();
+    const pageGone = () => pageCrashed || scanAborted || page.isClosed();
     const safeWait = (ms) => (pageGone() ? Promise.resolve() : page.waitForTimeout(ms).catch(() => { }));
 
     // Tăng tốc: Chặn nạp các tài nguyên nặng (video streaming chunks, fonts, tracking pixels) để lướt siêu tốc
@@ -660,6 +686,10 @@ async function huntFacebookFeed(params, deps = {}) {
     for (let round = 0; round < maxScrollRounds && countTowardsLimit() < maxItems; round++) {
       try {
       const prevSize = collectedItemsMap.size;
+      if (scanAborted) {
+        stopReason = 'ABORTED';
+        break;
+      }
       if (pageGone()) {
         stopReason = 'PAGE_CRASHED';
         break;
@@ -1363,6 +1393,10 @@ async function huntFacebookFeed(params, deps = {}) {
       // Chờ Facebook query GraphQL batch tiếp theo
       await safeWait(stagnantCount > 0 ? 1800 : 900);
       } catch (roundErr) {
+        if (scanAborted) {
+          stopReason = 'ABORTED';
+          break;
+        }
         // Trang crash / bị watchdog đóng giữa vòng → giữ các bài đã thu được thay vì báo lỗi toàn bộ.
         if (pageGone() || /crash|closed|Target page/i.test(roundErr?.message || '')) {
           stopReason = 'PAGE_CRASHED';
@@ -1371,6 +1405,10 @@ async function huntFacebookFeed(params, deps = {}) {
         }
         throw roundErr;
       }
+    }
+
+    if (scanAborted) {
+      return { status: 499, body: { success: false, aborted: true, error: 'Đã hủy lượt quét theo yêu cầu.' } };
     }
 
     if (isPage && (!groupTitle || /^(?:Facebook|Facebook Group|Thông báo)$/i.test(groupTitle))) {
@@ -1471,9 +1509,13 @@ async function huntFacebookFeed(params, deps = {}) {
     } };
 
   } catch (err) {
+    if (scanAborted) {
+      return { status: 499, body: { success: false, aborted: true, error: 'Đã hủy lượt quét theo yêu cầu.' } };
+    }
     console.error('[FB_Group_Hunter] ❌ Lỗi quét Group:', err.message);
     return { status: 500, body: { success: false, error: `Lỗi khi quét Facebook: ${err.message}` } };
   } finally {
+    if (signal && abortListener) signal.removeEventListener('abort', abortListener);
     if (typeof huntWatchdog !== 'undefined') clearTimeout(huntWatchdog);
     await releaseContext?.();
   }

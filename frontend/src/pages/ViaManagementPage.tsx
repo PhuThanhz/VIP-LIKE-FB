@@ -386,6 +386,7 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
 
   // Proxy health check state
   const [testingProxyVias, setTestingProxyVias] = useState<Set<number>>(new Set());
+  const [isTestingAllProxies, setIsTestingAllProxies] = useState(false);
   const [viaProxyHealthMap, setViaProxyHealthMap] = useState<
     Record<number, { success: boolean; latencyMs?: number; ip?: string; country?: string; error?: string }>
   >({});
@@ -743,6 +744,43 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
         next.delete(record.id);
         return next;
       });
+    }
+  };
+
+  // Batch test all Vias that have a configured proxy
+  const handleTestAllProxies = async () => {
+    const withProxy = motherVias.filter((v) => Boolean(v.proxyUrl && v.proxyUrl.trim()));
+    if (withProxy.length === 0) {
+      message.info('Chưa có Via nào gắn Proxy riêng để kiểm tra.');
+      return;
+    }
+    setIsTestingAllProxies(true);
+    setTestingProxyVias(new Set(withProxy.map((v) => v.id)));
+    message.loading({ content: `Đang kiểm tra ${withProxy.length} Proxy...`, key: 'batchProxyTest', duration: 30 });
+    try {
+      const res = await api.post('/proxy/test-batch', {
+        items: withProxy.map((v) => ({ id: v.id, proxyUrl: v.proxyUrl })),
+      });
+      if (res.data?.success && Array.isArray(res.data.results)) {
+        const patch: Record<number, any> = {};
+        for (const r of res.data.results) {
+          patch[r.id] = r;
+        }
+        setViaProxyHealthMap((prev) => ({ ...prev, ...patch }));
+        const { live = 0, total = res.data.results.length, dead = 0 } = res.data.summary || {};
+        if (dead === 0) {
+          message.success({ content: `Tất cả ${live}/${total} Proxy đều LIVE!`, key: 'batchProxyTest', duration: 4 });
+        } else {
+          message.warning({ content: `Kiểm tra xong ${total} Proxy: ${live} LIVE · ${dead} lỗi.`, key: 'batchProxyTest', duration: 5 });
+        }
+      } else {
+        message.error({ content: res.data?.error || 'Không kiểm tra được Proxy', key: 'batchProxyTest' });
+      }
+    } catch (e: any) {
+      message.error({ content: `Lỗi kiểm tra Proxy: ${e.response?.data?.error || e.message}`, key: 'batchProxyTest' });
+    } finally {
+      setTestingProxyVias(new Set());
+      setIsTestingAllProxies(false);
     }
   };
 
@@ -1488,200 +1526,196 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
         );
       },
     },
-    {
-      title: 'Fanpage',
-      key: 'pages',
-      render: (_: any, record: MotherViaAccount) => {
-        const uid = record.uid;
-        const isScanning = scanningUids.has(uid);
-        const totalCount = record.totalUniquePagesCount || record.scannedPages.length;
-        const parts = [
-          `${record.scannedPages.length} scanned`,
-          record.dbPages.length > 0 ? `${record.dbPages.length} saved` : '',
-          record.dbGroups.length > 0 ? `${record.dbGroups.length} groups` : '',
-        ].filter(Boolean);
+      {
+        title: 'Fanpage',
+        key: 'pages',
+        width: 220,
+        render: (_: any, record: MotherViaAccount) => {
+          const uid = record.uid;
+          const isScanning = scanningUids.has(uid);
+          const totalCount = record.totalUniquePagesCount || record.scannedPages.length;
+          const parts = [
+            `${record.scannedPages.length} đã quét`,
+            record.dbPages.length > 0 ? `${record.dbPages.length} đã lưu` : '',
+            record.dbGroups.length > 0 ? `${record.dbGroups.length} nhóm` : '',
+          ].filter(Boolean);
 
-        return (
-          <div className="space-y-1.5 py-0.5">
-            <div className="text-sm text-slate-300 tabular-nums">{parts.join(' · ')}</div>
-            <div className="flex items-center gap-1">
-              <Tooltip title="Mở trình duyệt để quét các Fanpage mà Via này quản lý">
-                <Button
-                  size="small"
-                  type="primary"
-                  loading={isScanning}
-                  onClick={() => rowHandlersRef.current.handleScanPagesForVia(record)}
-                >
-                  {isScanning ? 'Đang quét...' : 'Quét Page'}
-                </Button>
-              </Tooltip>
-              <Button
-                size="small"
-                type="text"
-                onClick={() => {
-                  setSelectedMotherVia(record);
-                  setIsPageDrawerOpen(true);
-                  setDrawerActiveTab('scanned');
-                }}
-                className="text-slate-300"
-              >
-                Xem ({totalCount})
-              </Button>
-              <Tooltip title="Dán thủ công danh sách ID / link Fanpage cho riêng Via này">
+          return (
+            <div className="space-y-1.5 py-0.5">
+              <div className="text-xs text-slate-300 tabular-nums whitespace-nowrap">{parts.join(' · ')}</div>
+              <div className="flex items-center gap-1 flex-nowrap whitespace-nowrap">
+                <Tooltip title="Mở trình duyệt để quét các Fanpage mà Via này quản lý">
+                  <Button
+                    size="small"
+                    type="primary"
+                    loading={isScanning}
+                    onClick={() => rowHandlersRef.current.handleScanPagesForVia(record)}
+                  >
+                    {isScanning ? 'Đang quét...' : 'Quét Page'}
+                  </Button>
+                </Tooltip>
                 <Button
                   size="small"
                   type="text"
                   onClick={() => {
                     setSelectedMotherVia(record);
                     setIsPageDrawerOpen(true);
-                    setIsAddingManualToDrawer(true);
+                    setDrawerActiveTab('scanned');
                   }}
                   className="text-slate-300"
                 >
-                  Thêm
+                  Xem ({totalCount})
+                </Button>
+                <Tooltip title="Dán thủ công danh sách ID / link Fanpage cho riêng Via này">
+                  <Button
+                    size="small"
+                    type="text"
+                    onClick={() => {
+                      setSelectedMotherVia(record);
+                      setIsPageDrawerOpen(true);
+                      setIsAddingManualToDrawer(true);
+                    }}
+                    className="text-slate-300"
+                  >
+                    Thêm
+                  </Button>
+                </Tooltip>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        title: 'Proxy',
+        key: 'proxyUrl',
+        width: 170,
+        render: (_: any, record: MotherViaAccount) => {
+          const val = record.proxyUrl;
+          const health = viaProxyHealthMap[record.id];
+          const isTesting = testingProxyVias.has(record.id);
+
+          if (!val) return <span className="text-xs text-slate-500 whitespace-nowrap">Mạng của máy</span>;
+          return (
+            <div className="leading-tight">
+              <div className="flex items-center gap-2 whitespace-nowrap">
+                <Tooltip title={val}>
+                  <span className="text-xs text-slate-300 truncate max-w-[115px] tabular-nums">
+                    {val.replace(/:[^:]+@/, ':***@').replace(/^[a-z0-9]+:\/\//i, '').slice(0, 18)}
+                  </span>
+                </Tooltip>
+                <Button
+                  size="small"
+                  type="link"
+                  loading={isTesting}
+                  onClick={() => rowHandlersRef.current.handleTestViaProxy(record)}
+                  className="p-0 h-auto text-xs"
+                >
+                  Kiểm tra
+                </Button>
+              </div>
+              {health && (
+                <div className={`text-[11px] mt-1 whitespace-nowrap ${health.success ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {health.success ? `Hoạt động · ${health.latencyMs}ms${health.country ? ` · ${health.country}` : ''}` : 'Không kết nối được'}
+                </div>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        title: 'Trạng thái',
+        key: 'tokenStatus',
+        width: 205,
+        render: (_: any, record: MotherViaAccount) => {
+          const isLive = record.tokenStatus === 'OK';
+          const isTesting = testingCookieIds.has(record.id);
+          const statusText = isLive
+            ? 'Hoạt động'
+            : record.tokenStatus === 'CHECKPOINT'
+            ? 'Checkpoint'
+            : 'Hết hạn';
+          return (
+            <div className="flex items-center justify-between gap-2 whitespace-nowrap">
+              <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${isLive ? 'text-emerald-400' : 'text-rose-400'}`}>
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isLive ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                {statusText}
+              </span>
+              <Tooltip title="Kiểm tra Cookie của Via này còn sống không">
+                <Button
+                  size="small"
+                  icon={<SafetyCertificateOutlined className="text-sky-400" />}
+                  loading={isTesting}
+                  onClick={() => rowHandlersRef.current.handleTestViaLive(record)}
+                  className="!text-[11px] !h-6 !px-2"
+                >
+                  Kiểm tra
                 </Button>
               </Tooltip>
             </div>
-          </div>
-        );
+          );
+        },
       },
-    },
-    {
-      title: 'Proxy',
-      key: 'proxyUrl',
-      width: 190,
-      render: (_: any, record: MotherViaAccount) => {
-        const val = record.proxyUrl;
-        const health = viaProxyHealthMap[record.id];
-        const isTesting = testingProxyVias.has(record.id);
-
-        if (!val) return <span className="text-sm text-slate-500">Mạng của máy</span>;
-        return (
-          <div className="leading-tight">
-            <div className="flex items-center gap-2">
-              <Tooltip title={val}>
-                <span className="text-sm text-slate-300 truncate max-w-[120px] tabular-nums">
-                  {val.replace(/:[^:]+@/, ':***@').replace(/^[a-z0-9]+:\/\//i, '').slice(0, 18)}
-                </span>
+      {
+        title: '',
+        key: 'actions',
+        align: 'right',
+        width: 135,
+        render: (_: any, record: MotherViaAccount) => (
+          <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+            <Button size="small" onClick={() => rowHandlersRef.current.handleOpenUpdateCookieModal(record)}>
+              Đổi Cookie
+            </Button>
+            <Popconfirm
+              title={`Xóa tài khoản Via [${record.pageName}]?`}
+              description="Via và các Fanpage liên kết sẽ bị xóa khỏi hệ thống."
+              onConfirm={() => rowHandlersRef.current.handleDeleteVia(record)}
+              okText="Xóa"
+              cancelText="Hủy"
+              okButtonProps={{ danger: true }}
+            >
+              <Tooltip title="Xóa Via">
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<DeleteOutlined />}
+                  className="text-slate-500 hover:!text-rose-400"
+                  aria-label="Xóa Via"
+                />
               </Tooltip>
-              <Button
-                size="small"
-                type="link"
-                loading={isTesting}
-                onClick={() => rowHandlersRef.current.handleTestViaProxy(record)}
-                className="p-0 h-auto text-xs"
-              >
-                Kiểm tra
-              </Button>
-            </div>
-            {health && (
-              <div className={`text-xs mt-1 ${health.success ? 'text-emerald-400' : 'text-rose-400'}`}>
-                {health.success ? `Hoạt động · ${health.latencyMs}ms${health.country ? ` · ${health.country}` : ''}` : 'Không kết nối được'}
-              </div>
-            )}
+            </Popconfirm>
           </div>
-        );
+        ),
       },
-    },
-    {
-      title: 'Trạng thái',
-      key: 'tokenStatus',
-      width: 150,
-      render: (_: any, record: MotherViaAccount) => {
-        const isLive = record.tokenStatus === 'OK';
-        const isTesting = testingCookieIds.has(record.id);
-        const statusText = isLive
-          ? 'Đang hoạt động'
-          : record.tokenStatus === 'CHECKPOINT'
-          ? 'Checkpoint'
-          : 'Hết hạn';
-        return (
-          <div className="flex items-center gap-2">
-            <span className={`inline-flex items-center gap-1.5 text-sm ${isLive ? 'text-emerald-400' : 'text-rose-400'}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${isLive ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-              {statusText}
-            </span>
-            <Tooltip title="Kiểm tra Cookie của Via này còn sống không">
-              <Button
-                size="small"
-                type="dashed"
-                icon={<SafetyCertificateOutlined className="text-cyan-400" />}
-                loading={isTesting}
-                onClick={() => rowHandlersRef.current.handleTestViaLive(record)}
-                className="!text-[11px] !h-6 !px-2 text-cyan-300 border-cyan-800/80 bg-cyan-950/20 hover:border-cyan-500 hover:text-cyan-200"
-              >
-                Kiểm tra hạn
-              </Button>
-            </Tooltip>
-          </div>
-        );
-      },
-    },
-    {
-      title: '',
-      key: 'actions',
-      align: 'right',
-      width: 150,
-      render: (_: any, record: MotherViaAccount) => (
-        <div className="flex items-center justify-end gap-1">
-          <Button size="small" onClick={() => rowHandlersRef.current.handleOpenUpdateCookieModal(record)}>
-            Đổi Cookie
-          </Button>
-          <Popconfirm
-            title={`Xóa tài khoản Via [${record.pageName}]?`}
-            description="Via và các Fanpage liên kết sẽ bị xóa khỏi hệ thống."
-            onConfirm={() => rowHandlersRef.current.handleDeleteVia(record)}
-            okText="Xóa"
-            cancelText="Hủy"
-            okButtonProps={{ danger: true }}
-          >
-            <Tooltip title="Xóa Via">
-              <Button
-                size="small"
-                type="text"
-                icon={<DeleteOutlined />}
-                className="text-slate-500 hover:!text-rose-400"
-                aria-label="Xóa Via"
-              />
-            </Tooltip>
-          </Popconfirm>
-        </div>
-      ),
-    },
     ],
     [scanningUids, testingCookieIds, testingProxyVias, viaProxyHealthMap]
   );
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto pb-20">
+    <div className="space-y-5 max-w-[1440px] mx-auto pb-20">
       {/* Title + quick actions */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="min-w-0">
           <h2 className="text-lg font-semibold text-slate-100 m-0">Tài khoản Via</h2>
-          <p className="text-xs text-slate-400 m-0 mt-1">
-            Thêm Cookie của Via, hệ thống sẽ tự quét các Fanpage mà nó quản lý.
+          <p className="text-xs text-slate-400 m-0 mt-0.5">
+            Quản lý Cookie, Proxy &amp; Fanpage.
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
           <Button
-            type="primary"
-            icon={<SafetyCertificateOutlined className="text-cyan-200" />}
+            icon={<SafetyCertificateOutlined className="text-emerald-400" />}
             loading={isCheckingAllVias}
             onClick={handleCheckAllViasLive}
-            className="!bg-cyan-600 hover:!bg-cyan-500 font-semibold shadow-md"
             title="Kiểm tra Cookie của mọi tài khoản Via còn hiệu lực không"
           >
-            🩺 Kiểm tra hạn Cookie (Tất cả Via)
+            Kiểm tra Cookie
           </Button>
           <Button
-            loading={loading}
-            onClick={() => {
-              onRefresh();
-              loadCachedPages();
-              message.success('Đã làm mới danh sách Via');
-            }}
+            icon={<GlobalOutlined className="text-sky-400" />}
+            loading={isTestingAllProxies}
+            onClick={handleTestAllProxies}
+            title="Kiểm tra kết nối & ping tất cả Proxy đang gắn trên Via"
           >
-            Làm mới
+            Test Proxy
           </Button>
           {onNavigateToBuff && <Button onClick={onNavigateToBuff}>Sang Buff Like</Button>}
           <Button
@@ -1976,13 +2010,13 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
           </div>
 
           {/* Search box & Refresh */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
             <Input
               placeholder="Tìm theo tên Via, UID hoặc Fanpage..."
               prefix={<SearchOutlined className="text-slate-400" />}
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              className="w-72 bg-slate-950 border-slate-700/80 text-slate-100 text-xs rounded-xl h-9 hover:border-slate-600"
+              className="w-full sm:w-64 text-xs rounded-xl h-9"
               allowClear
             />
             <Button
@@ -1992,7 +2026,7 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
                 loadCachedPages();
               }}
               loading={loading}
-              className="bg-slate-900 border-slate-700 text-slate-200 text-xs rounded-xl h-9 hover:border-slate-500"
+              className="text-xs rounded-xl h-9 shrink-0"
             >
               Làm mới
             </Button>
@@ -2004,8 +2038,9 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
           dataSource={filteredMotherVias}
           rowKey="uid"
           loading={loading}
+          scroll={{ x: 860 }}
           pagination={{ pageSize: 10, showSizeChanger: true }}
-          className="border border-slate-800/80 rounded-xl overflow-hidden"
+          className="border border-white/[0.07] rounded-xl overflow-hidden"
           locale={{
             emptyText: (
               <div className="py-12 flex flex-col items-center justify-center space-y-3">

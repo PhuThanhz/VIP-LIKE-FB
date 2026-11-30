@@ -6,6 +6,8 @@
 
 const { performance, monitorEventLoopDelay } = require('perf_hooks');
 const os = require('os');
+const browserPool = require('./browser-pool');
+const viaHealth = require('./via-health');
 
 class TelemetryEngine {
   constructor(options = {}) {
@@ -206,6 +208,8 @@ class TelemetryEngine {
         activeTasksCount: this.serverContext.activeBuffTaskIds ? this.serverContext.activeBuffTaskIds.size : 0,
         activeSessionsCount: this.serverContext.activeLiveBuffSessions ? this.serverContext.activeLiveBuffSessions.size : 0,
       },
+      browserPool: browserPool.stats(),
+      viaHealth: viaHealth.getSnapshot(),
     };
   }
 }

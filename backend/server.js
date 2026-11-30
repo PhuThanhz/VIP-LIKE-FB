@@ -14,6 +14,11 @@ require('dotenv').config();
 const db = require('./db');
 const store = require('./state-store');
 const fbBuffTool = require('./fb-buff-tool');
+const browserPool = require('./browser-pool');
+const viaHealth = require('./via-health');
+const { getWeekWindow, buildWeeklyReport } = require('./weekly-report');
+const { createKpiCoordinator } = require('./kpi-coordinator');
+const { isInQuietHours, getNextActiveTimeMs, getQuietHoursStatus } = require('./quiet-hours');
 const {
   isEmergencyStopped,
   setEmergencyStop,
@@ -79,9 +84,66 @@ function loadBuffQueue() {
   return store.write('buff_queue', { items: [] });
 }
 
+let syncQueueMysqlTimer = null;
+let pendingQueueMysqlData = null;
+
 function saveBuffQueue(queueData) {
   store.write('buff_queue', queueData);
-  syncBuffQueueToMysql(queueData).catch(() => {});
+  pendingQueueMysqlData = queueData;
+  if (syncQueueMysqlTimer) return;
+  syncQueueMysqlTimer = setTimeout(() => {
+    syncQueueMysqlTimer = null;
+    const latest = pendingQueueMysqlData;
+    pendingQueueMysqlData = null;
+    if (latest) syncBuffQueueToMysql(latest).catch(() => {});
+  }, 500);
+  syncQueueMysqlTimer.unref?.();
+}
+
+const TERMINAL_QUEUE_STATUSES = new Set(['COMPLETED', 'PARTIAL', 'FAILED', 'STOPPED', 'CANCELLED', 'DEAD_LETTER']);
+
+async function pruneCompletedQueueItems({ maxFinished = 150, maxAgeDays = 14 } = {}) {
+  try {
+    await syncCompletedQueueTasksToBuffLogs(true).catch(() => {});
+    const qd = loadBuffQueue();
+    const items = Array.isArray(qd?.items) ? qd.items : [];
+    if (items.length === 0) return 0;
+
+    const cutoffMs = Date.now() - Math.max(1, maxAgeDays) * 86400_000;
+    const activeItems = [];
+    const terminalItems = [];
+
+    for (const it of items) {
+      if (TERMINAL_QUEUE_STATUSES.has(it?.status)) {
+        terminalItems.push(it);
+      } else {
+        activeItems.push(it);
+      }
+    }
+
+    terminalItems.sort(
+      (a, b) =>
+        new Date(b.finishedAt || b.addedAt || 0).getTime() -
+        new Date(a.finishedAt || a.addedAt || 0).getTime()
+    );
+
+    const keptTerminal = [];
+    for (const it of terminalItems) {
+      const ts = new Date(it.finishedAt || it.addedAt || 0).getTime();
+      if (keptTerminal.length < maxFinished && (!ts || ts >= cutoffMs)) {
+        keptTerminal.push(it);
+      }
+    }
+
+    const prunedCount = items.length - (activeItems.length + keptTerminal.length);
+    if (prunedCount > 0) {
+      saveBuffQueue({ ...qd, items: [...activeItems, ...keptTerminal] });
+      console.log(`[Housekeeping] 🧹 Pruned ${prunedCount} old finished queue tasks (kept ${keptTerminal.length} recent finished, ${activeItems.length} active).`);
+    }
+    return prunedCount;
+  } catch (_) {
+    return 0;
+  }
 }
 
 // Fingerprints of each queue item written to MySQL (id → synced fields).
@@ -248,6 +310,7 @@ function recoverStaleRunningQueueTasks() {
 }
 
 let lastQueueSyncTime = 0;
+const syncedQueueLogSignatures = new Map();
 async function syncCompletedQueueTasksToBuffLogs(force = false) {
   const now = Date.now();
   if (!force && now - lastQueueSyncTime < 10000) return;
@@ -262,11 +325,16 @@ async function syncCompletedQueueTasksToBuffLogs(force = false) {
     if (finishedTasks.length === 0) return;
 
     const newLogs = [];
+    const pendingSigs = [];
     for (const t of finishedTasks) {
       const logId = 'log_' + t.id;
       const res = t.result || {};
       const successCount = typeof res.success === 'number' ? res.success : (Number(t.progress?.success ?? t.progressLikes) || 0);
       const failedCount = typeof res.failed === 'number' ? res.failed : (Number(t.progress?.failed) || 0);
+      const detailsLen = Array.isArray(t.pageDetails) ? t.pageDetails.length : 0;
+      const sig = `${t.status}|${successCount}|${failedCount}|${detailsLen}|${t.finishedAt || ''}`;
+      if (syncedQueueLogSignatures.get(logId) === sig) continue;
+
       const totalPages = typeof res.targetKpi === 'number' ? res.targetKpi : (t.targetLikes === 'ALL' ? (successCount + failedCount) : (Number(t.targetLikes) || 30));
       const alreadyLikedCount = Array.isArray(t.pageDetails)
         ? t.pageDetails.filter((d) => d.status === 'ALREADY_LIKED').length
@@ -286,6 +354,7 @@ async function syncCompletedQueueTasksToBuffLogs(force = false) {
         alreadyLikedCount,
         failedCount,
         commentCount: 0,
+        customerTag: t.customerTag || '',
         details: Array.isArray(t.pageDetails) && t.pageDetails.length > 0 ? t.pageDetails : (t.error ? [{
           pageName: 'Queue system',
           status: 'FAILED',
@@ -293,10 +362,14 @@ async function syncCompletedQueueTasksToBuffLogs(force = false) {
           time: new Date().toLocaleTimeString(),
         }] : []),
       });
+      pendingSigs.push([logId, sig]);
     }
 
     if (newLogs.length > 0) {
       await db.saveBuffLogs(newLogs);
+      for (const [logId, sig] of pendingSigs) {
+        syncedQueueLogSignatures.set(logId, sig);
+      }
     }
   } catch (err) {
     console.warn('[BuffLogs] ⚠️ Error syncing the completed queue to buff_logs:', err.message);
@@ -418,12 +491,33 @@ function getBuffParallelVias() {
  */
 function resolveSafeParallelVias(viaGroups, requestedParallel, sysSettings = {}) {
   const proxyPool = Array.isArray(sysSettings.proxyPool) ? sysSettings.proxyPool : [];
-  const hasPerViaProxy = viaGroups.every((g) => Boolean(g.proxyUrl));
-  if (proxyPool.length === 0 && !hasPerViaProxy) {
+  const proxiedCount = Array.isArray(viaGroups) ? viaGroups.filter((g) => Boolean(g?.proxyUrl)).length : 0;
+  if (proxyPool.length === 0 && proxiedCount < 2) {
     const capFromSettings = parseInt(sysSettings.buffParallelVias, 10) || 2;
     return Math.min(viaGroups.length, Math.max(1, Math.min(capFromSettings, 2)));
   }
   return Math.min(viaGroups.length, Math.max(1, parseInt(requestedParallel, 10) || 2));
+}
+
+function recordViaBuffOutcome(via, subResult, durationMs = 0, errMsg = '') {
+  if (!via || (!via.uid && !via.viaName)) return;
+  if (subResult?.cookieDead) {
+    viaHealth.recordFailure(via, subResult.isCheckpoint ? 'CHECKPOINT' : 'COOKIE_EXPIRED');
+    return;
+  }
+  if (subResult?.actionBlocked || (subResult?.consecutiveBlocks || 0) >= 3) {
+    viaHealth.recordFailure(via, 'RATE_LIMIT');
+    return;
+  }
+  if (errMsg) {
+    viaHealth.recordFailure(via, errMsg);
+    return;
+  }
+  const touched = (subResult?.success || 0) + (subResult?.alreadyLiked || 0);
+  if (touched > 0) {
+    const avgMs = Math.max(200, Math.round(durationMs / Math.max(1, touched)));
+    viaHealth.recordSuccess(via, avgMs);
+  }
 }
 
 function resolveDefaultDelayForMode(speedMode = 'NORMAL') {
@@ -1311,6 +1405,49 @@ app.post('/api/proxy/test', async (req, res) => {
   }
 });
 
+// Batch Proxy health & latency check (up to 40 proxies, 5 concurrent)
+app.post('/api/proxy/test-batch', async (req, res) => {
+  const rawItems = Array.isArray(req.body?.items)
+    ? req.body.items
+    : Array.isArray(req.body?.proxies)
+    ? req.body.proxies.map((p, idx) => ({ id: idx, proxyUrl: p }))
+    : [];
+  const validItems = rawItems
+    .filter((it) => it && typeof it.proxyUrl === 'string' && it.proxyUrl.trim())
+    .slice(0, 40);
+
+  if (validItems.length === 0) {
+    return res.status(400).json({ success: false, error: 'Không có Proxy nào để kiểm tra' });
+  }
+
+  try {
+    const results = [];
+    const CONCURRENCY = 5;
+    for (let i = 0; i < validItems.length; i += CONCURRENCY) {
+      const chunk = validItems.slice(i, i + CONCURRENCY);
+      const settled = await Promise.all(
+        chunk.map(async (item) => {
+          try {
+            const r = await fbBuffTool.testProxy(item.proxyUrl.trim(), 8000);
+            return { id: item.id, proxyUrl: item.proxyUrl.trim(), ...r };
+          } catch (err) {
+            return { id: item.id, proxyUrl: item.proxyUrl.trim(), success: false, error: err.message };
+          }
+        })
+      );
+      results.push(...settled);
+    }
+    const live = results.filter((r) => r.success).length;
+    return res.json({
+      success: true,
+      results,
+      summary: { total: results.length, live, dead: results.length - live },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Get the Proxy Pool from system settings
 app.get('/api/proxy-pool', (req, res) => {
   try {
@@ -1588,12 +1725,18 @@ app.post('/api/vias/update-cookie', requireAdmin, async (req, res) => {
     deadBuffVias.delete(targetUid);
     if (norm.uid) deadBuffVias.delete(norm.uid);
 
+    let autoTopUp = { count: 0, ids: [] };
+    if (loadBuffSettings().autoTopUpOnCookieUpdate) {
+      autoTopUp = requeuePartialTasks({ hours: 48 });
+    }
+
     console.log(`[ViaManager] 🔄 Saved the new Cookie for Via UID: ${targetUid}`);
     return res.json({
       success: true,
       message: `Saved the new Cookie for Via UID ${targetUid}`,
       detectedUid: norm.uid,
       cookieString: norm.cookie,
+      autoToppedUpCount: autoTopUp.count,
       ...(result?.dbSaved === false ? { warning: MYSQL_SAVE_WARNING } : {}),
     });
   } catch (err) {
@@ -1633,6 +1776,22 @@ app.get('/api/buff-logs/:id', async (req, res) => {
     const result = await db.getBuffLogById(req.params.id);
     if (!result) return res.status(404).json({ success: false, error: 'Engagement log not found' });
     return res.json({ success: true, log: result });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Weekly Buff Report: totals of distinct posts & likes for any calendar week (Mon–Sun, UTC+7)
+app.get('/api/buff-reports/weekly', async (req, res) => {
+  try {
+    await syncCompletedQueueTasksToBuffLogs(true).catch(() => {});
+    const dateStr = req.query.date ? String(req.query.date).trim() : null;
+    const weekOffset = req.query.weekOffset !== undefined ? parseInt(String(req.query.weekOffset), 10) || 0 : 0;
+    const customerTag = req.query.customerTag ? String(req.query.customerTag).trim() : '';
+    const win = getWeekWindow({ dateStr, weekOffset });
+    const logs = await db.getBuffLogsBetween(new Date(win.startMs), new Date(win.endMs));
+    const report = buildWeeklyReport(logs, { dateStr, weekOffset, customerTag }, normalizeFbPostUrl);
+    return res.json({ success: true, ...report });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -1842,6 +2001,7 @@ app.post('/api/buff-like', async (req, res) => {
     concurrency = 1,
     dripFeedMode = false,
     dripDurationMinutes = 30,
+    customerTag = '',
   } = req.body;
 
   if (!cookieString || !targetUrl) {
@@ -1980,6 +2140,7 @@ app.post('/api/buff-like', async (req, res) => {
         failedCount,
         engagementMode: enableComment ? (enableLike ? 'BOTH' : 'COMMENT_ONLY') : 'LIKE_ONLY',
         commentCount: result.details.filter((d) => d.commentStatus === 'SUCCESS').length,
+        customerTag: customerTag ? String(customerTag).trim().slice(0, 60) : '',
         accountName: 'Via Facebook',
         details: result.details,
       }).catch((e) => console.warn('[DB] ⚠️ Error auto-saving buff_logs from the server:', e.message));
@@ -2040,6 +2201,141 @@ app.get('/api/system/observability', async (req, res) => {
   }
 });
 
+app.post('/api/system/housekeeping', async (req, res) => {
+  try {
+    const retentionDays = req.body?.retentionDays ?? req.query?.retentionDays;
+    const result = await db.pruneOldData({ retentionDays });
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/system/backup', async (req, res) => {
+  try {
+    const accounts = await db.getSocialAccounts();
+    const pageAccesses = await db.getFacebookPageAccesses().catch(() => []);
+    const monitors = (loadBuffMonitors().monitors || []).map(({ seenPostUrls, postLog, ...rest }) => rest);
+    const settings = loadBuffSettings();
+    const pagesCache = typeof fbBuffTool.loadPagesCache === 'function' ? fbBuffTool.loadPagesCache() : {};
+    return res.json({
+      success: true,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        accounts,
+        pageAccesses,
+        monitors,
+        settings,
+        pagesCache,
+      },
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/system/restore', async (req, res) => {
+  try {
+    const payload = req.body?.data || req.body;
+    if (!payload || typeof payload !== 'object') {
+      return res.status(400).json({ success: false, error: 'File sao lưu không hợp lệ.' });
+    }
+
+    let importedVias = 0;
+    let importedPages = 0;
+    let importedMonitors = 0;
+
+    if (Array.isArray(payload.accounts) && payload.accounts.length > 0) {
+      const existing = await db.getSocialAccounts();
+      const existingUids = new Set(
+        existing
+          .map((a) => String(a.platformAccountId || (String(a.cookieString || a.accessToken || '').match(/c_user=([^;\s]+)/) || [])[1] || ''))
+          .filter(Boolean)
+      );
+      for (const acc of payload.accounts) {
+        if (!acc || (!acc.cookieString && !acc.accessToken)) continue;
+        const cookieStr = acc.cookieString || acc.accessToken || '';
+        const uid = String(acc.platformAccountId || (cookieStr.match(/c_user=([^;\s]+)/) || [])[1] || '');
+        if (uid && existingUids.has(uid)) continue;
+        await db.addSocialAccount({
+          userId: acc.userId || 1,
+          platform: acc.platform || 'FACEBOOK_PROFILE',
+          platformAccountId: uid,
+          cookieString: cookieStr,
+          pageName: acc.pageName || (uid ? `Via ${uid}` : 'Via'),
+          accountType: acc.accountType || 'PERSONAL_PROFILE_COOKIE',
+          proxyUrl: acc.proxyUrl || '',
+        });
+        if (uid) existingUids.add(uid);
+        importedVias++;
+      }
+    }
+
+    if (Array.isArray(payload.pageAccesses) && payload.pageAccesses.length > 0) {
+      const byVia = new Map();
+      for (const pg of payload.pageAccesses) {
+        const pid = String(pg.personalProfileId || '');
+        if (!pid || !pg.id) continue;
+        if (!byVia.has(pid)) byVia.set(pid, { profileName: pg.profileName || '', pages: [] });
+        byVia.get(pid).pages.push({ id: pg.id, name: pg.name, verified: pg.verificationStatus === 'VERIFIED' });
+      }
+      for (const [pid, group] of byVia.entries()) {
+        const r = await db.saveFacebookPageAccesses(group.pages, pid, group.profileName);
+        importedPages += Number(r?.count || group.pages.length);
+      }
+    }
+
+    if (payload.pagesCache && typeof payload.pagesCache === 'object' && typeof fbBuffTool.savePagesCache === 'function') {
+      const currentCache = fbBuffTool.loadPagesCache();
+      fbBuffTool.savePagesCache({ ...currentCache, ...payload.pagesCache });
+    }
+
+    if (Array.isArray(payload.monitors) && payload.monitors.length > 0) {
+      const monData = loadBuffMonitors();
+      const existingByUrl = new Set((monData.monitors || []).map((m) => String(m.targetUrl || '').trim().toLowerCase()));
+      for (const m of payload.monitors) {
+        const u = String(m?.targetUrl || '').trim().toLowerCase();
+        if (!u || existingByUrl.has(u)) continue;
+        monData.monitors.push({
+          ...m,
+          id: m.id || `mon_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        });
+        existingByUrl.add(u);
+        importedMonitors++;
+      }
+      if (importedMonitors > 0) saveBuffMonitors(monData);
+    }
+
+    if (payload.settings && typeof payload.settings === 'object') {
+      const merged = { ...loadBuffSettings(), ...payload.settings };
+      saveBuffSettings(merged);
+    }
+
+    return res.json({
+      success: true,
+      importedVias,
+      importedPages,
+      importedMonitors,
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+setTimeout(() => {
+  pruneCompletedQueueItems().catch(() => {});
+  db.pruneOldData().then((r) => {
+    if (r.deletedLogs || r.deletedHistory || r.deletedNotifications) {
+      console.log(`[Housekeeping] 🧹 Pruned old records (>${r.retentionDays}d): logs=${r.deletedLogs}, history=${r.deletedHistory}, notifs=${r.deletedNotifications}`);
+    }
+  }).catch(() => {});
+}, 45_000).unref?.();
+setInterval(() => {
+  pruneCompletedQueueItems().catch(() => {});
+  db.pruneOldData().catch(() => {});
+}, 24 * 60 * 60 * 1000).unref?.();
+
 app.get('/api/health', (req, res) => {
   const mem = process.memoryUsage();
   return res.json({
@@ -2070,6 +2366,22 @@ app.get('/api/readiness', async (req, res) => {
 // Get info on live Buff sessions running in the background
 // The frontend only runs multiple Via groups in parallel when the backend can enforce the KPI per run and stop the whole session
 const BUFF_LIVE_CAPABILITIES = ['RUN_KPI_CAP', 'STOP_ALL'];
+const liveRunKpiCoordinators = new Map();
+
+function getOrCreateLiveKpiCoordinator(coordKey, kpiGoal) {
+  if (!coordKey || !(kpiGoal > 0)) return null;
+  let coord = liveRunKpiCoordinators.get(coordKey);
+  if (!coord || coord.target !== kpiGoal) {
+    coord = createKpiCoordinator(kpiGoal);
+    // Keep map bounded in long-lived server sessions
+    if (liveRunKpiCoordinators.size > 50) {
+      const firstKey = liveRunKpiCoordinators.keys().next().value;
+      if (firstKey) liveRunKpiCoordinators.delete(firstKey);
+    }
+    liveRunKpiCoordinators.set(coordKey, coord);
+  }
+  return coord;
+}
 
 /**
  * Merges Via groups of the same run (sessionId "<runId>_g<n>", possibly running in parallel) into 1 session
@@ -2115,7 +2427,7 @@ function getMergedLiveSession(sess) {
     alreadyLiked,
     failed: sum('failed'),
     done: sum('done'),
-    percent: Math.min(100, Math.round(((success + alreadyLiked) / Math.max(1, total)) * 100)),
+    percent: Math.min(100, Math.round((success / Math.max(1, total)) * 100)),
     startedAt: times('startedAt').length ? new Date(Math.min(...times('startedAt'))).toISOString() : sess.startedAt,
     updatedAt: times('updatedAt').length ? new Date(Math.max(...times('updatedAt'))).toISOString() : sess.updatedAt,
     currentRunningPageName: group.filter((s) => s.status === 'RUNNING' && s.currentRunningPageName).map((s) => s.currentRunningPageName).join(' · '),
@@ -2127,8 +2439,18 @@ function getMergedLiveSession(sess) {
   };
 }
 
+function pruneStaleLiveBuffSessions(maxAgeMs = 30 * 60 * 1000) {
+  const cutoff = Date.now() - maxAgeMs;
+  for (const [k, s] of activeLiveBuffSessions.entries()) {
+    if (!s || (s.status !== 'RUNNING' && new Date(s.updatedAt || s.startedAt || 0).getTime() < cutoff)) {
+      activeLiveBuffSessions.delete(k);
+    }
+  }
+}
+
 app.get('/api/buff-live/active', (req, res) => {
   try {
+    pruneStaleLiveBuffSessions();
     const reqSessionId = req.query.sessionId;
     if (reqSessionId && activeLiveBuffSessions.has(reqSessionId)) {
       return res.json({ success: true, capabilities: BUFF_LIVE_CAPABILITIES, activeSession: activeLiveBuffSessions.get(reqSessionId) });
@@ -2236,6 +2558,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
     concurrency = 1,
     dripFeedMode = false,
     dripDurationMinutes = 30,
+    customerTag = '',
     clientSavesLog = false,
   } = req.body;
 
@@ -2293,10 +2616,14 @@ app.post('/api/buff-like-stream', async (req, res) => {
   const targetKpi = parseInt(kpiTarget || totalSelectedCount, 10) || selectedPages.length;
 
   // KPI for the WHOLE run: Via groups of the same run have sessionIds "<runId>_g<n>" and may run in parallel.
-  // Sum the successes of every group in the run → never overshoot the target, even if the browser reloads / disconnects.
+  // Atomic coordinator across every group in the run -> prevents concurrent Vias from overshooting the final like.
   const runKpi = parseInt(totalSelectedCount, 10) || 0;
   const runPrefix = /_g\d+$/.test(String(sessionKey)) ? String(sessionKey).replace(/_g\d+$/, '') : null;
+  const runCoordKey = runPrefix || String(sessionKey);
+  const effectiveLiveGoal = runPrefix && runKpi > 0 ? runKpi : targetKpi;
+  const liveKpiCoord = getOrCreateLiveKpiCoordinator(runCoordKey, effectiveLiveGoal);
   const runKpiReached = () => {
+    if (liveKpiCoord?.isReached()) return true;
     if (!runPrefix || runKpi <= 0) return false;
     let runSuccess = 0;
     for (const sess of activeLiveBuffSessions.values()) {
@@ -2441,7 +2768,10 @@ app.post('/api/buff-like-stream', async (req, res) => {
 
       const remainingForGroup = targetKpi > 0 ? Math.max(1, targetKpi - currentDone) : 0;
       const grpProxy = await resolveViaProxy(group.cookieString, group.proxyUrl || explicitProxy);
-      const subResult = await withBuffLane(group.laneUid, async (fence) => {
+      const laneStartedAt = Date.now();
+      let subResult = null;
+      try {
+        subResult = await withBuffLane(group.laneUid, async (fence) => {
         return await fbBuffTool.buffLikesWithPages(group.cookieString, targetUrl, {
           reactionType,
           selectedPages: group.pages,
@@ -2465,6 +2795,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
           dripDurationMinutes: parseInt(dripDurationMinutes, 10) || 30,
           fence,
           touch: fence?.touch,
+          reserveKpiSlot: liveKpiCoord?.isEnabled() ? () => liveKpiCoord.tryReserve() : null,
           // ONLY STOP WHEN THE USER CLICKS STOP, EMERGENCY STOP, THE LEASE EXPIRES OR THE KPI IS REACHED
           shouldStop: () => {
             const liveSess = activeLiveBuffSessions.get(sessionKey) || activeLiveBuffSession;
@@ -2563,6 +2894,11 @@ app.post('/api/buff-like-stream', async (req, res) => {
           },
         });
       });
+      recordViaBuffOutcome({ uid: group.laneUid, viaName: group.viaName }, subResult, Date.now() - laneStartedAt);
+      } catch (laneErr) {
+        recordViaBuffOutcome({ uid: group.laneUid, viaName: group.viaName }, null, Date.now() - laneStartedAt, laneErr?.message || 'STREAM_ERROR');
+        throw laneErr;
+      }
       if (subResult?.details) {
         allStreamDetails.push(
           ...subResult.details.map((d) => ({
@@ -2594,7 +2930,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
     const streamStartMs = activeLiveBuffSession?.startedAt ? new Date(activeLiveBuffSession.startedAt).getTime() : Date.now();
     const durationSec = Math.max(1, Math.round((Date.now() - streamStartMs) / 1000));
     const totalCount = selectedPages?.length || result?.total || 0;
-    const successCount = result?.successCount ?? (result?.details ? result.details.filter((d) => d.status === 'SUCCESS' || d.status === 'ALREADY_LIKED').length : 0);
+    const successCount = result?.successCount ?? (result?.details ? result.details.filter((d) => d.status === 'SUCCESS').length : 0);
     const failedCount = result?.failedCount ?? (result?.details ? result.details.filter((d) => d.status === 'ERROR' || d.status === 'FAILED' || d.status === 'NO_BUTTON').length : 0);
 
     let screenshotPath = null;
@@ -2640,6 +2976,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
         failedCount,
         engagementMode: enableComment ? (enableLike ? 'BOTH' : 'COMMENT_ONLY') : 'LIKE_ONLY',
         commentCount: result.details.filter((d) => d.commentStatus === 'SUCCESS').length,
+        customerTag: customerTag ? String(customerTag).trim().slice(0, 60) : '',
         accountName: 'Via Facebook',
         details: result.details,
       }).catch((e) => console.warn('[DB] ⚠️ Error auto-saving buff_logs from the stream:', e.message));
@@ -2665,21 +3002,51 @@ app.post('/api/buff-like-stream', async (req, res) => {
 
 // Buff View Video / Reels Facebook
 app.post('/api/buff-view', async (req, res) => {
-  const { targetUrl, targetViews = 10, concurrency = 2, watchTimeSeconds = 6, cookieString = null } = req.body;
-  if (!targetUrl) {
-    return res.status(400).json({ success: false, error: 'Missing targetUrl' });
+  const {
+    targetUrl,
+    targetViews = 10,
+    concurrency = 2,
+    watchTimeSeconds = 6,
+    cookieString = null,
+    viaId = null,
+  } = req.body || {};
+  if (!targetUrl || !String(targetUrl).trim()) {
+    return res.status(400).json({ success: false, error: 'Vui lòng nhập link Video hoặc Reels Facebook' });
   }
+
+  const ac = new AbortController();
+  const onClose = () => {
+    if (!res.writableEnded) ac.abort();
+  };
+  res.on('close', onClose);
+
   try {
-    const result = await fbBuffTool.buffViews(targetUrl, {
-      targetViews: parseInt(targetViews, 10) || 10,
-      concurrency: parseInt(concurrency, 10) || 2,
-      watchTimeSeconds: parseInt(watchTimeSeconds, 10) || 6,
-      cookieStr: cookieString,
+    let resolvedCookie = cookieString || null;
+    if (!resolvedCookie && viaId) {
+      const vias = await db.getLiveVias();
+      const found = vias.find((v) => String(v.id) === String(viaId));
+      if (found) resolvedCookie = found.cookieString;
+    }
+
+    const safeViews = Math.min(500, Math.max(1, parseInt(targetViews, 10) || 10));
+    const safeConcurrency = Math.min(6, Math.max(1, parseInt(concurrency, 10) || 2));
+    const safeWatchSec = Math.min(60, Math.max(3, parseInt(watchTimeSeconds, 10) || 6));
+
+    const result = await fbBuffTool.buffViews(String(targetUrl).trim(), {
+      targetViews: safeViews,
+      concurrency: safeConcurrency,
+      watchTimeSeconds: safeWatchSec,
+      cookieStr: resolvedCookie,
+      signal: ac.signal,
     });
+    if (res.writableEnded) return;
     return res.json({ success: true, result });
   } catch (err) {
     console.error('[Buff API] ❌ View Buff error:', err.message);
+    if (res.writableEnded) return;
     return res.status(500).json({ success: false, error: err.message });
+  } finally {
+    res.off('close', onClose);
   }
 });
 
@@ -2722,12 +3089,20 @@ function addBuffQueueTask(taskPayload) {
   }
 
   const delayMin = parseDelayMinutes(taskPayload.delayMinutes);
+  let runAfterMs = Date.now() + delayMin * 60 * 1000;
+  if (taskPayload.respectQuietHours) {
+    const sysSettings = loadBuffSettings();
+    if (sysSettings.autoQuietHoursEnabled) {
+      runAfterMs = getNextActiveTimeMs(sysSettings.autoQuietStart, sysSettings.autoQuietEnd, runAfterMs);
+    }
+  }
   const newTask = {
     id: `task_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
     idempotencyKey: taskPayload.idempotencyKey || null,
     source: taskPayload.source || 'MANUAL',
     monitorId: taskPayload.monitorId || null,
     monitorName: taskPayload.monitorName || null,
+    customerTag: taskPayload.customerTag ? String(taskPayload.customerTag).trim().slice(0, 60) : '',
     targetUrl: taskPayload.targetUrl,
     normalizedUrl: normUrl,
     targetLikes: parseTargetLikes(taskPayload.targetLikes),
@@ -2741,7 +3116,7 @@ function addBuffQueueTask(taskPayload) {
     dripFeedMode: Boolean(taskPayload.dripFeedMode),
     dripDurationMinutes: Number(taskPayload.dripDurationMinutes) || 20,
     addedAt: new Date().toISOString(),
-    runAfter: new Date(Date.now() + delayMin * 60 * 1000).toISOString(),
+    runAfter: new Date(runAfterMs).toISOString(),
     status: 'QUEUED',
     cookieString: taskPayload.cookieString || 'ALL_VIAS',
     attempts: 0,
@@ -2752,12 +3127,31 @@ function addBuffQueueTask(taskPayload) {
   return { task: newTask };
 }
 
+async function ensureQueueHasUsableVia(cookieString) {
+  const customCookie = cookieString && cookieString !== 'ALL_VIAS' ? String(cookieString) : '';
+  if (customCookie && /c_user=/.test(customCookie)) {
+    return { ok: true };
+  }
+  const liveVias = await db.getLiveVias();
+  if (!liveVias || liveVias.length === 0) {
+    return {
+      ok: false,
+      error: 'Chưa có tài khoản Via nào còn sống được lưu trong Quản lý Via (Database). Vui lòng vào Quản lý Via lưu Cookie trước khi thêm vào Hàng đợi!',
+    };
+  }
+  return { ok: true };
+}
+
 app.post('/api/buff-queue/add', async (req, res) => {
   try {
     if (!(await checkLicenseOrReject(req, res))) return;
 
     if (!req.body.targetUrl) {
       return res.status(400).json({ success: false, error: 'Missing targetUrl' });
+    }
+    const viaPreflight = await ensureQueueHasUsableVia(req.body.cookieString);
+    if (!viaPreflight.ok) {
+      return res.status(400).json({ success: false, error: viaPreflight.error });
     }
     const result = addBuffQueueTask(req.body);
     if (result.skipped) {
@@ -2889,6 +3283,53 @@ app.post('/api/buff-topup/run', async (req, res) => {
   }
 });
 
+function requeuePartialTasks({ ids = null, hours = 48 } = {}) {
+  const queueData = loadBuffQueue();
+  const idFilter = Array.isArray(ids) && ids.length > 0 ? new Set(ids.map((x) => String(x))) : null;
+  const minMs = hours > 0 ? Date.now() - hours * 3600_000 : 0;
+  const nowIso = new Date().toISOString();
+  const requeued = [];
+
+  for (const it of queueData.items || []) {
+    if (it.status !== 'PARTIAL') continue;
+    if (idFilter && !idFilter.has(String(it.id))) continue;
+    const itemMs = new Date(it.finishedAt || it.addedAt || 0).getTime();
+    if (!idFilter && minMs > 0 && itemMs > 0 && itemMs < minMs) continue;
+
+    const target = it.targetLikes === 'ALL' ? 0 : Number(it.targetLikes) || 30;
+    const got = Number(it.result?.success ?? it.progress?.success ?? 0);
+    if (target > 0 && got >= target) continue;
+
+    cancelledTaskIds.delete(it.id);
+    delete it.stopReason;
+    delete it.stopRequested;
+    it.status = 'QUEUED';
+    it.executionStage = 'INITIALIZED';
+    it.error = null;
+    it.attempts = 0;
+    it.runAfter = nowIso;
+    requeued.push({ id: it.id, targetUrl: it.targetUrl, missing: target > 0 ? Math.max(1, target - got) : 0 });
+  }
+
+  if (requeued.length > 0) {
+    saveBuffQueue(queueData);
+    setImmediate(runQueueWorker);
+  }
+  return { count: requeued.length, ids: requeued.map((r) => r.id), tasks: requeued };
+}
+
+// Re-queue all PARTIAL tasks (top up remaining missing likes)
+app.post('/api/buff-queue/topup-partial', async (req, res) => {
+  try {
+    if (!(await checkLicenseOrReject(req, res))) return;
+    const { ids = null, hours = 0 } = req.body || {};
+    const out = requeuePartialTasks({ ids, hours: Number(hours) || 0 });
+    return res.json({ success: true, ...out });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.post('/api/buff-queue/batch-add', async (req, res) => {
   try {
     if (!(await checkLicenseOrReject(req, res))) return;
@@ -2902,10 +3343,15 @@ app.post('/api/buff-queue/batch-add', async (req, res) => {
       comments = [],
       speedMode = 'SMART',
       staggerMinutes = 3,
+      customerTag = '',
     } = req.body;
 
     if (!Array.isArray(urls) || urls.length === 0) {
       return res.status(400).json({ success: false, error: 'Missing the urls list' });
+    }
+    const viaPreflight = await ensureQueueHasUsableVia(req.body.cookieString);
+    if (!viaPreflight.ok) {
+      return res.status(400).json({ success: false, error: viaPreflight.error });
     }
 
     const baseDelay = parseDelayMinutes(delayMinutes);
@@ -2929,6 +3375,7 @@ app.post('/api/buff-queue/batch-add', async (req, res) => {
         comments,
         speedMode,
         delayMinutes: calculatedDelay,
+        customerTag,
         source: 'BATCH_MANUAL',
       });
 
@@ -3018,6 +3465,7 @@ app.get('/api/buff-queue/list', (req, res) => {
       success: true,
       queue: sortedQueue,
       historyCount: Object.keys(history).length,
+      quietHoursStatus: getQuietHoursStatus(loadBuffSettings()),
     });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
@@ -3096,12 +3544,17 @@ app.post('/api/buff-queue/run-now/:id', (req, res) => {
   }
 });
 
-app.post('/api/buff-queue/retry/:id', (req, res) => {
+app.post('/api/buff-queue/retry/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const queueData = loadBuffQueue();
     const task = queueData.items.find((it) => it.id === id);
     if (!task) return res.status(404).json({ success: false, error: 'Task not found' });
+
+    const viaPreflight = await ensureQueueHasUsableVia(task.cookieString);
+    if (!viaPreflight.ok) {
+      return res.status(400).json({ success: false, error: viaPreflight.error });
+    }
 
     cancelledTaskIds.delete(id);
     delete task.stopReason;
@@ -3241,42 +3694,38 @@ async function executeQueueTask(task) {
       throw new Error('No usable Via account found in the system');
     }
 
-    // Multi-worker distribution: prefer idle Vias (no busy lane) so 2 Workers running 2 posts in parallel don't congest
-    targetVias.sort((a, b) => {
-      const aBusy = busyBuffLanes.has(a.uid) ? 1 : 0;
-      const bBusy = busyBuffLanes.has(b.uid) ? 1 : 0;
-      return aBusy - bBusy;
-    });
+    // Multi-worker distribution: prefer idle, healthy, lowest-latency Vias
+    targetVias = viaHealth.pickBestVias(targetVias, { busyUids: busyBuffLanes });
 
-    let allAvailablePages = [];
-    for (const via of targetVias) {
-      if (isEmergencyStopped()) break;
-      const uid = via.uid || fbBuffTool.getUserIdFromCookie(via.cookieString);
-      let pages = await fbBuffTool.mergeCachedAndDbPages(uid, via.viaName);
-      if (!pages || pages.length === 0) {
-        try {
-          pages = await fbBuffTool.getManagedPages(via.cookieString, {
-            forceRefresh: false,
-            viaName: via.viaName,
-            proxyUrl: via.proxyUrl,
-          });
-        } catch (e) {
-          console.warn(`[BuffQueue Worker] ⚠️ Could not get pages from via ${via.viaName}:`, e.message);
-          verifyViaAfterRunError({ ...via, uid });
-          continue;
+    const perViaPages = await Promise.all(
+      targetVias.map(async (via) => {
+        if (isEmergencyStopped()) return [];
+        const uid = via.uid || fbBuffTool.getUserIdFromCookie(via.cookieString);
+        let pages = await fbBuffTool.mergeCachedAndDbPages(uid, via.viaName);
+        if (!pages || pages.length === 0) {
+          try {
+            pages = await fbBuffTool.getManagedPages(via.cookieString, {
+              forceRefresh: false,
+              viaName: via.viaName,
+              proxyUrl: via.proxyUrl,
+            });
+          } catch (e) {
+            console.warn(`[BuffQueue Worker] ⚠️ Could not get pages from via ${via.viaName}:`, e.message);
+            verifyViaAfterRunError({ ...via, uid });
+            viaHealth.recordFailure({ uid, viaName: via.viaName }, e.message);
+            return [];
+          }
         }
-      }
-
-      for (const p of pages || []) {
-        allAvailablePages.push({
+        return (pages || []).map((p) => ({
           ...p,
           viaAccountId: via.id,
           viaName: via.viaName,
           viaCookie: via.cookieString,
           proxyUrl: via.proxyUrl,
-        });
-      }
-    }
+        }));
+      })
+    );
+    let allAvailablePages = perViaPages.flat();
 
     const normUrl = normalizeFbPostUrl(task.targetUrl);
     await resolvePostUrlCanonical(task.targetUrl).catch(() => normUrl);
@@ -3357,7 +3806,11 @@ async function executeQueueTask(task) {
     const viaGroups = Array.from(viaGroupsMap.values());
     const sysSettings = loadBuffSettings();
     const proxyPool = Array.isArray(sysSettings.proxyPool) ? sysSettings.proxyPool : [];
-    const maxViaParallel = resolveSafeParallelVias(viaGroups, getMaxParallelBuff(), sysSettings);
+    const desiredViaParallel =
+      task.targetLikes === 'ALL'
+        ? getBuffParallelVias()
+        : Math.min(getBuffParallelVias(), Math.max(1, Math.ceil(remainingDesired / 15)));
+    const maxViaParallel = resolveSafeParallelVias(viaGroups, desiredViaParallel, sysSettings);
 
     notifyBuffStarted({
       targetUrl: task.targetUrl,
@@ -3378,11 +3831,24 @@ async function executeQueueTask(task) {
 
     const isTaskCancelled = () => cancelledTaskIds.has(task.id) || (isPostHunterPaused() && isPostHunterTask(task));
     const laneErrors = [];
+    const queueKpiCoord = task.targetLikes !== 'ALL' ? createKpiCoordinator(desiredLikes) : null;
+    if (queueKpiCoord && totalSuccess > 0) queueKpiCoord.seedConfirmed(totalSuccess);
+
+    const isProxyTransportError = (msg) =>
+      /ERR_PROXY|ERR_TUNNEL|ERR_SOCKS|ECONNREFUSED|ECONNRESET|ETIMEDOUT|proxy|407/i.test(String(msg || ''));
+    const pickFallbackProxy = (currentProxy, pool) => {
+      const list = (Array.isArray(pool) ? pool : [])
+        .map((p) => (typeof p === 'string' ? p : p?.url || ''))
+        .map((s) => String(s || '').trim())
+        .filter((s) => s && s !== String(currentProxy || '').trim());
+      if (list.length === 0) return '';
+      return list[Math.floor(Math.random() * list.length)];
+    };
 
     // Run 1 thread per Via sequentially (avoids the "using this too fast" warning) and allow up to 2 different Vias in parallel
     await runWithConcurrency(viaGroups, maxViaParallel, async (group) => {
       if (isEmergencyStopped() || isTaskCancelled()) return;
-      if (task.targetLikes !== 'ALL' && totalSuccess >= desiredLikes) return;
+      if (task.targetLikes !== 'ALL' && (totalSuccess >= desiredLikes || queueKpiCoord?.isReached())) return;
 
       const laneUid = fbBuffTool.getUserIdFromCookie(group.cookieString);
       const effectiveSpeedMode = task.speedMode || sysSettings.defaultSpeedMode || 'NORMAL';
@@ -3390,14 +3856,17 @@ async function executeQueueTask(task) {
         proxyPool.length >= 2 && !task.enableComment && !task.dripFeedMode && group.pages.length >= 15
           ? (effectiveSpeedMode === 'TURBO' ? 3 : 2)
           : 1;
-      try {
-        await withBuffLane(laneUid, (fence) =>
+      const runViaLaneOnce = () => {
+        const laneKpiTarget = task.targetLikes === 'ALL'
+          ? 0
+          : Math.max(1, desiredLikes - totalSuccess);
+        return withBuffLane(laneUid, (fence) =>
           fbBuffTool.buffLikesWithPages(group.cookieString, task.targetUrl, {
             reactionType: task.reactionType || 'RANDOM_POSITIVE',
             speedMode: effectiveSpeedMode,
             concurrency: workerConcurrency,
             selectedPages: group.pages,
-            kpiTarget: remainingDesired,
+            kpiTarget: laneKpiTarget,
             delayMs: resolveDefaultDelayForMode(effectiveSpeedMode),
             enableLike: task.enableLike !== false,
             enableComment: Boolean(task.enableComment),
@@ -3411,7 +3880,8 @@ async function executeQueueTask(task) {
             comments: task.comments || [],
             proxyUrl: group.proxyUrl,
             proxyPool,
-            shouldStop: () => fence?.isStale() || isEmergencyStopped() || isTaskCancelled() || (task.targetLikes !== 'ALL' && totalSuccess >= desiredLikes),
+            reserveKpiSlot: queueKpiCoord ? () => queueKpiCoord.tryReserve() : null,
+            shouldStop: () => fence?.isStale() || isEmergencyStopped() || isTaskCancelled() || (task.targetLikes !== 'ALL' && (totalSuccess >= desiredLikes || queueKpiCoord?.isReached())),
             onProgress: (ev) => {
               fence?.touch?.();
               if (ev.actionBlocked) {
@@ -3454,8 +3924,40 @@ async function executeQueueTask(task) {
             },
           })
         );
+      };
+
+      const laneStartedAt = Date.now();
+      try {
+        const subResult = await runViaLaneOnce();
+        recordViaBuffOutcome({ uid: laneUid, viaName: group.viaName }, subResult, Date.now() - laneStartedAt);
+        if (subResult?.error && (subResult?.success || 0) === 0) {
+          laneErrors.push(`${group.viaName || laneUid}: ${subResult.error}`);
+        }
       } catch (laneErr) {
         const errMsg = laneErr?.message || String(laneErr);
+        const allowRotate = sysSettings.autoRotateProxyOnError !== false;
+        const nextProxy = allowRotate && isProxyTransportError(errMsg) ? pickFallbackProxy(group.proxyUrl, proxyPool) : '';
+        if (nextProxy && !isEmergencyStopped() && !isTaskCancelled()) {
+          console.warn(`[ProxyRotate] 🔄 Via ${group.viaName || laneUid} failed (${errMsg}). Rotating proxy -> ${nextProxy} and retrying once...`);
+          group.proxyUrl = nextProxy;
+          try {
+            const liveVias = await db.getLiveVias().catch(() => []);
+            const matched = liveVias.find((v) => String(v.uid) === String(laneUid) && typeof v.id === 'number');
+            if (matched) await db.updateSocialAccount(matched.id, { proxyUrl: nextProxy }).catch(() => {});
+          } catch (_) {}
+          try {
+            const retryRes = await runViaLaneOnce();
+            recordViaBuffOutcome({ uid: laneUid, viaName: group.viaName }, retryRes, Date.now() - laneStartedAt);
+            return;
+          } catch (retryErr) {
+            const retryMsg = retryErr?.message || String(retryErr);
+            recordViaBuffOutcome({ uid: laneUid, viaName: group.viaName }, null, Date.now() - laneStartedAt, retryMsg);
+            laneErrors.push(`${group.viaName || laneUid} (rotated proxy): ${retryMsg}`);
+            console.warn(`[QueueWorker] ⚠️ Via ${group.viaName || laneUid} still failed after proxy rotation (${retryMsg}).`);
+            return;
+          }
+        }
+        recordViaBuffOutcome({ uid: laneUid, viaName: group.viaName }, null, Date.now() - laneStartedAt, errMsg);
         laneErrors.push(`${group.viaName || laneUid}: ${errMsg}`);
         console.warn(`[QueueWorker] ⚠️ Via ${group.viaName || laneUid} can't run this turn (${errMsg}). Continuing with other Vias...`);
       }
@@ -3470,8 +3972,9 @@ async function executeQueueTask(task) {
     const qd = loadBuffQueue();
     const t = qd.items.find((it) => it.id === task.id);
     if (t) {
-      const finalSuccess = (t.pageDetails || []).filter((d) => d.status === 'SUCCESS' || d.status === 'ALREADY_LIKED').length;
+      const finalSuccess = (t.pageDetails || []).filter((d) => d.status === 'SUCCESS').length;
       const finalFailed = (t.pageDetails || []).filter((d) => d.status === 'ERROR' || d.status === 'FAILED').length;
+      if (t.progress) t.progress.success = finalSuccess;
       const autoRefilledCount = Math.max(0, (finalSuccess + finalFailed) - desiredLikes);
       // Judge against what the user asked for, not desiredLikes: desiredLikes is already shrunk to the Pages
       // available when the task started, so a run cut short by dead Vias used to show as "COMPLETED 74/200".
@@ -3480,6 +3983,17 @@ async function executeQueueTask(task) {
       const pageShortage = Math.max(0, requestedLikes - desiredLikes);
 
       const userStopped = cancelled && t.stopReason === 'USER_STOP';
+      // Retry transient "post not yet public/visible" errors (e.g. newly scheduled posts) instead of ending immediately as PARTIAL 0 likes
+      if (
+        !userStopped &&
+        !cancelled &&
+        !isEmergencyStopped() &&
+        finalSuccess === 0 &&
+        (currentTask.attempts || 0) < 2 &&
+        /does not exist|not available|chưa hiển thị|hiện không hiển thị/i.test(laneErrors.join(' '))
+      ) {
+        throw new Error(`Bài viết chưa hiển thị công khai hoặc chưa kịp đồng bộ (${laneErrors[0] || 'Unavailable'})`);
+      }
       t.status = userStopped ? 'STOPPED' : cancelled ? 'CANCELLED' : isEmergencyStopped() ? 'STOPPED' : isTargetMet ? 'COMPLETED' : 'PARTIAL';
       t.executionStage = userStopped ? 'STOPPED' : cancelled ? 'CANCELLED' : isEmergencyStopped() ? 'STOPPED' : isTargetMet ? 'COMPLETED' : 'PARTIAL';
       t.stopRequested = false;
@@ -3533,6 +4047,7 @@ async function executeQueueTask(task) {
         alreadyLikedCount,
         failedCount: finalFailed,
         commentCount: 0,
+        customerTag: task.customerTag || t.customerTag || '',
         details: t.pageDetails || [],
       }).catch((e) => console.warn('[BuffQueue Worker] ⚠️ Error saving buff_logs from the queue:', e.message));
     }
@@ -3655,6 +4170,10 @@ let queueCompletedSinceIdle = 0;
 async function runQueueWorker() {
   if (!store.isReady()) return;
   if (isEmergencyStopped()) return;
+  const sysSettings = loadBuffSettings();
+  if (sysSettings.autoQuietHoursEnabled && isInQuietHours(sysSettings.autoQuietStart, sysSettings.autoQuietEnd)) {
+    return;
+  }
   const maxParallel = getMaxParallelBuff();
   if (activeBuffTaskIds.size >= maxParallel) return;
 
@@ -3794,6 +4313,84 @@ app.post('/api/buff-hunter/pause', requireAdmin, (req, res) => {
   }
 });
 
+function getMonitorDedupeKey(rawUrl) {
+  const normalized = normalizeFbPostUrl(String(rawUrl || '').trim()) || String(rawUrl || '').trim();
+  return normalized.replace(/\/+$/, '').toLowerCase();
+}
+
+function createMonitorRecord({
+  targetName,
+  targetUrl,
+  customerTag,
+  targetType = 'PAGE',
+  expiresAt = null,
+  checkIntervalMinutes = 10,
+  buffConfig = {},
+  fallbackIndex = 1,
+}) {
+  const cleanUrl = String(targetUrl || '').trim();
+  return {
+    id: `mon_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    targetName: targetName ? String(targetName).trim() : `Target ${fallbackIndex}`,
+    targetUrl: cleanUrl,
+    customerTag: customerTag ? String(customerTag).trim().slice(0, 60) : '',
+    targetType: targetType || (/facebook\.com\/groups\//i.test(cleanUrl) ? 'GROUP' : 'PAGE'),
+    expiresAt: expiresAt || null,
+    checkIntervalMinutes: parseInt(checkIntervalMinutes, 10) || 10,
+    buffConfig: {
+      targetLikes: parseTargetLikes(buffConfig.targetLikes, 'ALL'),
+      variancePercent: parseInt(buffConfig.variancePercent, 10) || 0,
+      maxPostsPerDay: parseInt(buffConfig.maxPostsPerDay, 10) || 5,
+      enableDripFeed: Boolean(buffConfig.enableDripFeed),
+      dripDurationMinutes: parseInt(buffConfig.dripDurationMinutes, 10) || 20,
+      reactionType: buffConfig.reactionType || 'RANDOM_POSITIVE',
+      enableLike: buffConfig.enableLike !== false,
+      enableComment: Boolean(buffConfig.enableComment),
+      enableShare: Boolean(buffConfig.enableShare),
+      comments: Array.isArray(buffConfig.comments) ? buffConfig.comments : [],
+      delayMinutes: parseDelayMinutes(buffConfig.delayMinutes),
+      viaMode: buffConfig.viaMode || 'ALL_VIAS',
+      cookieString: buffConfig.cookieString || '',
+    },
+    status: isPostHunterPaused() ? 'PAUSED' : 'ACTIVE',
+    totalDetected: 0,
+    lastCheckedAt: null,
+    lastFoundPostUrl: null,
+    createdAt: new Date().toISOString(),
+  };
+}
+
+function parseBatchMonitorEntries(body = {}) {
+  if (Array.isArray(body.targets) && body.targets.length > 0) {
+    return body.targets.map((item) => {
+      if (typeof item === 'string') return { rawLine: item, targetUrl: item.trim(), targetName: '', targetType: null };
+      return {
+        rawLine: item?.targetUrl || '',
+        targetUrl: String(item?.targetUrl || '').trim(),
+        targetName: String(item?.targetName || '').trim(),
+        targetType: item?.targetType || null,
+      };
+    });
+  }
+  const rawText = String(body.urlsText || '');
+  return rawText
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const parts = line.split(/\s*\|\s*|\t+/).map((p) => p.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        const looksLikeUrl0 = /^(https?:\/\/|www\.|m\.|facebook\.com|fb\.com)/i.test(parts[0]);
+        const looksLikeUrl1 = /^(https?:\/\/|www\.|m\.|facebook\.com|fb\.com)/i.test(parts[1]);
+        if (!looksLikeUrl0 && looksLikeUrl1) {
+          return { rawLine: line, targetName: parts[0], targetUrl: parts[1], targetType: null };
+        }
+        return { rawLine: line, targetUrl: parts[0], targetName: parts.slice(1).join(' | '), targetType: null };
+      }
+      return { rawLine: line, targetUrl: line, targetName: '', targetType: null };
+    });
+}
+
 app.post('/api/buff-monitors', (req, res) => {
   try {
     const {
@@ -3822,6 +4419,7 @@ app.post('/api/buff-monitors', (req, res) => {
           ...(urlChanged ? { baselineDone: false, seenPostUrls: [], postLog: [] } : {}),
           targetName: targetName ? String(targetName).trim() : data.monitors[idx].targetName,
           targetUrl: String(targetUrl).trim(),
+          customerTag: req.body.customerTag !== undefined ? String(req.body.customerTag || '').trim().slice(0, 60) : (data.monitors[idx].customerTag || ''),
           expiresAt: req.body.expiresAt !== undefined ? req.body.expiresAt : data.monitors[idx].expiresAt,
           targetType,
           checkIntervalMinutes: parseInt(checkIntervalMinutes, 10) || 10,
@@ -3837,39 +4435,103 @@ app.post('/api/buff-monitors', (req, res) => {
       }
     }
 
-    monitorId = `mon_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const newMon = {
-      id: monitorId,
-      targetName: targetName ? String(targetName).trim() : `Target ${data.monitors.length + 1}`,
-      targetUrl: String(targetUrl).trim(),
+    const newMon = createMonitorRecord({
+      targetName,
+      targetUrl,
+      customerTag: req.body.customerTag,
       targetType,
-      expiresAt: req.body.expiresAt || null,
-      checkIntervalMinutes: parseInt(checkIntervalMinutes, 10) || 10,
-      buffConfig: {
-        targetLikes: parseTargetLikes(buffConfig.targetLikes, 'ALL'),
-        variancePercent: parseInt(buffConfig.variancePercent, 10) || 0,
-        maxPostsPerDay: parseInt(buffConfig.maxPostsPerDay, 10) || 5,
-        enableDripFeed: Boolean(buffConfig.enableDripFeed),
-        dripDurationMinutes: parseInt(buffConfig.dripDurationMinutes, 10) || 20,
-        reactionType: buffConfig.reactionType || 'RANDOM_POSITIVE',
-        enableLike: buffConfig.enableLike !== false,
-        enableComment: Boolean(buffConfig.enableComment),
-        enableShare: Boolean(buffConfig.enableShare),
-        comments: Array.isArray(buffConfig.comments) ? buffConfig.comments : [],
-        delayMinutes: parseDelayMinutes(buffConfig.delayMinutes),
-        viaMode: buffConfig.viaMode || 'ALL_VIAS',
-        cookieString: buffConfig.cookieString || '',
-      },
-      status: isPostHunterPaused() ? 'PAUSED' : 'ACTIVE',
-      totalDetected: 0,
-      lastCheckedAt: null,
-      lastFoundPostUrl: null,
-      createdAt: new Date().toISOString(),
-    };
+      expiresAt: req.body.expiresAt,
+      checkIntervalMinutes,
+      buffConfig,
+      fallbackIndex: data.monitors.length + 1,
+    });
 
     data.monitors.unshift(newMon);
     saveBuffMonitors(data);
     return res.json({ success: true, monitor: newMon });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/buff-monitors/batch', (req, res) => {
+  try {
+    const {
+      targetType = 'PAGE',
+      checkIntervalMinutes = 10,
+      buffConfig = {},
+      customerTag = '',
+      expiresAt = null,
+    } = req.body || {};
+
+    const entries = parseBatchMonitorEntries(req.body);
+    if (entries.length === 0) {
+      return res.status(400).json({ success: false, error: 'Vui lòng nhập ít nhất 1 link Fanpage / Group cần theo dõi' });
+    }
+    if (entries.length > 200) {
+      return res.status(400).json({ success: false, error: 'Tối đa 200 monitor mỗi lần thêm hàng loạt' });
+    }
+
+    const data = loadBuffMonitors();
+    const existingKeys = new Set(data.monitors.map((m) => getMonitorDedupeKey(m.targetUrl)).filter(Boolean));
+    const createdMonitors = [];
+    const skippedDuplicates = [];
+    const invalidLines = [];
+
+    for (const entry of entries) {
+      let cleanUrl = String(entry.targetUrl || '').trim();
+      if (/^(www\.|m\.)?(facebook\.com|fb\.com)\//i.test(cleanUrl)) {
+        cleanUrl = `https://${cleanUrl}`;
+      }
+      if (!/^https?:\/\/.+/i.test(cleanUrl) || !/(facebook\.com|fb\.com)\//i.test(cleanUrl)) {
+        invalidLines.push(entry.rawLine || cleanUrl);
+        continue;
+      }
+      const dedupeKey = getMonitorDedupeKey(cleanUrl);
+      if (!dedupeKey || existingKeys.has(dedupeKey)) {
+        skippedDuplicates.push(cleanUrl);
+        continue;
+      }
+      existingKeys.add(dedupeKey);
+
+      const resolvedType = entry.targetType
+        || (/facebook\.com\/groups\//i.test(cleanUrl) ? 'GROUP' : targetType);
+      const newMon = createMonitorRecord({
+        targetName: entry.targetName || undefined,
+        targetUrl: cleanUrl,
+        customerTag,
+        targetType: resolvedType,
+        expiresAt,
+        checkIntervalMinutes,
+        buffConfig,
+        fallbackIndex: data.monitors.length + createdMonitors.length + 1,
+      });
+      createdMonitors.push(newMon);
+    }
+
+    if (createdMonitors.length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: skippedDuplicates.length > 0
+          ? `Tất cả ${skippedDuplicates.length} link đều đã tồn tại trong Post Hunter.`
+          : 'Không có link Facebook hợp lệ nào để thêm.',
+        skippedDuplicates,
+        invalidLines,
+      });
+    }
+
+    // Preserve pasted order at the top of the monitor list
+    data.monitors.unshift(...createdMonitors);
+    saveBuffMonitors(data);
+    return res.json({
+      success: true,
+      createdCount: createdMonitors.length,
+      skippedDuplicateCount: skippedDuplicates.length,
+      invalidCount: invalidLines.length,
+      monitors: createdMonitors,
+      skippedDuplicates,
+      invalidLines,
+    });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -4005,16 +4667,19 @@ async function scanMonitorTarget(monitorId, options = {}) {
   let cookieStr = mon.buffConfig?.cookieString || '';
   let proxyUrl = '';
   let scanViaName = null;
+  let scanViaKey = null;
   if (!cookieStr) {
-    const liveVias = await db.getLiveVias();
+    const liveVias = viaHealth.pickBestVias(await db.getLiveVias());
     if (liveVias.length > 0) {
       cookieStr = liveVias[0].cookieString;
       proxyUrl = liveVias[0].proxyUrl || '';
       scanViaName = liveVias[0].viaName;
+      scanViaKey = liveVias[0].uid || liveVias[0].id;
     }
   }
 
   let posts;
+  const scanStartMs = Date.now();
   try {
     posts = await fbBuffTool.scanTargetForPosts(mon.targetUrl, {
       cookieStr,
@@ -4022,7 +4687,9 @@ async function scanMonitorTarget(monitorId, options = {}) {
       maxPosts: 8,
       browser: options.browser || null,
     });
+    if (scanViaKey) viaHealth.recordSuccess(scanViaKey, Date.now() - scanStartMs);
   } catch (err) {
+    if (scanViaKey) viaHealth.recordFailure(scanViaKey, err.scanCode || err.message);
     // Remember why the scan failed so the UI can explain it (and don't hammer FB every 30s)
     mon.lastCheckedAt = new Date().toISOString();
     mon.lastScanError = err.message;
@@ -4098,6 +4765,8 @@ async function scanMonitorTarget(monitorId, options = {}) {
       source: `POST_HUNTER:${mon.targetName || mon.id}`,
       monitorId: mon.id,
       monitorName: mon.targetName || null,
+      customerTag: mon.customerTag || '',
+      respectQuietHours: true,
       targetUrl: newPost.url,
       targetLikes: finalTargetLikes,
       reactionType: mon.buffConfig?.reactionType || 'RANDOM_POSITIVE',
@@ -4178,13 +4847,46 @@ app.get('/api/post-scan/vias', async (req, res) => {
 });
 
 let postScanRunning = false;
+let activePostScanAbort = null;
+const postScanCache = new Map(); // cacheKey -> { cachedAtMs, body }
+const POST_SCAN_CACHE_TTL_MS = 3 * 60 * 1000;
+const POST_SCAN_CACHE_MAX = 15;
+
+function annotateScannedPostsWithLocalState(items) {
+  const history = loadBuffHistory();
+  const queueItems = loadBuffQueue().items || [];
+  return items.map((it) => {
+    const normUrl = normalizeFbPostUrl(it.url);
+    const hist = history[normUrl];
+    const task = queueItems.find((q) => q.normalizedUrl === normUrl && (q.status === 'QUEUED' || q.status === 'RUNNING'));
+    return {
+      ...it,
+      normalizedUrl: normUrl,
+      buffedLikes: hist ? hist.totalSuccess || 0 : 0,
+      isAlreadyBuffed: Boolean(hist),
+      queueStatus: task ? task.status : null,
+    };
+  });
+}
+
+app.post('/api/post-scan/cancel', (req, res) => {
+  if (activePostScanAbort && !activePostScanAbort.signal.aborted) {
+    activePostScanAbort.abort();
+    return res.json({ success: true, cancelled: true });
+  }
+  return res.json({ success: true, cancelled: false });
+});
+
 app.post('/api/post-scan', async (req, res) => {
   if (postScanRunning) {
     return res.status(429).json({ success: false, error: 'Đang có một lượt quét khác chạy, vui lòng đợi xong rồi quét tiếp.' });
   }
+  let abortController = null;
+  let onResClose = null;
   try {
     const {
       targetUrl = '',
+      sourceType = '',
       keyword = '',
       limit = 20,
       dateFrom = null,
@@ -4192,13 +4894,14 @@ app.post('/api/post-scan', async (req, res) => {
       sortViral = false,
       minReactions = 0,
       viaId = null,
+      forceRefresh = false,
     } = req.body || {};
     if (!String(targetUrl).trim() && !String(keyword).trim()) {
       return res.status(400).json({ success: false, error: 'Nhập link Group/Fanpage hoặc từ khóa cần quét.' });
     }
 
     const vias = await db.getLiveVias();
-    const via = (viaId && vias.find((v) => String(v.id) === String(viaId))) || vias[0];
+    const via = (viaId && vias.find((v) => String(v.id) === String(viaId))) || viaHealth.pickBestVias(vias)[0];
     if (!via) {
       return res.status(400).json({
         success: false,
@@ -4206,41 +4909,81 @@ app.post('/api/post-scan', async (req, res) => {
       });
     }
 
+    const parsedLimit = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+    const parsedMinReactions = Math.max(0, parseInt(minReactions, 10) || 0);
+    const cacheKey = JSON.stringify({
+      targetUrl: String(targetUrl).trim(),
+      sourceType: String(sourceType || '').toUpperCase(),
+      keyword: String(keyword).trim(),
+      limit: parsedLimit,
+      dateFrom: dateFrom || null,
+      dateTo: dateTo || null,
+      sortViral: Boolean(sortViral),
+      minReactions: parsedMinReactions,
+      viaId: String(via.id),
+    });
+
+    if (!forceRefresh) {
+      const cached = postScanCache.get(cacheKey);
+      if (cached && Date.now() - cached.cachedAtMs < POST_SCAN_CACHE_TTL_MS) {
+        const freshItems = annotateScannedPostsWithLocalState(cached.body.items || []);
+        return res.json({
+          ...cached.body,
+          items: freshItems,
+          fromCache: true,
+          cachedAt: new Date(cached.cachedAtMs).toISOString(),
+        });
+      }
+      if (cached) postScanCache.delete(cacheKey);
+    }
+
     postScanRunning = true;
+    abortController = new AbortController();
+    activePostScanAbort = abortController;
+    onResClose = () => {
+      if (!res.writableEnded) abortController.abort();
+    };
+    res.on('close', onResClose);
+
+    const scanStartedAt = Date.now();
     const result = await huntFacebookFeed({
       groupUrl: String(targetUrl).trim(),
+      sourceType: String(sourceType || '').toUpperCase(),
       keyword: String(keyword).trim(),
-      limit: Math.min(100, Math.max(1, parseInt(limit, 10) || 20)),
+      limit: parsedLimit,
       cookieString: via.cookieString,
       dateFrom: dateFrom || undefined,
       dateTo: dateTo || undefined,
       sortViral: Boolean(sortViral),
-      minReactions: Math.max(0, parseInt(minReactions, 10) || 0),
+      minReactions: parsedMinReactions,
+      signal: abortController.signal,
     });
 
     const body = result.body || {};
     if (body.success && Array.isArray(body.items)) {
-      const history = loadBuffHistory();
-      const queueItems = loadBuffQueue().items || [];
-      body.items = body.items.map((it) => {
-        const normUrl = normalizeFbPostUrl(it.url);
-        const hist = history[normUrl];
-        const task = queueItems.find((q) => q.normalizedUrl === normUrl && (q.status === 'QUEUED' || q.status === 'RUNNING'));
-        return {
-          ...it,
-          normalizedUrl: normUrl,
-          buffedLikes: hist ? hist.totalSuccess || 0 : 0,
-          isAlreadyBuffed: Boolean(hist),
-          queueStatus: task ? task.status : null,
-        };
-      });
+      viaHealth.recordSuccess(via, Date.now() - scanStartedAt);
+      body.items = annotateScannedPostsWithLocalState(body.items);
+      body.scanVia = via.viaName || null;
+      postScanCache.set(cacheKey, { cachedAtMs: Date.now(), body });
+      if (postScanCache.size > POST_SCAN_CACHE_MAX) {
+        const oldestKey = postScanCache.keys().next().value;
+        if (oldestKey) postScanCache.delete(oldestKey);
+      }
+    } else {
+      if (!body.aborted) {
+        viaHealth.recordFailure(via, body.code || body.error || 'SCAN_FAILED');
+      }
+      body.scanVia = via.viaName || null;
     }
-    body.scanVia = via.viaName || null;
+    if (res.writableEnded) return;
     return res.status(result.status || 200).json(body);
   } catch (err) {
     console.error('[PostScan] ❌', err.message);
+    if (res.writableEnded) return;
     return res.status(500).json({ success: false, error: `Lỗi khi quét: ${err.message}` });
   } finally {
+    if (onResClose) res.off('close', onResClose);
+    if (activePostScanAbort === abortController) activePostScanAbort = null;
     postScanRunning = false;
   }
 });
@@ -4426,11 +5169,16 @@ app.post('/api/buff-vias/quick-update-cookie', async (req, res) => {
     const result = await db.updateViaCookieByUid(targetUid, norm.cookie, proxyUrl);
     deadBuffVias.delete(targetUid);
     if (norm.uid) deadBuffVias.delete(norm.uid);
+    let autoTopUp = { count: 0, ids: [] };
+    if (loadBuffSettings().autoTopUpOnCookieUpdate) {
+      autoTopUp = requeuePartialTasks({ hours: 48 });
+    }
     return res.json({
       success: true,
       message: `Saved the new Cookie for Via UID ${targetUid}`,
       detectedUid: norm.uid,
       cookieString: norm.cookie,
+      autoToppedUpCount: autoTopUp.count,
       ...(result?.dbSaved === false ? { warning: MYSQL_SAVE_WARNING } : {}),
     });
   } catch (err) {
@@ -4526,19 +5274,27 @@ app.post('/api/buff-vias/health-check', async (req, res) => {
 const VIA_HEALTH_INTERVAL_MS = 30 * 60 * 1000;
 const VIA_HEALTH_FIRST_RUN_MS = 3 * 60 * 1000;
 let isViaHealthScanning = false;
+let lastScheduledViaHealthCheckAt = 0;
 
 async function runScheduledViaHealthCheck() {
   if (!store.isReady() || isViaHealthScanning) return;
   // Yield to running tasks so we don't compete for browser resources
   if (isHunterScanning || activeLiveBuffSession) return;
   try {
-    if (loadBuffSettings().isEmergencyStopped) return;
+    const sys = loadBuffSettings();
+    if (sys.isEmergencyStopped) return;
+    const intervalHours = sys.autoHealthCheckHours !== undefined ? Number(sys.autoHealthCheckHours) : 6;
+    if (!(intervalHours > 0)) return;
+    if (lastScheduledViaHealthCheckAt > 0 && Date.now() - lastScheduledViaHealthCheckAt < intervalHours * 3600_000) {
+      return;
+    }
     if (loadBuffQueue().items.some((it) => it.status === 'RUNNING')) return;
   } catch (e) {
     return;
   }
 
   isViaHealthScanning = true;
+  lastScheduledViaHealthCheckAt = Date.now();
   try {
     // getLiveVias only returns Vias not yet marked as failing → each Via is alerted only once when it turns bad
     const vias = (await db.getLiveVias()).filter((v) => typeof v.id === 'number');
@@ -4943,7 +5699,7 @@ async function getViaSuccessRates() {
   const byVia = {};
   try {
     const [rows] = await db.getPool().query(
-      "SELECT details FROM buff_logs WHERE created_at > NOW() - INTERVAL 7 DAY AND account_name <> 'Via Facebook'"
+      "SELECT details FROM buff_logs WHERE created_at > NOW() - INTERVAL 7 DAY AND account_name <> 'Via Facebook' ORDER BY created_at DESC LIMIT 150"
     );
     for (const r of rows) {
       let details = [];
@@ -5057,6 +5813,7 @@ app.get('/api/buff-vias/overview', async (req, res) => {
         autoBuffOwnPosts: Boolean(sysSettings.autoBuffOwnPosts),
         maxPagesPerPost: Number(sysSettings.maxPagesPerPost) || 60,
         telegramConfigured: Boolean(sysSettings.telegramBotToken && sysSettings.telegramChatId),
+        quietHoursStatus: getQuietHoursStatus(sysSettings),
       },
     });
   } catch (err) {
@@ -5453,7 +6210,14 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
     try {
       busyBuffLanes.clear();
       buffLaneWaiters.length = 0;
-      await Promise.race([store.flush(), new Promise((r) => setTimeout(r, 4000))]);
+      await Promise.all([
+        Promise.race([store.flush(), new Promise((r) => setTimeout(r, 4000))]),
+        Promise.race([browserPool.closeAll(), new Promise((r) => setTimeout(r, 2000))]),
+      ]);
+      if (db.DB_DRIVER === 'sqlite') {
+        const p = db.getPool();
+        await Promise.race([p.end(), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
+      }
     } catch (_) {}
     process.exit(0);
   });

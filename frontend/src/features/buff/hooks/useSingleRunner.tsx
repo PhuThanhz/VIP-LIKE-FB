@@ -60,6 +60,7 @@ export interface UseSingleRunnerDeps {
   concurrency: number;
   dripFeedMode: boolean;
   dripDurationMinutes: number;
+  customerTag?: string;
   addLiveLog: (logMsg: string) => void;
   setInteractedPageIds: Dispatch<SetStateAction<Set<string>>>;
   addBuffLog: (log: BuffLogEntry) => void;
@@ -112,6 +113,7 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
     concurrency,
     dripFeedMode,
     dripDurationMinutes,
+    customerTag = '',
     addLiveLog,
     setInteractedPageIds,
     addBuffLog,
@@ -233,7 +235,7 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
       const publish = (currentRunningPageName?: string) => {
         const counts = summarizeBuffDetails(liveDetails);
         const snapshot = [...liveDetails];
-        const effectiveDone = counts.success + counts.alreadyLiked;
+        const effectiveDone = counts.success;
         setAutoBuffProgress((prev) => ({
           ...prev,
           total: targetKpi,
@@ -279,7 +281,7 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
       const runGroup = async (gIdx: number, isFirstOfWorker: boolean): Promise<void> => {
         if (controller.signal.aborted) return;
         const currentCounts = summarizeBuffDetails(liveDetails);
-        const currentDone = currentCounts.success + currentCounts.alreadyLiked;
+        const currentDone = currentCounts.success;
         if (currentDone >= targetKpi) {
           console.log(`[LiveBuff] 🎯 Reached KPI ${currentDone}/${targetKpi} likes. Finishing early!`);
           return;
@@ -371,6 +373,7 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
           concurrency,
           dripFeedMode,
           dripDurationMinutes,
+          customerTag: customerTag.trim(),
           // The frontend saves 1 history record for the whole run (all Via groups merged) → the backend only saves a fallback when the browser has disconnected
           clientSavesLog: true,
         };
@@ -552,7 +555,7 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
         let isFirst = true;
         while (!controller.signal.aborted) {
           const done = summarizeBuffDetails(liveDetails);
-          if (done.success + done.alreadyLiked >= targetKpi) return;
+          if (done.success >= targetKpi) return;
           // Via groups added mid-run (Auto-Failover) are also picked up by any free worker
           const gIdx = nextGroupIdx++;
           if (gIdx >= viaGroups.length) return;
@@ -565,9 +568,9 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
       );
 
       buffAbortRef.current = null;
-      return { details: [...liveDetails], runTargetUrl, runAccountName, runTargetKpi: targetKpi, runRequestedLikes: requestedLikes, stopped: controller.signal.aborted };
+      return { details: [...liveDetails], runTargetUrl, runAccountName, runCustomerTag: customerTag.trim(), runTargetKpi: targetKpi, runRequestedLikes: requestedLikes, stopped: controller.signal.aborted };
     },
-    onSuccess: ({ details, runTargetUrl, runAccountName, runTargetKpi, runRequestedLikes, stopped }) => {
+    onSuccess: ({ details, runTargetUrl, runAccountName, runCustomerTag, runTargetKpi, runRequestedLikes, stopped }) => {
       const counts = summarizeBuffDetails(details);
       const hasAnyExecuted = details.some((d) => d.status !== 'WAITING');
       if (runTargetUrl && details.length > 0 && hasAnyExecuted) {
@@ -590,6 +593,7 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
           failedCount: counts.failed,
           engagementMode,
           commentCount: counts.comments,
+          customerTag: runCustomerTag || undefined,
           accountName: runAccountName,
           details: loggedDetails,
         };

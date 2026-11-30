@@ -47,6 +47,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
   const [selectedAccountId, setSelectedAccountId] = useState<number | 'CUSTOM' | 'ALL_VIAS'>('ALL_VIAS');
   const [customCookie, setCustomCookie] = useState('');
   const [targetPostUrl, setTargetPostUrl] = useState('');
+  const [customerTag, setCustomerTag] = useState('');
   const [selectedReaction, setSelectedReaction] = useState('LIKE');
   const [scannedPages, setScannedPages] = useState<FanpageItem[]>([]);
   const [actorMode, setActorMode] = useState<'VIAS' | 'FANPAGES'>('FANPAGES');
@@ -160,11 +161,17 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
   useEffect(() => {
     let pollTimer: any = null;
     let idleCheckTimer: any = null;
+    let cancelled = false;
+    let restoreInFlight = false;
+    let pollInFlight = false;
 
     const restoreActiveSession = async () => {
+      if (cancelled || restoreInFlight) return;
+      restoreInFlight = true;
       try {
         if (buffAbortRef.current) return;
         const res = await axios.get(`${WORKER_BASE_URL}/api/buff-live/active`);
+        if (cancelled) return;
         const session = res.data?.activeSession;
         if (!session) return;
 
@@ -196,9 +203,11 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
 
           if (!pollTimer) {
             pollTimer = setInterval(async () => {
+              if (cancelled || pollInFlight || document.hidden || buffAbortRef.current) return;
+              pollInFlight = true;
               try {
-                if (buffAbortRef.current) return;
                 const pollRes = await axios.get(`${WORKER_BASE_URL}/api/buff-live/active`);
+                if (cancelled) return;
                 const live = pollRes.data?.activeSession;
                 if (!live) {
                   clearInterval(pollTimer);
@@ -251,6 +260,8 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
                 }
               } catch (err) {
                 console.error('Failed to check progress:', err);
+              } finally {
+                pollInFlight = false;
               }
             }, 1200);
           }
@@ -288,18 +299,26 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
         }
       } catch (e) {
         // ignore if the backend doesn't respond
+      } finally {
+        restoreInFlight = false;
       }
     };
 
     restoreActiveSession();
-    // Auto-check every 2.5 seconds when there's no pollTimer, to catch any Queue / Post Hunter / Resume task
+    // Auto-check every 5s when idle (paused while tab is hidden) to catch Queue / Post Hunter / Resume tasks
     idleCheckTimer = setInterval(() => {
-      if (!pollTimer) {
+      if (!document.hidden && !pollTimer) {
         restoreActiveSession();
       }
-    }, 2500);
+    }, 5000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) restoreActiveSession();
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       if (pollTimer) clearInterval(pollTimer);
       if (idleCheckTimer) clearInterval(idleCheckTimer);
     };
@@ -441,6 +460,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
           : [],
       speedMode,
       delayMinutes,
+      customerTag: customerTag.trim(),
     };
 
     setIsEnqueueing(true);
@@ -474,7 +494,10 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
       fetchBuffQueue();
       setActiveTabKey('buff-queue');
     } catch (err: any) {
-      message.error(err.response?.data?.error || err.message || 'Không thêm được vào hàng đợi');
+      message.error({
+        content: err.response?.data?.error || err.message || 'Không thêm được vào hàng đợi',
+        duration: 6,
+      });
     } finally {
       setIsEnqueueing(false);
     }
@@ -507,7 +530,10 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
         message.error(res.data?.error || 'Lỗi khi thêm vào hàng đợi');
       }
     } catch (err: any) {
-      message.error(err.response?.data?.error || err.message);
+      message.error({
+        content: err.response?.data?.error || err.message,
+        duration: 6,
+      });
     } finally {
       setQueueLoading(false);
     }
@@ -1183,6 +1209,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     concurrency,
     dripFeedMode,
     dripDurationMinutes,
+    customerTag,
     addLiveLog,
     setInteractedPageIds,
     addBuffLog,
@@ -1247,6 +1274,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     concurrency,
     dripFeedMode,
     dripDurationMinutes,
+    customerTag,
     addBuffLog,
     batchLinkConcurrency,
     batchWaitSeconds,
@@ -1520,6 +1548,8 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     handleQuickPresetLike24,
     handleQuickPresetAiSeeding,
     handleQuickPresetVias,
+    customerTag,
+    setCustomerTag,
     isAnyBuffRunning,
     isBuffTab,
     emergencyStopButton,

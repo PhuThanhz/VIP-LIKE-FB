@@ -43,21 +43,21 @@ api.interceptors.request.use(attachAuthHeaders);
 // Also attach to the default axios instance (some components call axios directly)
 axios.interceptors.request.use(attachAuthHeaders);
 
-api.interceptors.response.use(
-  (response) => response,
-  (error) => {
-    if (error.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
-      clearSession();
-      window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
-    }
-    if (!error.response && error.code === 'ERR_NETWORK') {
-      error.message = 'Không kết nối được máy chủ backend VIPLIKE (:3100). Hãy kiểm tra backend đã chạy chưa.';
-    }
-    if (error.code === 'ECONNABORTED') {
-      error.message = 'Yêu cầu quá thời gian chờ.';
-    }
-    return Promise.reject(error);
+const handleResponseError = (error: any) => {
+  if (error.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
+    clearSession();
+    window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
   }
-);
+  if (!error.response && error.code === 'ERR_NETWORK') {
+    error.message = 'Không kết nối được máy chủ backend VIPLIKE (:3100). Hãy kiểm tra backend đã chạy chưa.';
+  }
+  if (error.code === 'ECONNABORTED') {
+    error.message = 'Yêu cầu quá thời gian chờ.';
+  }
+  return Promise.reject(error);
+};
+
+api.interceptors.response.use((response) => response, handleResponseError);
+axios.interceptors.response.use((response) => response, handleResponseError);
 
 export default api;

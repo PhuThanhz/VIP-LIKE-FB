@@ -84,6 +84,7 @@ export interface QueueTask {
   normalizedUrl?: string;
   source?: string;
   monitorName?: string;
+  customerTag?: string;
   topic?: string;
   targetLikes?: number | 'ALL';
   reactionType?: string;
@@ -136,6 +137,7 @@ export interface BuffQueueTabProps {
   onCreateNew?: () => void;
   onResume?: () => Promise<void> | void;
   isEmergencyStopped?: boolean;
+  quietHoursStatus?: { enabled: boolean; active: boolean; start: string; end: string; resumeAt: string | null };
   totalAvailablePages?: number;
   maxParallelTasks?: number;
   onViewHistory?: (targetUrl?: string) => void;
@@ -184,6 +186,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
   onCreateNew,
   onResume,
   isEmergencyStopped = false,
+  quietHoursStatus,
   totalAvailablePages = 50,
   maxParallelTasks = 2,
   onViewHistory,
@@ -203,7 +206,9 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
   const [quickReaction, setQuickReaction] = useState('RANDOM_POSITIVE');
   const [quickDelayMinutes, setQuickDelayMinutes] = useState(0);
   const [quickSpeedMode, setQuickSpeedMode] = useState<'NORMAL' | 'FAST' | 'SMART' | 'SAFE'>('NORMAL');
+  const [quickCustomerTag, setQuickCustomerTag] = useState('');
   const [isSubmittingQuickAdd, setIsSubmittingQuickAdd] = useState(false);
+  const [toppingUpPartial, setToppingUpPartial] = useState(false);
 
   // Post detail modal
   const [detailModalTask, setDetailModalTask] = useState<QueueTask | null>(null);
@@ -244,6 +249,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
           reactionType: quickReaction,
           delayMinutes: quickDelayMinutes,
           speedMode: quickSpeedMode,
+          customerTag: quickCustomerTag.trim(),
           allowRebuff: true,
           source: 'MANUAL_QUICK_ADD',
         });
@@ -283,6 +289,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
           reactionType: quickReaction,
           delayMinutes: quickDelayMinutes,
           speedMode: quickSpeedMode,
+          customerTag: quickCustomerTag.trim(),
           staggerMinutes: 2,
           allowRebuff: true,
         });
@@ -307,26 +314,19 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     }
   };
 
-  // Auto-refresh interval (polls every 3s while a post is RUNNING)
+  // Auto-refresh is already handled centrally by useBuffQueue() (useVisibleInterval) in usePolledData.ts.
+  // Keeping a second interval here doubled /api/buff-queue/list requests even when the tab was hidden.
   const hasRunning = useMemo(() => queueItems.some((it) => it.status === 'RUNNING'), [queueItems]);
-  const hasQueued = useMemo(() => queueItems.some((it) => it.status === 'QUEUED'), [queueItems]);
 
-  // Clock ticks every second while a post is running (to show elapsed / remaining time)
+  // Clock ticks every second while a post is running and the tab is visible (for elapsed/remaining display)
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!hasRunning) return;
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    const t = setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 1000);
     return () => clearInterval(t);
   }, [hasRunning]);
-
-  useEffect(() => {
-    if (!hasRunning && !hasQueued) return;
-    const intervalTime = hasRunning ? 3000 : 8000;
-    const timer = setInterval(() => {
-      onRefresh();
-    }, intervalTime);
-    return () => clearInterval(timer);
-  }, [hasRunning, hasQueued, onRefresh]);
 
   // Metric counts
   const runningItems = useMemo(() => queueItems.filter((i) => i.status === 'RUNNING'), [queueItems]);
@@ -338,6 +338,31 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     [queueItems]
   );
   const completedItems = useMemo(() => queueItems.filter((i) => i.status === 'COMPLETED' || i.status === 'PARTIAL'), [queueItems]);
+  const partialItems = useMemo(() => queueItems.filter((i) => i.status === 'PARTIAL'), [queueItems]);
+  const handleTopUpAllPartial = async () => {
+    if (partialItems.length === 0 || toppingUpPartial) return;
+    setToppingUpPartial(true);
+    try {
+      const res = await axios.post(`${workerBaseUrl}/api/buff-queue/topup-partial`, {
+        ids: partialItems.map((i) => i.id),
+      });
+      if (res.data?.success) {
+        const count = res.data.count || 0;
+        if (count > 0) {
+          message.success(`Đã xếp hàng bù lại ${count} đơn thiếu KPI!`);
+        } else {
+          message.info('Không có đơn thiếu nào đủ điều kiện bù.');
+        }
+        onRefresh();
+      } else {
+        message.error(res.data?.error || 'Không bù được danh sách đơn thiếu');
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.error || err.message || 'Lỗi kết nối server');
+    } finally {
+      setToppingUpPartial(false);
+    }
+  };
   const failedItems = useMemo(
     () => queueItems.filter((i) => i.status === 'FAILED' || i.status === 'DEAD_LETTER' || i.status === 'STOPPED'),
     [queueItems]
@@ -525,6 +550,11 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                   className="text-[9px] m-0 font-mono px-1.5 py-0 rounded border-0"
                 >
                   {task.speedMode === 'SMART' ? '🛡️ SMART' : task.speedMode}
+                </Tag>
+              )}
+              {task.customerTag && (
+                <Tag color="magenta" className="text-[10px] m-0 font-medium border-0 rounded px-1.5 py-0">
+                  {task.customerTag}
                 </Tag>
               )}
               {task.addedAt && (
@@ -789,15 +819,27 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                 {isEmergencyStopped ? 'Tạm dừng' : 'Đang hoạt động'}
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/10 text-blue-400 border border-blue-500/25">
-                ⚡ Đa tiến trình: {maxParallelTasks} bài song song
+                {maxParallelTasks} bài song song
               </span>
+              {quietHoursStatus?.active && (
+                <Tag color="purple" className="m-0 text-[11px] border-purple-500/40">
+                  🌙 Giờ nghỉ đêm ({quietHoursStatus.start} – {quietHoursStatus.end}) · chạy tiếp {quietHoursStatus.resumeAt ? new Date(quietHoursStatus.resumeAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : ''}
+                </Tag>
+              )}
             </div>
-            <p className="text-xs text-slate-400 mt-1 mb-0 max-w-2xl">
-              Hệ thống chạy tối đa {maxParallelTasks} bài cùng lúc trên các Via độc lập, chia đều trên {scannedPages.length || totalAvailablePages} Page.
-            </p>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap shrink-0">
+            {partialItems.length > 0 && (
+              <Button
+                size="small"
+                loading={toppingUpPartial}
+                onClick={handleTopUpAllPartial}
+                className="bg-amber-500/15 border-amber-500/40 text-amber-300 hover:!border-amber-400 font-semibold"
+              >
+                🔁 Bù tất cả đơn thiếu ({partialItems.length})
+              </Button>
+            )}
             {completedItems.length > 0 && (
               <Button type="text" onClick={onClearCompleted} className="text-slate-400 hover:text-slate-200">
                 Dọn bài đã xong ({completedItems.length})
@@ -1442,6 +1484,20 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                   </button>
                 );
               })}
+              <InputNumber
+                min={1}
+                max={5000}
+                precision={0}
+                size="small"
+                placeholder="Số like khác"
+                value={typeof quickTargetLikes === 'number' ? quickTargetLikes : undefined}
+                onChange={(val) => {
+                  const n = Number(val);
+                  if (Number.isFinite(n) && n >= 1) setQuickTargetLikes(Math.floor(n));
+                }}
+                addonAfter="Like"
+                className="w-32 font-mono font-semibold"
+              />
             </div>
           </div>
 
@@ -1513,6 +1569,21 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
               </div>
             </Col>
           </Row>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-200">
+              Nhãn khách hàng / Chiến dịch (không bắt buộc):
+            </label>
+            <Input
+              size="small"
+              allowClear
+              maxLength={60}
+              placeholder="VD: Shop Hoa Lan — giúp lọc riêng ở Báo cáo tuần"
+              value={quickCustomerTag}
+              onChange={(e) => setQuickCustomerTag(e.target.value)}
+              className="bg-slate-950 border-slate-700 text-slate-100 text-xs rounded-lg"
+            />
+          </div>
 
           <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 text-[11px] text-slate-400 flex items-center gap-2">
             <span className="text-amber-400 text-sm">💡</span>

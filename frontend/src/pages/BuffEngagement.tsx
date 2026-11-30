@@ -28,14 +28,14 @@ const ViaManagementPage = lazy(() => import('./ViaManagementPage'));
 const SystemSettingsPage = lazy(() => import('./SystemSettingsPage'));
 const LicenseManagementPage = lazy(() => import('./LicenseManagementPage'));
 
-import MonitorFormModal from '../features/buff/components/MonitorFormModal';
-import ViaHealthModal from '../features/buff/components/ViaHealthModal';
-import LogDetailModal from '../features/buff/components/LogDetailModal';
-import ManagePagesModal from '../features/buff/components/ManagePagesModal';
-import HistoryTab from '../features/buff/components/HistoryTab';
-import RunningTab from '../features/buff/components/RunningTab';
-import ResumeBuffModal from '../features/buff/components/ResumeBuffModal';
-import AiSeedingModal from '../features/buff/components/AiSeedingModal';
+const MonitorFormModal = lazy(() => import('../features/buff/components/MonitorFormModal'));
+const ViaHealthModal = lazy(() => import('../features/buff/components/ViaHealthModal'));
+const LogDetailModal = lazy(() => import('../features/buff/components/LogDetailModal'));
+const ManagePagesModal = lazy(() => import('../features/buff/components/ManagePagesModal'));
+const HistoryTab = lazy(() => import('../features/buff/components/HistoryTab'));
+const RunningTab = lazy(() => import('../features/buff/components/RunningTab'));
+const ResumeBuffModal = lazy(() => import('../features/buff/components/ResumeBuffModal'));
+const AiSeedingModal = lazy(() => import('../features/buff/components/AiSeedingModal'));
 import { useBuffEngagementController } from '../features/buff/hooks/useBuffEngagementController';
 import CreateBuffTab from '../features/buff/components/CreateBuffTab';
 
@@ -245,20 +245,20 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
         </div>
       )}
 
-      {/* VIPLIKE RADIANT module navigation (Linear/Apple-tier segmented dock) */}
+      {/* VIPLIKE RADIANT module navigation */}
       {isBuffTab && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-800/60">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.06]">
           <div
             role="tablist"
             aria-label="Điều hướng tính năng tương tác"
-            className="inline-flex p-1.5 rounded-2xl bg-slate-900/85 border border-slate-800/90 backdrop-blur-xl shadow-lg shadow-black/25 gap-1.5 overflow-x-auto max-w-full scrollbar-none"
+            className="inline-flex p-1 rounded-xl bg-[#0d1424]/90 border border-white/[0.07] backdrop-blur-xl gap-1 overflow-x-auto max-w-full scrollbar-none"
           >
             {[
               {
                 key: 'buff-like',
                 label: 'Tạo mới',
                 icon: PlusCircleOutlined,
-                iconColor: 'text-cyan-400',
+                iconColor: 'text-sky-400',
                 count: 0,
               },
               {
@@ -287,7 +287,7 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                 key: 'buff-hunter',
                 label: 'Săn bài',
                 icon: AimOutlined,
-                iconColor: 'text-rose-400',
+                iconColor: 'text-emerald-400',
                 count: monitors.length,
               },
             ].map((t) => {
@@ -300,48 +300,39 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTabKey(t.key)}
-                  className={`group relative px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all duration-200 cursor-pointer select-none flex items-center gap-2 outline-none focus:outline-none shrink-0 ${
+                  className={`group relative px-3 py-1.5 rounded-lg text-xs sm:text-[13px] font-medium transition-all duration-150 cursor-pointer select-none flex items-center gap-1.5 outline-none focus:outline-none shrink-0 ${
                     active
-                      ? 'bg-gradient-to-b from-slate-800/95 to-slate-800/70 text-white font-semibold shadow-[0_2px_12px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.12)] border border-cyan-500/35'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40 border border-transparent'
+                      ? 'bg-white/[0.09] text-white font-semibold border border-white/[0.1] shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] border border-transparent'
                   }`}
                 >
-                  {/* Vector icon */}
                   <span
-                    className={`flex items-center justify-center text-sm transition-transform duration-200 group-hover:scale-110 ${
+                    className={`flex items-center justify-center text-[13px] transition-colors ${
                       active ? t.iconColor : 'text-slate-400 group-hover:text-slate-300'
                     }`}
                   >
                     <IconComp />
                   </span>
 
-                  {/* Feature label */}
                   <span>{t.label}</span>
 
-                  {/* Live radar indicator for Live progress */}
                   {t.isPulse && (
                     <span className="relative flex h-2 w-2 ml-0.5">
                       <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
                     </span>
                   )}
 
-                  {/* Count badge */}
                   {t.count > 0 && !t.isPulse && (
                     <span
-                      className={`ml-0.5 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold tabular-nums leading-none transition-colors ${
+                      className={`ml-0.5 px-1.5 py-0.5 rounded-md text-[11px] font-mono font-semibold tabular-nums leading-none ${
                         active
-                          ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 shadow-sm'
-                          : 'bg-slate-800/90 text-slate-400 border border-slate-700/50'
+                          ? 'bg-sky-500/20 text-sky-300'
+                          : 'bg-white/[0.06] text-slate-400'
                       }`}
                     >
                       {t.count > 999 ? '999+' : t.count}
                     </span>
-                  )}
-
-                  {/* Neon underline for the active tab */}
-                  {active && (
-                    <span className="absolute inset-x-3 -bottom-px h-[2px] bg-gradient-to-r from-transparent via-cyan-400 to-transparent rounded-full shadow-[0_0_8px_rgba(34,211,238,0.9)]" />
                   )}
                 </button>
               );
@@ -349,15 +340,20 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
           </div>
 
           {/* Right side: Via/Page counts (click to check Vias) + emergency stop while running */}
-          <div className="flex items-center gap-2 pr-1 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <Tooltip title="Bấm để kiểm tra trạng thái cookie của các Via">
-              <Button size="small" loading={checkingViaHealth} onClick={handleRunViaHealthCheck} className="text-xs">
+              <button
+                type="button"
+                disabled={checkingViaHealth}
+                onClick={handleRunViaHealthCheck}
+                className="inline-flex items-center gap-2 h-8 px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/[0.16] text-xs font-medium transition-all cursor-pointer disabled:opacity-60"
+              >
                 <span className={`inline-block h-1.5 w-1.5 rounded-full ${bmOverview?.deadVias > 0 ? 'bg-rose-400' : 'bg-emerald-400'}`} />
-                <span className="text-slate-300">{bmOverview?.liveVias ?? fbAccounts.length} Via</span>
-                {bmOverview?.deadVias > 0 && <span className="text-rose-400">· {bmOverview.deadVias} lỗi</span>}
-                <span className="text-slate-500">·</span>
-                <span className="text-slate-300">{scannedPages.length} Page</span>
-              </Button>
+                <span className="text-slate-200 tabular-nums">{bmOverview?.liveVias ?? fbAccounts.length} Via</span>
+                {bmOverview?.deadVias > 0 && <span className="text-rose-400 tabular-nums">· {bmOverview.deadVias} lỗi</span>}
+                <span className="text-slate-600">·</span>
+                <span className="text-slate-300 tabular-nums">{scannedPages.length} Page</span>
+              </button>
             </Tooltip>
             {isAnyBuffRunning && !bmOverview?.system?.isEmergencyStopped && emergencyStopButton}
           </div>
@@ -394,39 +390,41 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
               </span>
             ),
             children: (
-              <RunningTab
-                autoBuffProgress={autoBuffProgress}
-                runTiming={runTiming}
-                runningTargetInfo={runningTargetInfo}
-                liveLogs={liveLogs}
-                avatarCacheMap={avatarCacheMap}
-                buffLogs={buffLogs}
-                queueItems={queueItems}
-                batchOrders={batchOrders}
-                setBatchOrders={setBatchOrders}
-                batchLinkConcurrency={batchLinkConcurrency}
-                isBatchRunning={isBatchRunning}
-                isResumingRemaining={isResumingRemaining}
-                buffMode={buffMode}
-                setBuffMode={setBuffMode}
-                delayMs={delayMs}
-                engagementMode={engagementMode}
-                selectedAccountId={selectedAccountId}
-                setSelectedAccountId={setSelectedAccountId}
-                selectedReaction={selectedReaction}
-                targetPostUrl={targetPostUrl}
-                setActiveTabKey={setActiveTabKey}
-                setActorMode={setActorMode}
-                setBatchLikesPerOrder={setBatchLikesPerOrder}
-                setBatchLinksText={setBatchLinksText}
-                handleOpenManagePages={handleOpenManagePages}
-                handleRefillBatchIncomplete={handleRefillBatchIncomplete}
-                handleRefillSingleOrder={handleRefillSingleOrder}
-                handleResumeRemaining={handleResumeRemaining}
-                handleStartNewCampaign={handleStartNewCampaign}
-                handleStopAutoBuff={handleStopAutoBuff}
-                handleStopQueueTask={handleStopQueueTask}
-              />
+              <Suspense fallback={<TableSkeleton rows={4} columns={3} />}>
+                <RunningTab
+                  autoBuffProgress={autoBuffProgress}
+                  runTiming={runTiming}
+                  runningTargetInfo={runningTargetInfo}
+                  liveLogs={liveLogs}
+                  avatarCacheMap={avatarCacheMap}
+                  buffLogs={buffLogs}
+                  queueItems={queueItems}
+                  batchOrders={batchOrders}
+                  setBatchOrders={setBatchOrders}
+                  batchLinkConcurrency={batchLinkConcurrency}
+                  isBatchRunning={isBatchRunning}
+                  isResumingRemaining={isResumingRemaining}
+                  buffMode={buffMode}
+                  setBuffMode={setBuffMode}
+                  delayMs={delayMs}
+                  engagementMode={engagementMode}
+                  selectedAccountId={selectedAccountId}
+                  setSelectedAccountId={setSelectedAccountId}
+                  selectedReaction={selectedReaction}
+                  targetPostUrl={targetPostUrl}
+                  setActiveTabKey={setActiveTabKey}
+                  setActorMode={setActorMode}
+                  setBatchLikesPerOrder={setBatchLikesPerOrder}
+                  setBatchLinksText={setBatchLinksText}
+                  handleOpenManagePages={handleOpenManagePages}
+                  handleRefillBatchIncomplete={handleRefillBatchIncomplete}
+                  handleRefillSingleOrder={handleRefillSingleOrder}
+                  handleResumeRemaining={handleResumeRemaining}
+                  handleStartNewCampaign={handleStartNewCampaign}
+                  handleStopAutoBuff={handleStopAutoBuff}
+                  handleStopQueueTask={handleStopQueueTask}
+                />
+              </Suspense>
             ),
           },
           {
@@ -459,6 +457,7 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                   onEmergencyStop={handleEmergencyStop}
                   onResume={handleResumeSystem}
                   isEmergencyStopped={Boolean(bmOverview?.system?.isEmergencyStopped)}
+                  quietHoursStatus={bmOverview?.system?.quietHoursStatus}
                   totalAvailablePages={scannedPages.length || 50}
                   maxParallelTasks={systemSettings?.maxParallelTasks || 2}
                   onCreateNew={() => {
@@ -486,24 +485,26 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
               </span>
             ),
             children: (
-              <HistoryTab
-                buffLogs={buffLogs}
-                setBuffLogs={setBuffLogs}
-                buffLogsLoading={buffLogsLoading}
-                reloadBuffLogs={reloadBuffLogs}
-                handleViewLogDetail={handleViewLogDetail}
-                loadingLogDetailId={loadingLogDetailId}
-                logSearchQuery={logSearchQuery}
-                setLogSearchQuery={setLogSearchQuery}
-                onGoCreate={() => setActiveTabKey('buff-like')}
-                onBuffAgain={(log) => {
-                  setTargetPostUrl(log.targetUrl);
-                  setSelectedReaction(log.reactionType);
-                  setActiveTabKey('buff-like');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                  message.info('Đã nạp lại link vào form. Page đã like sẽ tự được bỏ qua.');
-                }}
-              />
+              <Suspense fallback={<TableSkeleton rows={5} columns={4} />}>
+                <HistoryTab
+                  buffLogs={buffLogs}
+                  setBuffLogs={setBuffLogs}
+                  buffLogsLoading={buffLogsLoading}
+                  reloadBuffLogs={reloadBuffLogs}
+                  handleViewLogDetail={handleViewLogDetail}
+                  loadingLogDetailId={loadingLogDetailId}
+                  logSearchQuery={logSearchQuery}
+                  setLogSearchQuery={setLogSearchQuery}
+                  onGoCreate={() => setActiveTabKey('buff-like')}
+                  onBuffAgain={(log) => {
+                    setTargetPostUrl(log.targetUrl);
+                    setSelectedReaction(log.reactionType);
+                    setActiveTabKey('buff-like');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    message.info('Đã nạp lại link vào form. Page đã like sẽ tự được bỏ qua.');
+                  }}
+                />
+              </Suspense>
             ),
           },
           {
@@ -544,8 +545,11 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
               <Suspense fallback={<TableSkeleton rows={4} columns={3} />}>
                 <PostScanTab
                   workerBaseUrl={WORKER_BASE_URL}
-                  onBuffUrl={(url) => {
+                  onBuffUrl={(url, caption) => {
                     setTargetPostUrl(url);
+                    if (caption && caption.trim()) {
+                      setAiPostPrompt(caption.trim().slice(0, 600));
+                    }
                     setActiveTabKey('buff-like');
                   }}
                   onMonitorUrl={(url) => {
@@ -608,84 +612,93 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
       />
 
 
-      {/* Engagement history log detail modal */}
-      <LogDetailModal
-        log={selectedLogDetail}
-        onClose={() => setSelectedLogDetail(null)}
-        onReuse={(log) => {
-          setTargetPostUrl(log.targetUrl);
-          setSelectedReaction(log.reactionType);
-          setSelectedLogDetail(null);
-          setActiveTabKey('buff-like');
-          message.info('Đã nạp lại bài vào form để chạy tiếp.');
-        }}
-      />
+      {/* Lazy-loaded modals: mounted & downloaded only when opened */}
+      <Suspense fallback={null}>
+        {selectedLogDetail && (
+          <LogDetailModal
+            log={selectedLogDetail}
+            onClose={() => setSelectedLogDetail(null)}
+            onReuse={(log) => {
+              setTargetPostUrl(log.targetUrl);
+              setSelectedReaction(log.reactionType);
+              setSelectedLogDetail(null);
+              setActiveTabKey('buff-like');
+              message.info('Đã nạp lại bài vào form để chạy tiếp.');
+            }}
+          />
+        )}
 
-      {/* Modal to declare & manage i_user (Fanpages) per Via */}
-      <ManagePagesModal
-        managePagesModalOpen={managePagesModalOpen}
-        onClose={() => setManagePagesModalOpen(false)}
-        fbAccounts={fbAccounts}
-        targetViaForModal={targetViaForModal}
-        setTargetViaForModal={setTargetViaForModal}
-        modalViaAccount={modalViaAccount}
-        currentModalPages={currentModalPages}
-        handleSavePagesForTargetVia={handleSavePagesForTargetVia}
-        handleDeletePageForTargetVia={handleDeletePageForTargetVia}
-        handleClearPagesForTargetVia={handleClearPagesForTargetVia}
-      />
+        {managePagesModalOpen && (
+          <ManagePagesModal
+            managePagesModalOpen={managePagesModalOpen}
+            onClose={() => setManagePagesModalOpen(false)}
+            fbAccounts={fbAccounts}
+            targetViaForModal={targetViaForModal}
+            setTargetViaForModal={setTargetViaForModal}
+            modalViaAccount={modalViaAccount}
+            currentModalPages={currentModalPages}
+            handleSavePagesForTargetVia={handleSavePagesForTargetVia}
+            handleDeletePageForTargetVia={handleDeletePageForTargetVia}
+            handleClearPagesForTargetVia={handleClearPagesForTargetVia}
+          />
+        )}
 
-      {/* MODAL: AI SEEDING STUDIO & SPINTAX ENGINE */}
-      <AiSeedingModal
-        aiStudioModalOpen={aiStudioModalOpen}
-        onClose={() => setAiStudioModalOpen(false)}
-        selectedNiche={selectedNiche}
-        setSelectedNiche={setSelectedNiche}
-        commentListText={commentListText}
-        setCommentListText={setCommentListText}
-        parsedCommentLines={parsedCommentLines}
-        aiPostPrompt={aiPostPrompt}
-        setAiPostPrompt={setAiPostPrompt}
-        aiTone={aiTone}
-        setAiTone={setAiTone}
-        aiCount={aiCount}
-        setAiCount={setAiCount}
-        isAiGeneratingComments={isAiGeneratingComments}
-        handleGenerateAiComments={handleGenerateAiComments}
-      />
+        {aiStudioModalOpen && (
+          <AiSeedingModal
+            aiStudioModalOpen={aiStudioModalOpen}
+            onClose={() => setAiStudioModalOpen(false)}
+            selectedNiche={selectedNiche}
+            setSelectedNiche={setSelectedNiche}
+            commentListText={commentListText}
+            setCommentListText={setCommentListText}
+            parsedCommentLines={parsedCommentLines}
+            aiPostPrompt={aiPostPrompt}
+            setAiPostPrompt={setAiPostPrompt}
+            aiTone={aiTone}
+            setAiTone={setAiTone}
+            aiCount={aiCount}
+            setAiCount={setAiCount}
+            isAiGeneratingComments={isAiGeneratingComments}
+            handleGenerateAiComments={handleGenerateAiComments}
+          />
+        )}
 
-      {/* MODAL: ADD / UPDATE POST HUNTER MONITOR */}
-      <MonitorFormModal
-        open={isMonitorModalOpen}
-        editing={monitorModalTarget.editing}
-        prefillUrl={monitorModalTarget.prefillUrl}
-        maxPagesPerPost={systemSettings?.maxPagesPerPost || 150}
-        workerBaseUrl={WORKER_BASE_URL}
-        onClose={() => setIsMonitorModalOpen(false)}
-        onSaved={fetchBuffMonitors}
-      />
+        {isMonitorModalOpen && (
+          <MonitorFormModal
+            open={isMonitorModalOpen}
+            editing={monitorModalTarget.editing}
+            prefillUrl={monitorModalTarget.prefillUrl}
+            maxPagesPerPost={systemSettings?.maxPagesPerPost || 150}
+            workerBaseUrl={WORKER_BASE_URL}
+            onClose={() => setIsMonitorModalOpen(false)}
+            onSaved={fetchBuffMonitors}
+          />
+        )}
 
-      {/* MODAL: BM VIA FLEET HEALTH REPORT */}
-      <ViaHealthModal
-        open={isHealthModalOpen}
-        results={viaHealthResults}
-        onClose={() => setIsHealthModalOpen(false)}
-      />
+        {isHealthModalOpen && (
+          <ViaHealthModal
+            open={isHealthModalOpen}
+            results={viaHealthResults}
+            onClose={() => setIsHealthModalOpen(false)}
+          />
+        )}
 
-      {/* MODAL: CONFIRM CONTINUE / TOP UP LIKES */}
-      <ResumeBuffModal
-        resumeModalOpen={resumeModalOpen}
-        onClose={() => setResumeModalOpen(false)}
-        resumeTargetUrl={resumeTargetUrl}
-        resumeDoneLikes={resumeDoneLikes}
-        resumeTargetLikes={resumeTargetLikes}
-        resumeMissingLikes={resumeMissingLikes}
-        setResumeMissingLikes={setResumeMissingLikes}
-        resumeReaction={resumeReaction}
-        setResumeReaction={setResumeReaction}
-        isResumingRemaining={isResumingRemaining}
-        handleConfirmResume={handleConfirmResume}
-      />
+        {resumeModalOpen && (
+          <ResumeBuffModal
+            resumeModalOpen={resumeModalOpen}
+            onClose={() => setResumeModalOpen(false)}
+            resumeTargetUrl={resumeTargetUrl}
+            resumeDoneLikes={resumeDoneLikes}
+            resumeTargetLikes={resumeTargetLikes}
+            resumeMissingLikes={resumeMissingLikes}
+            setResumeMissingLikes={setResumeMissingLikes}
+            resumeReaction={resumeReaction}
+            setResumeReaction={setResumeReaction}
+            isResumingRemaining={isResumingRemaining}
+            handleConfirmResume={handleConfirmResume}
+          />
+        )}
+      </Suspense>
 
 
     </div>

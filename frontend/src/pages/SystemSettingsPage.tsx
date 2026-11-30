@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Alert, App, Input, Button, Switch, ConfigProvider, Select, Tag } from 'antd';
-import { SendOutlined, ReloadOutlined, CaretRightOutlined } from '@ant-design/icons';
+import { SendOutlined, ReloadOutlined, CaretRightOutlined, DeleteOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { isAdmin, useCurrentUser } from '../auth/session';
 import api from '../config/axios';
 
@@ -90,6 +90,110 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
   const [historyLogs, setHistoryLogs] = useState<any[]>([]);
   const [loadingHistory, setLoadingHistory] = useState<boolean>(false);
   const [sendingScenario, setSendingScenario] = useState<string | null>(null);
+  const [retentionDays, setRetentionDays] = useState<number>(60);
+  const [pruningData, setPruningData] = useState<boolean>(false);
+  const [exportingBackup, setExportingBackup] = useState<boolean>(false);
+  const [restoringBackup, setRestoringBackup] = useState<boolean>(false);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+  const [lastPruneResult, setLastPruneResult] = useState<{
+    retentionDays: number;
+    deletedLogs: number;
+    deletedHistory: number;
+    deletedNotifications: number;
+  } | null>(null);
+
+  const handleExportBackup = async () => {
+    setExportingBackup(true);
+    try {
+      const res = await api.get('/system/backup');
+      if (!res.data?.success) {
+        message.error(res.data?.error || 'Không xuất được file sao lưu');
+        return;
+      }
+      let commentTemplates: any[] = [];
+      try {
+        const raw = localStorage.getItem('viplike_comment_templates_v1');
+        if (raw) commentTemplates = JSON.parse(raw);
+      } catch {}
+      const bundle = {
+        ...res.data,
+        data: {
+          ...res.data.data,
+          commentTemplates,
+        },
+      };
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `viplike-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      message.success(`Đã xuất sao lưu (${res.data.data?.accounts?.length || 0} Via, ${res.data.data?.monitors?.length || 0} monitor).`);
+    } catch (err: any) {
+      message.error(err.response?.data?.error || err.message || 'Lỗi khi xuất sao lưu');
+    } finally {
+      setExportingBackup(false);
+    }
+  };
+
+  const handleRestoreFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setRestoringBackup(true);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const data = parsed?.data || parsed;
+      const res = await api.post('/system/restore', { data });
+      if (Array.isArray(data?.commentTemplates) && data.commentTemplates.length > 0) {
+        try {
+          const curRaw = localStorage.getItem('viplike_comment_templates_v1');
+          const cur = curRaw ? JSON.parse(curRaw) : [];
+          const seenNames = new Set((Array.isArray(cur) ? cur : []).map((t: any) => t.name));
+          const merged = [
+            ...(Array.isArray(cur) ? cur : []),
+            ...data.commentTemplates.filter((t: any) => t?.name && !seenNames.has(t.name)),
+          ].slice(0, 30);
+          localStorage.setItem('viplike_comment_templates_v1', JSON.stringify(merged));
+        } catch {}
+      }
+      if (res.data?.success) {
+        message.success(
+          `Đã khôi phục: +${res.data.importedVias || 0} Via, +${res.data.importedPages || 0} Page, +${res.data.importedMonitors || 0} monitor.`
+        );
+      } else {
+        message.error(res.data?.error || 'Khôi phục thất bại');
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.error || err.message || 'File sao lưu không hợp lệ');
+    } finally {
+      setRestoringBackup(false);
+    }
+  };
+
+  const handleRunHousekeeping = async () => {
+    setPruningData(true);
+    try {
+      const res = await api.post('/system/housekeeping', { retentionDays });
+      if (res.data?.success) {
+        setLastPruneResult(res.data);
+        const total = (res.data.deletedLogs || 0) + (res.data.deletedHistory || 0) + (res.data.deletedNotifications || 0);
+        message.success(
+          total > 0
+            ? `Đã dọn ${total} bản ghi cũ hơn ${res.data.retentionDays} ngày (Logs: ${res.data.deletedLogs}, History: ${res.data.deletedHistory}).`
+            : `Dữ liệu đã sạch, không có bản ghi nào cũ hơn ${res.data.retentionDays} ngày.`
+        );
+      } else {
+        message.error(res.data?.error || 'Không dọn được dữ liệu');
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.error || err.message || 'Lỗi khi dọn dữ liệu cũ');
+    } finally {
+      setPruningData(false);
+    }
+  };
 
   const fetchHistory = useCallback(async () => {
     setLoadingHistory(true);
@@ -345,6 +449,38 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
             checked={systemSettings.telegramCommands !== false}
             onChange={(checked) => set({ telegramCommands: checked })}
           />
+          <ToggleRow
+            title="Khung giờ nghỉ đêm tự động (Hàng đợi & Săn bài)"
+            description="Tạm dừng nhận việc mới và lùi lịch bài săn được ban đêm sang giờ mở lại (giờ VN)."
+            checked={Boolean(systemSettings.autoQuietHoursEnabled)}
+            onChange={(checked) => set({ autoQuietHoursEnabled: checked })}
+          />
+          {systemSettings.autoQuietHoursEnabled && (
+            <div className="flex items-center justify-between gap-4 px-5 py-3 border-t border-slate-800/80">
+              <span className="text-sm text-slate-400">Giờ nghỉ từ – đến</span>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="time"
+                  value={systemSettings.autoQuietStart || '23:30'}
+                  onChange={(e) => set({ autoQuietStart: e.target.value })}
+                  className="w-28"
+                />
+                <span className="text-slate-500">–</span>
+                <Input
+                  type="time"
+                  value={systemSettings.autoQuietEnd || '06:30'}
+                  onChange={(e) => set({ autoQuietEnd: e.target.value })}
+                  className="w-28"
+                />
+              </div>
+            </div>
+          )}
+          <ToggleRow
+            title="Tự bù đơn thiếu (48h) khi cập nhật Cookie Via mới"
+            description="Khi Via vừa được cập nhật cookie sống lại, tự động xếp hàng chạy tiếp các đơn PARTIAL."
+            checked={Boolean(systemSettings.autoTopUpOnCookieUpdate)}
+            onChange={(checked) => set({ autoTopUpOnCookieUpdate: checked })}
+          />
           <div className="h-2" />
         </Section>
 
@@ -385,6 +521,30 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
             checked={systemSettings.autoStopOnActionBlocked !== false}
             onChange={(checked) => set({ autoStopOnActionBlocked: checked })}
           />
+          <ToggleRow
+            title="Tự xoay Proxy dự phòng khi lỗi mạng / proxy"
+            description="Nếu proxy của Via bị rớt hoặc timeout, tự đổi sang proxy khỏe trong Proxy Pool và thử lại."
+            checked={systemSettings.autoRotateProxyOnError !== false}
+            onChange={(checked) => set({ autoRotateProxyOnError: checked })}
+          />
+          <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-t border-slate-800/80">
+            <div>
+              <span className="block text-sm text-slate-200">Kiểm tra sức khỏe Via định kỳ</span>
+              <span className="block text-xs text-slate-500 mt-0.5">Tự kiểm tra cookie sống/chết khi hệ thống rảnh và báo Telegram.</span>
+            </div>
+            <Select
+              value={Number(systemSettings.autoHealthCheckHours ?? 6)}
+              onChange={(v) => set({ autoHealthCheckHours: v })}
+              className="w-52 text-xs"
+              options={[
+                { value: 0, label: 'Tắt tự động' },
+                { value: 1, label: 'Mỗi 1 giờ' },
+                { value: 6, label: 'Mỗi 6 giờ (khuyên dùng)' },
+                { value: 12, label: 'Mỗi 12 giờ' },
+                { value: 24, label: 'Mỗi 24 giờ' },
+              ]}
+            />
+          </div>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-5 py-3.5 border-t border-slate-800/80">
             <div>
               <span className="block text-sm text-slate-200">Nghỉ giữa chừng</span>
@@ -450,6 +610,71 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
             />
           </div>
           <div className="h-2" />
+        </Section>
+
+        {/* Data Retention & Housekeeping */}
+        <Section
+          title="Bảo trì & Dọn dẹp"
+          description="Tự dọn log cũ định kỳ để giảm dung lượng."
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-t border-slate-800/80">
+            <div className="flex items-center gap-2 text-xs text-slate-300 flex-wrap">
+              <span>Xóa nhật ký &amp; lịch sử cũ hơn</span>
+              <Select
+                size="small"
+                value={retentionDays}
+                onChange={setRetentionDays}
+                style={{ width: 110 }}
+                options={[
+                  { value: 14, label: '14 ngày' },
+                  { value: 30, label: '30 ngày' },
+                  { value: 60, label: '60 ngày' },
+                  { value: 90, label: '90 ngày' },
+                ]}
+              />
+              {lastPruneResult && (
+                <Tag color="cyan" className="!m-0 text-[11px]">
+                  Đã dọn: {lastPruneResult.deletedLogs} log · {lastPruneResult.deletedHistory} history · {lastPruneResult.deletedNotifications} thông báo
+                </Tag>
+              )}
+            </div>
+            <Button
+              size="small"
+              icon={<DeleteOutlined />}
+              loading={pruningData}
+              onClick={handleRunHousekeeping}
+            >
+              Dọn dữ liệu cũ ngay
+            </Button>
+          </div>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-t border-slate-800/80">
+            <div className="text-xs text-slate-300">
+              <span className="font-medium text-slate-200">Sao lưu &amp; Khôi phục dữ liệu</span>
+              <span className="block text-[11px] text-slate-500 mt-0.5">
+                Xuất Via, Cookie, Proxy, Fanpage, Monitor &amp; Mẫu bình luận ra file .json để chuyển máy.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                ref={restoreInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={handleRestoreFileChange}
+              />
+              <Button size="small" icon={<DownloadOutlined />} loading={exportingBackup} onClick={handleExportBackup}>
+                Xuất sao lưu
+              </Button>
+              <Button
+                size="small"
+                icon={<UploadOutlined />}
+                loading={restoringBackup}
+                onClick={() => restoreInputRef.current?.click()}
+              >
+                Khôi phục
+              </Button>
+            </div>
+          </div>
         </Section>
 
         {/* Notification history (collapsed) */}

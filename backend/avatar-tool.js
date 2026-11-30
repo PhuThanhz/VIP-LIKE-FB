@@ -12,6 +12,7 @@ const path = require('path');
 const fs = require('fs');
 const { getDeviceForUid, applyFingerprintToContext } = require('./device-fingerprints');
 const { parseCookieString, parseProxy } = require('./fb-buff-tool');
+const browserPool = require('./browser-pool');
 
 const { DATA_DIR, PROFILES_DIR } = require('./paths');
 const TEMP_AVATARS_DIR = path.join(DATA_DIR, 'temp_avatars');
@@ -187,19 +188,20 @@ async function scanLiveFanpageAvatars(cookieStr, options = {}) {
   if (!cookies.length) throw new Error('Cookie is empty or in the wrong format');
 
   const proxy = parseProxy(proxyUrl);
-  const browser = await chromium.launch({
-    headless: true,
-    args: BROWSER_ARGS,
-    proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : undefined,
-  });
+  const { context, release } = await browserPool.acquireScrapeContext(
+    {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      viewport: { width: 1280, height: 800 },
+    },
+    {
+      proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
+      launchArgs: BROWSER_ARGS,
+    }
+  );
 
   const avatarMap = loadAvatarCache();
 
   try {
-    const context = await browser.newContext({
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      viewport: { width: 1280, height: 800 },
-    });
     await context.addCookies(cookies);
     const page = await context.newPage();
 
@@ -277,7 +279,7 @@ async function scanLiveFanpageAvatars(cookieStr, options = {}) {
       },
     };
   } finally {
-    await browser.close().catch(() => {});
+    await release().catch(() => {});
   }
 }
 

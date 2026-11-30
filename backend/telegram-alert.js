@@ -40,6 +40,16 @@ const DEFAULT_SETTINGS = {
   quietHoursEnabled: false,
   quietStart: '23:00',
   quietEnd: '07:00',
+  // Auto worker active schedule (Queue & Post Hunter rest overnight in UTC+7)
+  autoQuietHoursEnabled: false,
+  autoQuietStart: '23:30',
+  autoQuietEnd: '06:30',
+  // Auto top-up missing partial likes when a Via cookie is updated
+  autoTopUpOnCookieUpdate: false,
+  // Scheduled background Via health check (0 = off, 6/12/24 hours)
+  autoHealthCheckHours: 6,
+  // Auto-rotate proxy from Proxy Pool when a Via lane fails with a proxy/network error
+  autoRotateProxyOnError: true,
   // Daily summary report
   dailyReportEnabled: true,
   dailyReportHour: 8,

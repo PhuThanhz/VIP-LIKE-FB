@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Button, Dropdown } from 'antd';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
+import { Dropdown } from 'antd';
 import type { MenuProps } from 'antd';
 import {
   SettingOutlined,
@@ -16,9 +16,12 @@ import {
   SafetyCertificateOutlined,
   DashboardOutlined,
 } from '@ant-design/icons';
-import AuthModal, { AuthModalTab } from './auth/AuthModal';
-import WallpaperModal from './common/WallpaperModal';
-import { SystemTelemetryModal } from './common/SystemTelemetryModal';
+import type { AuthModalTab } from './auth/AuthModal';
+const AuthModal = lazy(() => import('./auth/AuthModal'));
+const WallpaperModal = lazy(() => import('./common/WallpaperModal'));
+const SystemTelemetryModal = lazy(() =>
+  import('./common/SystemTelemetryModal').then((m) => ({ default: m.SystemTelemetryModal }))
+);
 import { useCookieAlert } from './common/CookieAlertManager';
 import { getRootNavItem } from '../config/navigation';
 import { CurrentUser, isAdmin } from '../auth/session';
@@ -84,89 +87,100 @@ const HeaderComponent: React.FC<HeaderProps> = ({
   ];
 
   return (
-    <header className="sticky top-0 z-20 h-16 px-4 sm:px-6 flex items-center border-b border-slate-800/60 bg-slate-950/70 backdrop-blur-xl">
-      <div className="flex items-center justify-between gap-4 w-full">
-        <div className="flex items-center gap-3 min-w-0">
-          <Button
-            type="text"
+    <header className="sticky top-0 z-20 h-16 px-4 sm:px-6 flex items-center border-b border-white/[0.07] bg-[#080d18]/90 backdrop-blur-xl">
+      <div className="flex items-center justify-between gap-4 w-full min-w-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <button
+            type="button"
             aria-label={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
             onClick={onToggleCollapse}
-            className="w-9 h-9 shrink-0 text-slate-400 hover:text-slate-100"
-          />
+            className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors cursor-pointer"
+          >
+            {collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+          </button>
           <div className="min-w-0">
-            <h1 className="text-base font-semibold text-slate-100 m-0 leading-tight truncate">{currentTab.title}</h1>
-            <p className="text-xs text-slate-400 m-0 mt-0.5 truncate hidden sm:block">{currentTab.subtitle}</p>
+            <h1 className="text-[15px] font-semibold tracking-tight text-slate-50 m-0 leading-snug truncate">
+              {currentTab.title}
+            </h1>
+            <p className="text-xs text-slate-400 m-0 leading-snug truncate hidden sm:block">
+              {currentTab.subtitle}
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Button
-            size="small"
-            icon={<DashboardOutlined className="text-cyan-400" />}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
             onClick={() => setTelemetryModalOpen(true)}
-            className="hidden sm:inline-flex items-center text-xs text-cyan-300 border-cyan-800/80 bg-cyan-950/40 hover:border-cyan-500 hover:text-cyan-100"
-            title="Xem chỉ số hiệu năng, độ trễ và Event Loop (BUFF LIKE 3.0)"
+            className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] hover:border-white/[0.16] text-xs font-medium text-slate-300 hover:text-white transition-all cursor-pointer"
+            title="Xem chỉ số hiệu năng, độ trễ và Event Loop"
           >
-            ⚡ Telemetry
-          </Button>
+            <DashboardOutlined className="text-sky-400 text-[13px]" />
+            <span>Telemetry</span>
+          </button>
 
-          <Button
-            size="small"
-            icon={<SafetyCertificateOutlined className="text-cyan-400" />}
+          <button
+            type="button"
             onClick={() => openModal()}
-            className="hidden sm:inline-flex items-center text-xs text-cyan-300 border-cyan-800/80 bg-cyan-950/40 hover:border-cyan-500 hover:text-cyan-100"
-            title="Kiểm tra cookie còn hiệu lực không"
+            className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] hover:border-white/[0.16] text-xs font-medium text-slate-300 hover:text-white transition-all cursor-pointer"
+            title="Kiểm tra cookie Via còn hiệu lực không"
           >
-            Kiểm tra cookie
-          </Button>
+            <SafetyCertificateOutlined className="text-emerald-400 text-[13px]" />
+            <span>Kiểm tra cookie</span>
+          </button>
 
           {totalDeadCount > 0 && (
             <button
               type="button"
               onClick={() => openModal()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/20 border border-rose-500/50 text-rose-300 hover:text-white hover:bg-rose-500/30 transition-all text-xs font-semibold cursor-pointer shadow-sm shadow-rose-950 animate-pulse"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-300 hover:text-white hover:bg-rose-500/25 transition-all text-xs font-semibold cursor-pointer"
               title="Một số Via bị hết hạn cookie hoặc dính checkpoint! Bấm để cập nhật"
             >
-              <WarningFilled className="text-rose-400 text-sm" />
-              <span>{totalDeadCount} Via lỗi cookie</span>
+              <WarningFilled className="text-rose-400 text-xs" />
+              <span>{totalDeadCount} Via lỗi</span>
             </button>
           )}
 
           <Dropdown menu={{ items: userMenuItems }} trigger={['click']} placement="bottomRight">
             <button
               type="button"
-              className="flex items-center gap-2.5 h-10 pl-1 pr-2.5 rounded-full border border-slate-800 bg-slate-900/60 hover:border-slate-600 transition-colors cursor-pointer shrink-0"
+              className="flex items-center gap-2 h-9 pl-1.5 pr-2.5 rounded-xl border border-white/[0.08] bg-white/[0.04] hover:bg-white/[0.08] hover:border-white/[0.16] transition-all cursor-pointer shrink-0"
             >
-              <span className="w-8 h-8 rounded-full bg-blue-600 text-white text-sm font-semibold flex items-center justify-center">
+              <span className="w-6 h-6 rounded-lg bg-gradient-to-br from-blue-500 to-cyan-500 text-white text-xs font-bold flex items-center justify-center shadow-sm">
                 {initial}
               </span>
-              <span className="hidden md:flex flex-col items-start leading-tight">
-                <span className="text-sm text-slate-100 max-w-[160px] truncate">{displayName}</span>
-                <span className="text-[11px] text-slate-500">{admin ? 'Quản trị viên' : 'Thành viên'}</span>
+              <span className="hidden md:flex flex-col items-start leading-tight text-left">
+                <span className="text-xs font-semibold text-slate-100 max-w-[150px] truncate">{displayName}</span>
+                <span className="text-[10px] text-slate-400">{admin ? 'Quản trị viên' : 'Thành viên'}</span>
               </span>
-              <DownOutlined className="text-[10px] text-slate-500" />
+              <DownOutlined className="text-[10px] text-slate-400 ml-0.5" />
             </button>
           </Dropdown>
         </div>
       </div>
 
-      <WallpaperModal open={wallpaperModalOpen} onClose={() => setWallpaperModalOpen(false)} />
+      <Suspense fallback={null}>
+        {wallpaperModalOpen && (
+          <WallpaperModal open={wallpaperModalOpen} onClose={() => setWallpaperModalOpen(false)} />
+        )}
 
-      {accountModalTab && (
-        <AuthModal
-          open
-          initialTab={accountModalTab}
-          onClose={() => setAccountModalTab(null)}
-          currentUser={currentUser}
-          onLogout={onLogout}
-        />
-      )}
+        {accountModalTab && (
+          <AuthModal
+            open
+            initialTab={accountModalTab}
+            onClose={() => setAccountModalTab(null)}
+            currentUser={currentUser}
+            onLogout={onLogout}
+          />
+        )}
 
-      <SystemTelemetryModal
-        open={telemetryModalOpen}
-        onClose={() => setTelemetryModalOpen(false)}
-      />
+        {telemetryModalOpen && (
+          <SystemTelemetryModal
+            open={telemetryModalOpen}
+            onClose={() => setTelemetryModalOpen(false)}
+          />
+        )}
+      </Suspense>
     </header>
   );
 };

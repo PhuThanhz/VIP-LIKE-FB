@@ -75,12 +75,12 @@ export interface WallpaperConfig {
   blurAmount: number; // 0 - 16px
 }
 
-const STORAGE_KEY = 'viplike_wallpaper_config_v2';
+const STORAGE_KEY = 'viplike_wallpaper_config_v3';
 
 const DEFAULT_CONFIG: WallpaperConfig = {
   wallpaperId: 'alpine-mist',
-  overlayOpacity: 0.65,
-  blurAmount: 0,
+  overlayOpacity: 0.84,
+  blurAmount: 10,
 };
 
 interface WallpaperContextType {

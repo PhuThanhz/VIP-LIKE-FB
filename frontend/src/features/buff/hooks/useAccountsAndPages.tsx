@@ -92,22 +92,38 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
   const [targetViaForModal, setTargetViaForModal] = useState<number | 'CUSTOM'>('CUSTOM');
   const [refreshViaPagesKey, setRefreshViaPagesKey] = useState<number>(0);
 
-  // Fetch accounts from backend with staleTime 0 so newly added Vias appear instantly
+  // Fetch accounts from backend; mutations invalidate explicitly so Alt+Tabbing doesn't re-query /connections each time
+  const fallbackSeedVias = useMemo(() => getInitialSeedVias(), []);
   const { data: accountsData = [], isLoading: loadingAccounts, refetch: refetchAccounts } = useQuery({
     queryKey: ['socialAccounts'],
     queryFn: async () => {
       try {
         const res = await api.get('/connections');
         if (Array.isArray(res.data) && res.data.length > 0) return res.data;
+        // One-time sync of built-in seed Vias into backend DB when DB is fresh/empty so Queue & Post Hunter work without manual re-entry
+        if (Array.isArray(res.data) && res.data.length === 0 && !localStorage.getItem('viplike_seed_vias_synced_v1')) {
+          localStorage.setItem('viplike_seed_vias_synced_v1', '1');
+          for (const sv of fallbackSeedVias) {
+            const cookie = sv.cookieString || sv.accessToken || '';
+            if (!cookie.includes('c_user=') || !cookie.includes('xs=')) continue;
+            await api.post('/connections', {
+              pageName: sv.pageName,
+              cookieString: cookie,
+              platform: sv.platform || 'FACEBOOK_PROFILE',
+              accountType: sv.accountType || 'PERSONAL_PROFILE_COOKIE',
+            }).catch(() => {});
+          }
+          const afterSync = await api.get('/connections').catch(() => null);
+          if (Array.isArray(afterSync?.data) && afterSync.data.length > 0) return afterSync.data;
+        }
       } catch (e) {}
-      return getInitialSeedVias();
+      return fallbackSeedVias;
     },
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
   });
 
-  const accounts = accountsData && accountsData.length > 0 ? accountsData : getInitialSeedVias();
+  const accounts = accountsData && accountsData.length > 0 ? accountsData : fallbackSeedVias;
 
   // Deduplicate mother account by c_user
   const fbAccounts = useMemo(() => {

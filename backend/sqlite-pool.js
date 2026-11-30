@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS buff_logs (
   already_liked_count INTEGER DEFAULT 0,
   failed_count INTEGER DEFAULT 0,
   comment_count INTEGER DEFAULT 0,
+  customer_tag TEXT DEFAULT '',
   details TEXT,
   created_at TEXT NOT NULL
 );
@@ -239,9 +240,18 @@ function translate(sql) {
 
 function createSqlitePool(dbFile) {
   const db = new DatabaseSync(dbFile);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = OFF;');
+  db.exec(
+    'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -16000; PRAGMA foreign_keys = OFF;'
+  );
   db.function('NOW', { deterministic: false }, () => toSqlDateTime(new Date()));
   db.exec(SCHEMA);
+  try {
+    const cols = db.prepare('PRAGMA table_info(buff_logs)').all();
+    if (cols.length > 0 && !cols.some((c) => c.name === 'customer_tag')) {
+      db.exec("ALTER TABLE buff_logs ADD COLUMN customer_tag TEXT DEFAULT ''");
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_buff_logs_customer ON buff_logs (customer_tag, created_at)');
+  } catch (_) {}
 
   const stmtCache = new Map();
   function prepare(sql) {
@@ -298,7 +308,12 @@ function createSqlitePool(dbFile) {
     raw: db,
     execute: call,
     query: call,
-    end: async () => db.close(),
+    end: async () => {
+      try {
+        db.exec('PRAGMA optimize; PRAGMA wal_checkpoint(TRUNCATE);');
+      } catch (_) {}
+      db.close();
+    },
   };
 }
 

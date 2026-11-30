@@ -8,6 +8,7 @@ if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 // Structure: { [normalizedPostUrl]: { [pageId]: { pageName, reactionType, commentText, reactedAt, status } } }
 // Saved via state-store: MySQL (app_state table) is the primary source, the JSON file is the backup.
 let pruned = false;
+let cachedStats = null;
 
 // The single normalized key for a post: shared by the registry, the history queue and the hunter.
 // Keeps the post-identifying query (story_fbid, fbid, v, id...) and only drops tracking params.
@@ -60,13 +61,17 @@ function loadRegistry() {
   if (!reg || typeof reg !== 'object' || Array.isArray(reg)) reg = store.write('page_post_registry', {});
   if (!pruned && store.isReady()) {
     pruned = true;
-    if (pruneRegistry(reg) > 0) store.write('page_post_registry', reg);
+    if (pruneRegistry(reg) > 0) {
+      cachedStats = null;
+      store.write('page_post_registry', reg);
+    }
   }
   return reg;
 }
 
 // Writes are batched over time in state-store (many vias running in parallel don't rewrite the whole registry on every like)
 function scheduleSaveRegistry(reg) {
+  cachedStats = null;
   store.write('page_post_registry', reg || loadRegistry());
 }
 
@@ -334,19 +339,21 @@ function getPostInteractedPageIds(normalizedPostUrl) {
 }
 
 /**
- * Registry overview stats
+ * Registry overview stats (memoized until next mutation so 15s overview polls are O(1))
  */
 function getGlobalRegistryStats() {
+  if (cachedStats) return cachedStats;
   const reg = loadRegistry();
   const posts = Object.keys(reg);
   let totalInteractions = 0;
   for (const p of posts) {
     totalInteractions += Object.keys(reg[p] || {}).length;
   }
-  return {
+  cachedStats = {
     totalTrackedPosts: posts.length,
     totalProtectedInteractions: totalInteractions,
   };
+  return cachedStats;
 }
 
 /**

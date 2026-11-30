@@ -4,16 +4,16 @@ import type { ThemeConfig } from 'antd';
 export const DARK_THEME: ThemeConfig = {
   algorithm: theme.darkAlgorithm,
   token: {
-    colorPrimary: '#06b6d4',
-    colorBgBase: '#090d16',
+    colorPrimary: '#0ea5e9',
+    colorBgBase: '#080d18',
     colorBgContainer: '#0f172a',
-    colorBgElevated: '#1e293b',
+    colorBgElevated: '#162033',
     colorBorder: 'rgba(255, 255, 255, 0.08)',
     colorBorderSecondary: 'rgba(255, 255, 255, 0.05)',
     colorText: '#f8fafc',
     colorTextSecondary: '#94a3b8',
-    borderRadius: 12,
-    fontFamily: "'Plus Jakarta Sans', sans-serif",
+    borderRadius: 10,
+    fontFamily: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
   },
   components: {
     Card: {

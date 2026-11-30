@@ -21,6 +21,7 @@ const {
   flushRegistry,
 } = require('./page-post-registry');
 const { isEmergencyStopped, loadSettings } = require('./telegram-alert');
+const browserPool = require('./browser-pool');
 const store = require('./state-store');
 const axios = require('axios');
 const path = require('path');
@@ -59,7 +60,11 @@ const OPTIMIZED_CHROMIUM_ARGS = [
 // Block heavy video, unnecessary images & 3rd-party ad trackers to save RAM/bandwidth
 // Keep Facebook's internal telemetry (/ajax/bz, logging_client_events, browser_measurement) so Meta doesn't flag the client as abnormal
 async function applyResourceOptimization(context, allowMedia = false, blockImages = true) {
+  if (!context || context._hasResourceOptimization) return;
   try {
+    if (blockImages) {
+      context._hasResourceOptimization = true;
+    }
     await context.route('**/*', (route) => {
       const req = route.request();
       const rType = req.resourceType();
@@ -834,14 +839,8 @@ async function getManagedPages(cookieStr, options = {}) {
 
   const device = getDeviceForUid(uid);
   const proxy = parseProxy(proxyUrl);
-  const browser = await chromium.launch({
-    headless: true,
-    args: OPTIMIZED_CHROMIUM_ARGS,
-    proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : undefined,
-  });
-
-  try {
-    const context = await browser.newContext({
+  const { context, release } = await browserPool.acquireScrapeContext(
+    {
       userAgent: device.userAgent,
       viewport: device.viewport,
       deviceScaleFactor: device.deviceScaleFactor,
@@ -849,7 +848,14 @@ async function getManagedPages(cookieStr, options = {}) {
       hasTouch: device.hasTouch,
       locale: 'vi-VN',
       timezoneId: 'Asia/Ho_Chi_Minh',
-    });
+    },
+    {
+      proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
+      launchArgs: OPTIMIZED_CHROMIUM_ARGS,
+    }
+  );
+
+  try {
     await applyFingerprintToContext(context, device);
     await applyResourceOptimization(context, false);
     await context.addCookies(cookies);
@@ -1040,7 +1046,7 @@ async function getManagedPages(cookieStr, options = {}) {
     }
     return pageList;
   } finally {
-    await browser.close().catch(() => { });
+    await release().catch(() => { });
   }
 }
 
@@ -1607,6 +1613,9 @@ function registerLightweightTabRoutes(tab) {
       tab._isCrashed = true;
     });
   }
+  // Skip redundant per-tab route hooks when parent context already blocks images/media/trackers globally
+  const hasContextRoutes = Boolean(typeof tab.context === 'function' && tab.context()?._hasResourceOptimization);
+  if (hasContextRoutes) return;
   tab.route('**/*.{png,jpg,jpeg,webp,gif,avif,ico,mp4,mov,m4v,avi,webm,m3u8,ts,woff,woff2,ttf,otf}', (route) => route.abort()).catch(() => {});
   tab.route('**/*{google-analytics,doubleclick}*', (route) => route.abort()).catch(() => {});
 }
@@ -2166,6 +2175,7 @@ async function executePageInteraction({
   speedMode = 'SMART',
   signal = null,
   shouldStop = null,
+  reserveKpiSlot = null,
 }) {
   if (signal?.aborted || (typeof shouldStop === 'function' && shouldStop())) {
     return {
@@ -2596,70 +2606,91 @@ async function executePageInteraction({
             };
           }
 
-          if (currentReaction === 'LIKE') {
-            await dispatchSyntheticClick(likeBtn);
-            const verifyTimeout = speedMode === 'TURBO' ? 700 : speedMode === 'FAST' ? 1200 : 2000;
-            const verified = await verifyReacted(likeHandle, currentAria, () => findLikeButtonOnTab(tab), verifyTimeout, beforeText);
-            likeStatus = verified ? 'SUCCESS' : 'UNVERIFIED';
-            console.log(`[FB-Buff]${workerTag} ${verified ? '✅' : '❔'} Page "${pageInfo.name}" LIKE ${verified ? 'confirmed' : 'button state not confirmed'}.`);
-          } else {
-            const reactionMap = {
-              LOVE: ['Yêu thích', 'Love'],
-              CARE: ['Thương thương', 'Care'],
-              HAHA: ['Haha'],
-              WOW: ['Wow'],
-              SAD: ['Buồn', 'Sad'],
-              ANGRY: ['Phẫn nộ', 'Angry'],
+          const releaseKpiSlot = typeof reserveKpiSlot === 'function' ? reserveKpiSlot() : null;
+          if (typeof reserveKpiSlot === 'function' && !releaseKpiSlot) {
+            console.warn(`[FB-Buff]${workerTag} 🛑 KPI slot already reserved by parallel Via, cancelling Page "${pageInfo.name}"'s Like so it doesn't overshoot.`);
+            likeStatus = 'SKIPPED';
+            return {
+              item: {
+                pageId: pageInfo.id,
+                pageName: pageInfo.name,
+                status: 'SKIPPED',
+                likeStatus: 'SKIPPED',
+                commentStatus: 'SKIPPED',
+                shareStatus: 'SKIPPED',
+                message: 'Like cancelled because the KPI target was reached',
+              },
             };
-            const targetKeywords = reactionMap[currentReaction] || ['Thích', 'Like'];
-
-            await likeBtn.scrollIntoViewIfNeeded().catch(() => { });
-            await likeBtn.hover({ timeout: 1200 }).catch(async () => {
-              const box = await likeBtn.boundingBox().catch(() => null);
-              if (box) await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 }).catch(() => { });
-            });
-
-            const exactSel = targetKeywords.map((kw) => `[aria-label="${kw}"][role="button"]`).join(', ');
-            const popupSel = targetKeywords
-              .map((kw) => `[role="dialog"] [aria-label="${kw}"], [role="toolbar"] [aria-label="${kw}"], [aria-label="Cảm xúc"] [aria-label="${kw}"], [aria-label="Reactions"] [aria-label="${kw}"]`)
-              .join(', ');
-            let rBtn = null;
-            const deadline = Date.now() + 1400;
-            while (!rBtn && Date.now() < deadline) {
-              for (const sel of [popupSel, exactSel]) {
-                const loc = tab.locator(sel);
-                const n = await loc.count().catch(() => 0);
-                for (let k = n - 1; k >= 0 && !rBtn; k--) {
-                  if (await loc.nth(k).isVisible().catch(() => false)) rBtn = loc.nth(k);
-                }
-                if (rBtn) break;
-              }
-              if (!rBtn) await tab.waitForTimeout(150);
-            }
-
-            if (rBtn) {
-              await rBtn.hover({ timeout: 800 }).catch(() => { });
-              await rBtn.click({ timeout: 1500 }).catch(() => dispatchSyntheticClick(rBtn));
-            } else {
-              console.log(`[FB-Buff]${workerTag} ℹ️ Could not open the reaction bar for Page "${pageInfo.name}", falling back to LIKE.`);
-              currentReaction = 'LIKE';
-              await dispatchSyntheticClick(likeBtn);
-            }
-            const verifyTimeout = speedMode === 'TURBO' ? 700 : speedMode === 'FAST' ? 1200 : 2000;
-            const verified = await verifyReacted(likeHandle, currentAria, () => findLikeButtonOnTab(tab), verifyTimeout, beforeText);
-            likeStatus = verified ? 'SUCCESS' : 'UNVERIFIED';
-            console.log(`[FB-Buff]${workerTag} ${verified ? '✅' : '❔'} Page "${pageInfo.name}" ${currentReaction} ${verified ? 'confirmed' : 'button state not confirmed'}.`);
           }
 
-          const blockInfoAfterClick = await detectActionBlockReason(tab);
-          if (blockInfoAfterClick && blockInfoAfterClick.blocked) {
-            console.warn(`[FB-Buff]${workerTag} ⚠️ Facebook warning after liking as Page "${pageInfo.name}" (${blockInfoAfterClick.matched}).`);
-            likeStatus = 'ERROR';
-            isAutomatedWarning = Boolean(blockInfoAfterClick.automatedWarning);
-            likeError = isAutomatedWarning
-              ? 'Facebook warned about suspected automated behavior - stopping now to protect the Via'
-              : 'Facebook temporarily restricted the action (Action Blocked)';
-            isActionBlocked = true;
+          try {
+            if (currentReaction === 'LIKE') {
+              await dispatchSyntheticClick(likeBtn);
+              const verifyTimeout = speedMode === 'TURBO' ? 700 : speedMode === 'FAST' ? 1200 : 2000;
+              const verified = await verifyReacted(likeHandle, currentAria, () => findLikeButtonOnTab(tab), verifyTimeout, beforeText);
+              likeStatus = verified ? 'SUCCESS' : 'UNVERIFIED';
+              console.log(`[FB-Buff]${workerTag} ${verified ? '✅' : '❔'} Page "${pageInfo.name}" LIKE ${verified ? 'confirmed' : 'button state not confirmed'}.`);
+            } else {
+              const reactionMap = {
+                LOVE: ['Yêu thích', 'Love'],
+                CARE: ['Thương thương', 'Care'],
+                HAHA: ['Haha'],
+                WOW: ['Wow'],
+                SAD: ['Buồn', 'Sad'],
+                ANGRY: ['Phẫn nộ', 'Angry'],
+              };
+              const targetKeywords = reactionMap[currentReaction] || ['Thích', 'Like'];
+
+              await likeBtn.scrollIntoViewIfNeeded().catch(() => { });
+              await likeBtn.hover({ timeout: 1200 }).catch(async () => {
+                const box = await likeBtn.boundingBox().catch(() => null);
+                if (box) await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 }).catch(() => { });
+              });
+
+              const exactSel = targetKeywords.map((kw) => `[aria-label="${kw}"][role="button"]`).join(', ');
+              const popupSel = targetKeywords
+                .map((kw) => `[role="dialog"] [aria-label="${kw}"], [role="toolbar"] [aria-label="${kw}"], [aria-label="Cảm xúc"] [aria-label="${kw}"], [aria-label="Reactions"] [aria-label="${kw}"]`)
+                .join(', ');
+              let rBtn = null;
+              const deadline = Date.now() + 1400;
+              while (!rBtn && Date.now() < deadline) {
+                for (const sel of [popupSel, exactSel]) {
+                  const loc = tab.locator(sel);
+                  const n = await loc.count().catch(() => 0);
+                  for (let k = n - 1; k >= 0 && !rBtn; k--) {
+                    if (await loc.nth(k).isVisible().catch(() => false)) rBtn = loc.nth(k);
+                  }
+                  if (rBtn) break;
+                }
+                if (!rBtn) await tab.waitForTimeout(150);
+              }
+
+              if (rBtn) {
+                await rBtn.hover({ timeout: 800 }).catch(() => { });
+                await rBtn.click({ timeout: 1500 }).catch(() => dispatchSyntheticClick(rBtn));
+              } else {
+                console.log(`[FB-Buff]${workerTag} ℹ️ Could not open the reaction bar for Page "${pageInfo.name}", falling back to LIKE.`);
+                currentReaction = 'LIKE';
+                await dispatchSyntheticClick(likeBtn);
+              }
+              const verifyTimeout = speedMode === 'TURBO' ? 700 : speedMode === 'FAST' ? 1200 : 2000;
+              const verified = await verifyReacted(likeHandle, currentAria, () => findLikeButtonOnTab(tab), verifyTimeout, beforeText);
+              likeStatus = verified ? 'SUCCESS' : 'UNVERIFIED';
+              console.log(`[FB-Buff]${workerTag} ${verified ? '✅' : '❔'} Page "${pageInfo.name}" ${currentReaction} ${verified ? 'confirmed' : 'button state not confirmed'}.`);
+            }
+
+            const blockInfoAfterClick = await detectActionBlockReason(tab);
+            if (blockInfoAfterClick && blockInfoAfterClick.blocked) {
+              console.warn(`[FB-Buff]${workerTag} ⚠️ Facebook warning after liking as Page "${pageInfo.name}" (${blockInfoAfterClick.matched}).`);
+              likeStatus = 'ERROR';
+              isAutomatedWarning = Boolean(blockInfoAfterClick.automatedWarning);
+              likeError = isAutomatedWarning
+                ? 'Facebook warned about suspected automated behavior - stopping now to protect the Via'
+                : 'Facebook temporarily restricted the action (Action Blocked)';
+              isActionBlocked = true;
+            }
+          } finally {
+            if (releaseKpiSlot) releaseKpiSlot(likeStatus === 'SUCCESS');
           }
         }
       } else {
@@ -2968,6 +2999,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
     targetLikes = 0,       // Alias cho kpiTarget
     onProgress,            // Progress callback: onProgress(event)
     shouldStop,            // () => boolean: caller requested a stop (client disconnected, emergency stop...)
+    reserveKpiSlot = null, // () => (() => void) | null: atomic slot reservation across parallel Via threads
     signal = options.signal || (options.fence?.signal) || null, // AbortSignal for deep cancellation
   } = options;
   const isStopRequested = () => isEmergencyStopped() || Boolean(signal?.aborted) || (typeof shouldStop === 'function' && shouldStop());
@@ -3309,6 +3341,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
             speedMode,
             signal,
             shouldStop: () => isStopRequested() || globalStopTriggered || (effectiveKpi > 0 && results.success >= effectiveKpi),
+            reserveKpiSlot,
           });
 
           if (tabCrashed) {
@@ -3678,6 +3711,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           speedMode,
           signal,
           shouldStop: () => isStopRequested() || (effectiveKpi > 0 && results.success >= effectiveKpi),
+          reserveKpiSlot,
         });
 
           if (tabCrashed) {
@@ -3890,7 +3924,12 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
       concurrency = 2,        // Number of parallel viewing threads
       watchTimeSeconds = 6,   // Watch time per view (FB counts a view after 3-5s+)
       cookieStr = null,       // Cookie (optional, public views don't need a login)
+      signal = null,
     } = options;
+
+    if (signal?.aborted) {
+      return { totalTarget: targetViews, completed: 0, failed: 0, aborted: true };
+    }
 
     console.log(`[FB-Buff] 🚀 Starting fast, RAM-saving view buff for video: ${targetVideoUrl}`);
     console.log(`[FB-Buff] 🎯 Target: ${targetViews} Views | Threads: ${concurrency} | Watch time: ${watchTimeSeconds}s/view`);
@@ -3908,9 +3947,9 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
 
     try {
       const runViewWorker = async (workerId) => {
-        while (completedViews + failedViews < targetViews) {
+        while (completedViews + failedViews < targetViews && !signal?.aborted) {
           const currentTaskNum = completedViews + failedViews + 1;
-          if (currentTaskNum > targetViews) break;
+          if (currentTaskNum > targetViews || signal?.aborted) break;
 
           let context = null;
           try {
@@ -3974,6 +4013,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
       totalTarget: targetViews,
       completed: completedViews,
       failed: failedViews,
+      aborted: Boolean(signal?.aborted),
     };
   }
 
@@ -4048,26 +4088,25 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
     const proxy = parseProxy(proxyUrl);
     console.log(`[FB-Hunter] 🔍 Scanning new posts from: ${cleanTarget} (Max: ${maxPosts})`);
 
-    let browser = externalBrowser;
-    const ownsBrowser = !externalBrowser;
+    let releaseContext = null;
     let context = null;
     const discoveredPosts = [];
 
     try {
-      if (!browser) {
-        browser = await chromium.launch({
-          headless: true,
-          args: OPTIMIZED_CHROMIUM_ARGS,
-          proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : undefined,
-        });
-      }
-
-
-      context = await browser.newContext({
-        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-        viewport: { width: 1280, height: 800 },
-        locale: 'vi-VN',
-      });
+      const acquired = await browserPool.acquireScrapeContext(
+        {
+          userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+          viewport: { width: 1280, height: 800 },
+          locale: 'vi-VN',
+        },
+        {
+          proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
+          launchArgs: OPTIMIZED_CHROMIUM_ARGS,
+          browser: externalBrowser || null,
+        }
+      );
+      context = acquired.context;
+      releaseContext = acquired.release;
 
       // Block images/video/fonts to scan very fast, saving 80% RAM & network
       await context.route('**/*.{png,jpg,jpeg,webp,gif,svg,ico,mp4,webm,woff,woff2,ttf,otf}', (route) => {
@@ -4201,8 +4240,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
       }
       throw scanError('SCAN_FAILED', `Quét thất bại: ${err.message}`);
     } finally {
-      if (context) await context.close().catch(() => { });
-      if (ownsBrowser && browser) await browser.close().catch(() => { });
+      if (releaseContext) await releaseContext().catch(() => { });
     }
 
     return discoveredPosts;
@@ -4230,22 +4268,23 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
     const device = getDeviceForUid(uid);
     const proxy = parseProxy(proxyUrl);
 
-    let browser = null;
+    let releaseContext = null;
     let context = null;
 
     try {
-      browser = await chromium.launch({
-        headless: true,
-        args: OPTIMIZED_CHROMIUM_ARGS,
-        proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : undefined,
-      });
-
-
-      context = await browser.newContext({
-        userAgent: device.userAgent,
-        viewport: { width: 1280, height: 720 },
-        locale: 'vi-VN',
-      });
+      const acquired = await browserPool.acquireScrapeContext(
+        {
+          userAgent: device.userAgent,
+          viewport: { width: 1280, height: 720 },
+          locale: 'vi-VN',
+        },
+        {
+          proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
+          launchArgs: OPTIMIZED_CHROMIUM_ARGS,
+        }
+      );
+      context = acquired.context;
+      releaseContext = acquired.release;
 
       await context.route('**/*.{png,jpg,jpeg,webp,gif,svg,ico,mp4,webm,woff,woff2,ttf,otf}', (route) => {
         route.abort();
@@ -4309,8 +4348,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
     } catch (err) {
       return { isLive: false, status: 'ERROR', uid, error: err.message };
     } finally {
-      if (context) await context.close().catch(() => { });
-      if (browser) await browser.close().catch(() => { });
+      if (releaseContext) await releaseContext().catch(() => { });
     }
   }
 
@@ -4352,23 +4390,25 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
     const proxy = proxyUrl ? parseProxy(proxyUrl) : null;
     const cookies = cookieStr ? parseCookieString(cookieStr) : [];
 
-    let browser = null;
+    let releaseContext = null;
     let context = null;
 
     try {
-      browser = await chromium.launch({
-        headless: true,
-        args: OPTIMIZED_CHROMIUM_ARGS,
-        proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : undefined,
-      });
-
-      context = await browser.newContext({
-        userAgent:
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        viewport: { width: 1080, height: 1100 },
-        deviceScaleFactor: 1.5,
-        locale: 'vi-VN',
-      });
+      const acquired = await browserPool.acquireScrapeContext(
+        {
+          userAgent:
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          viewport: { width: 1080, height: 1100 },
+          deviceScaleFactor: 1.5,
+          locale: 'vi-VN',
+        },
+        {
+          proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
+          launchArgs: OPTIMIZED_CHROMIUM_ARGS,
+        }
+      );
+      context = acquired.context;
+      releaseContext = acquired.release;
 
       if (cookies.length > 0) {
         await context.addCookies(cookies);
@@ -4398,8 +4438,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
       console.warn(`[FB-Proof] ⚠️ Error capturing the proof screenshot: ${err.message}`);
       return { success: false, error: err.message };
     } finally {
-      if (context) await context.close().catch(() => { });
-      if (browser) await browser.close().catch(() => { });
+      if (releaseContext) await releaseContext().catch(() => { });
     }
   }
 

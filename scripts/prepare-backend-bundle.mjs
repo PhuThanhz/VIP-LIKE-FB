@@ -40,6 +40,10 @@ const RUNTIME_FILES = [
   'page-post-registry.js',
   'ai-seeding.js',
   'telemetry.js',
+  'via-health.js',
+  'weekly-report.js',
+  'kpi-coordinator.js',
+  'quiet-hours.js',
   'package.json',
   'package-lock.json',
 ];

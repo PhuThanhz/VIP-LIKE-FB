@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Modal, Button, Input, Select, InputNumber, Switch, App } from 'antd';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Modal, Button, Input, Select, InputNumber, Switch, Segmented, App } from 'antd';
 import { CaretRightOutlined } from '@ant-design/icons';
 import axios from 'axios';
 import type { BuffMonitor } from '../types';
@@ -31,8 +31,11 @@ export default function MonitorFormModal({
   const [loadingMonitors, setLoadingMonitors] = useState<boolean>(false);
 
   // Monitor Form state
+  const [monInputMode, setMonInputMode] = useState<'single' | 'bulk'>('single');
+  const [monBulkUrlsText, setMonBulkUrlsText] = useState<string>('');
   const [monTargetUrl, setMonTargetUrl] = useState<string>('');
   const [monTargetName, setMonTargetName] = useState<string>('');
+  const [monCustomerTag, setMonCustomerTag] = useState<string>('');
   const [monTargetType, setMonTargetType] = useState<'PAGE' | 'GROUP' | 'PROFILE'>('PAGE');
   const [monInterval, setMonInterval] = useState<number>(10);
   const [monTargetLikes, setMonTargetLikes] = useState<number | 'ALL'>('ALL');
@@ -52,13 +55,22 @@ export default function MonitorFormModal({
   const [monExpiryDays, setMonExpiryDays] = useState<number>(30);
   const [spintaxSampleOutputs, setSpintaxSampleOutputs] = useState<string[]>([]);
   const [monShowAdvanced, setMonShowAdvanced] = useState<boolean>(false);
+  const [savedCommentTemplates, setSavedCommentTemplates] = useState<Array<{ id: string; name: string; lines: string[] }>>([]);
 
   useEffect(() => {
     if (!open) return;
+    try {
+      const raw = localStorage.getItem('viplike_comment_templates_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setSavedCommentTemplates(parsed);
+      }
+    } catch {}
     if (editing) {
       setEditingMonitorId(editing.id);
       setMonTargetUrl(editing.targetUrl);
       setMonTargetName(editing.targetName);
+      setMonCustomerTag(editing.customerTag || '');
       setMonTargetType(editing.targetType || 'PAGE');
       setMonInterval(editing.checkIntervalMinutes || 10);
       setMonTargetLikes(editing.buffConfig?.targetLikes || 'ALL');
@@ -81,8 +93,11 @@ export default function MonitorFormModal({
       setMonExpiryDays(remainingDays);
     } else {
       setEditingMonitorId(null);
+      setMonInputMode('single');
+      setMonBulkUrlsText('');
       setMonTargetUrl(prefillUrl || '');
       setMonTargetName('');
+      setMonCustomerTag('');
       setMonTargetType('PAGE');
       setMonInterval(10);
       setMonTargetLikes(100);
@@ -99,35 +114,76 @@ export default function MonitorFormModal({
     setSpintaxSampleOutputs([]);
   }, [open, editing, prefillUrl]);
 
+  const bulkLineCount = useMemo(
+    () => monBulkUrlsText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean).length,
+    [monBulkUrlsText]
+  );
+
   const handleSaveMonitor = async () => {
-    if (!monTargetUrl.trim()) {
+    const isBulk = !editingMonitorId && monInputMode === 'bulk';
+    if (isBulk) {
+      if (bulkLineCount === 0) {
+        message.warning('Vui lòng dán ít nhất 1 link Fanpage / Group cần theo dõi!');
+        return;
+      }
+    } else if (!monTargetUrl.trim()) {
       message.warning('Vui lòng nhập link Fanpage / Group / Profile cần theo dõi!');
       return;
     }
+
     setLoadingMonitors(true);
     try {
       const commentsList = monCommentText.split('\n').map((s) => s.trim()).filter(Boolean);
       const expiresAt = monExpiryDays > 0 ? new Date(Date.now() + monExpiryDays * 24 * 3600 * 1000).toISOString() : null;
+      const buffConfig = {
+        targetLikes: monTargetLikes,
+        variancePercent: monVariancePercent,
+        maxPostsPerDay: monMaxPostsPerDay,
+        enableDripFeed: monEnableDripFeed,
+        dripDurationMinutes: monDripDurationMinutes,
+        reactionType: monReaction,
+        enableLike: true,
+        enableComment: monEnableComment,
+        comments: commentsList,
+        delayMinutes: monDelayMinutes,
+        viaMode: monViaMode,
+      };
+
+      if (isBulk) {
+        const res = await axios.post(`${workerBaseUrl}/api/buff-monitors/batch`, {
+          urlsText: monBulkUrlsText,
+          customerTag: monCustomerTag.trim(),
+          targetType: monTargetType,
+          checkIntervalMinutes: monInterval,
+          expiresAt,
+          buffConfig,
+        });
+        if (res.data?.success) {
+          const created = Number(res.data.createdCount || 0);
+          const dupes = Number(res.data.skippedDuplicateCount || 0);
+          const invalid = Number(res.data.invalidCount || 0);
+          const extras = [
+            dupes > 0 ? `bỏ qua ${dupes} link trùng` : '',
+            invalid > 0 ? `${invalid} dòng không hợp lệ` : '',
+          ].filter(Boolean);
+          message.success(`Đã thêm ${created} monitor mới${extras.length ? ` (${extras.join(', ')})` : ''}!`);
+          onClose();
+          onSaved();
+        } else {
+          message.error(res.data?.error || 'Lưu danh sách monitor thất bại');
+        }
+        return;
+      }
+
       const payload = {
         id: editingMonitorId || undefined,
         targetUrl: monTargetUrl.trim(),
         targetName: monTargetName.trim() || undefined,
+        customerTag: monCustomerTag.trim(),
         targetType: monTargetType,
         checkIntervalMinutes: monInterval,
         expiresAt,
-        buffConfig: {
-          targetLikes: monTargetLikes,
-          variancePercent: monVariancePercent,
-          maxPostsPerDay: monMaxPostsPerDay,
-          enableDripFeed: monEnableDripFeed,
-          dripDurationMinutes: monDripDurationMinutes,
-          reactionType: monReaction,
-          enableLike: true,
-          enableComment: monEnableComment,
-          comments: commentsList,
-          delayMinutes: monDelayMinutes,
-          viaMode: monViaMode,
-        },
+        buffConfig,
         status: 'ACTIVE',
       };
       const res = await axios.post(`${workerBaseUrl}/api/buff-monitors`, payload);
@@ -170,7 +226,11 @@ export default function MonitorFormModal({
           Hủy
         </Button>,
         <Button key="submit" type="primary" loading={loadingMonitors} onClick={handleSaveMonitor}>
-          {editingMonitorId ? 'Lưu thay đổi' : 'Bắt đầu theo dõi'}
+          {editingMonitorId
+            ? 'Lưu thay đổi'
+            : monInputMode === 'bulk'
+            ? `Thêm ${bulkLineCount > 0 ? `${bulkLineCount} ` : ''}monitor`
+            : 'Bắt đầu theo dõi'}
         </Button>,
       ]}
       width={560}
@@ -179,36 +239,99 @@ export default function MonitorFormModal({
       <div className="space-y-5 py-1 text-slate-200">
         {/* TARGET */}
         <section className="space-y-3">
-          <Input
-            autoFocus
-            size="large"
-            placeholder="Dán link Fanpage hoặc Group"
-            value={monTargetUrl}
-            onChange={(e) => {
-              const url = e.target.value;
-              setMonTargetUrl(url);
-              if (/facebook\.com\/groups\//i.test(url)) setMonTargetType('GROUP');
-              else if (/facebook\.com\//i.test(url) && monTargetType === 'GROUP') setMonTargetType('PAGE');
-            }}
-          />
-          <div className="flex gap-2">
-            <Input
-              placeholder="Tên gợi nhớ (không bắt buộc)"
-              value={monTargetName}
-              onChange={(e) => setMonTargetName(e.target.value)}
-              className="flex-1"
-            />
-            <Select
-              value={monTargetType}
-              onChange={(val) => setMonTargetType(val)}
-              className="w-36"
-              options={[
-                { value: 'PAGE', label: 'Fanpage' },
-                { value: 'GROUP', label: 'Group' },
-                { value: 'PROFILE', label: 'Profile' },
-              ]}
-            />
-          </div>
+          {!editingMonitorId && (
+            <div className="flex items-center justify-between gap-2">
+              <Segmented
+                size="small"
+                value={monInputMode}
+                onChange={(val) => setMonInputMode(val as 'single' | 'bulk')}
+                options={[
+                  { value: 'single', label: '1 link' },
+                  { value: 'bulk', label: 'Nhiều Page (hàng loạt)' },
+                ]}
+              />
+              {monInputMode === 'bulk' && (
+                <span className="text-[11px] text-slate-400">
+                  {bulkLineCount} dòng · áp dụng chung gói VIP bên dưới
+                </span>
+              )}
+            </div>
+          )}
+
+          {!editingMonitorId && monInputMode === 'bulk' ? (
+            <>
+              <Input.TextArea
+                autoFocus
+                rows={5}
+                placeholder={
+                  'Dán tối đa 200 link Fanpage / Group (mỗi dòng 1 link).\n' +
+                  'Hoặc nhập kèm tên: Tên shop | https://www.facebook.com/tenpage'
+                }
+                value={monBulkUrlsText}
+                onChange={(e) => setMonBulkUrlsText(e.target.value)}
+                className="font-mono text-xs"
+              />
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Nhãn khách hàng chung (VD: Khách A)"
+                  maxLength={60}
+                  value={monCustomerTag}
+                  onChange={(e) => setMonCustomerTag(e.target.value)}
+                  className="flex-1"
+                />
+                <Select
+                  value={monTargetType}
+                  onChange={(val) => setMonTargetType(val)}
+                  className="w-40"
+                  options={[
+                    { value: 'PAGE', label: 'Mặc định: Fanpage' },
+                    { value: 'GROUP', label: 'Mặc định: Group' },
+                    { value: 'PROFILE', label: 'Mặc định: Profile' },
+                  ]}
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <Input
+                autoFocus
+                size="large"
+                placeholder="Dán link Fanpage hoặc Group"
+                value={monTargetUrl}
+                onChange={(e) => {
+                  const url = e.target.value;
+                  setMonTargetUrl(url);
+                  if (/facebook\.com\/groups\//i.test(url)) setMonTargetType('GROUP');
+                  else if (/facebook\.com\//i.test(url) && monTargetType === 'GROUP') setMonTargetType('PAGE');
+                }}
+              />
+              <div className="flex gap-2">
+                <Input
+                  placeholder="Tên gợi nhớ (không bắt buộc)"
+                  value={monTargetName}
+                  onChange={(e) => setMonTargetName(e.target.value)}
+                  className="flex-1"
+                />
+                <Input
+                  placeholder="Nhãn khách hàng (VD: Khách A)"
+                  maxLength={60}
+                  value={monCustomerTag}
+                  onChange={(e) => setMonCustomerTag(e.target.value)}
+                  className="w-44"
+                />
+                <Select
+                  value={monTargetType}
+                  onChange={(val) => setMonTargetType(val)}
+                  className="w-36"
+                  options={[
+                    { value: 'PAGE', label: 'Fanpage' },
+                    { value: 'GROUP', label: 'Group' },
+                    { value: 'PROFILE', label: 'Profile' },
+                  ]}
+                />
+              </div>
+            </>
+          )}
           {monTargetType === 'GROUP' && (
             <div className="text-[11px] text-slate-500">Group kín: ít nhất một via phải là thành viên.</div>
           )}
@@ -311,7 +434,7 @@ export default function MonitorFormModal({
                   max={120}
                   value={monDripDurationMinutes}
                   onChange={(v) => setMonDripDurationMinutes(v || 20)}
-                  addonAfter="min"
+                  addonAfter="phút"
                   className="w-28"
                 />
               )}
@@ -334,24 +457,47 @@ export default function MonitorFormModal({
                   rows={4}
                   value={monCommentText}
                   onChange={(e) => setMonCommentText(e.target.value)}
-                  placeholder="One template per line, e.g. {Đẹp quá|Xịn quá} {shop|bạn} ơi"
+                  placeholder="Mỗi dòng một câu bình luận hoặc Spintax, VD: {Đẹp quá|Xịn quá} {shop|bạn} ơi"
                   className="font-mono text-xs"
                 />
-                <div className="flex items-center justify-end gap-3">
-                  <Button
-                    size="small"
-                    type="link"
-                    className="!p-0"
-                    onClick={() => {
-                      const sampleTmpls = SEEDING_NICHE_PRESETS['SALES']?.templates || [];
-                      setMonCommentText(sampleTmpls.join('\n'));
-                    }}
-                  >
-                    Dùng mẫu bán hàng
-                  </Button>
-                  <Button size="small" onClick={handleTestSpintaxInForm}>
-                    Xem trước
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {savedCommentTemplates.length > 0 ? (
+                    <Select
+                      size="small"
+                      placeholder="Nạp mẫu đã lưu..."
+                      className="w-44"
+                      value={undefined}
+                      onChange={(tplId) => {
+                        const found = savedCommentTemplates.find((t) => t.id === tplId);
+                        if (found) {
+                          setMonCommentText(found.lines.join('\n'));
+                          message.success(`Đã nạp mẫu "${found.name}"`);
+                        }
+                      }}
+                      options={savedCommentTemplates.map((t) => ({
+                        value: t.id,
+                        label: `${t.name} (${t.lines.length})`,
+                      }))}
+                    />
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center gap-3">
+                    <Button
+                      size="small"
+                      type="link"
+                      className="!p-0"
+                      onClick={() => {
+                        const sampleTmpls = SEEDING_NICHE_PRESETS['SALES']?.templates || [];
+                        setMonCommentText(sampleTmpls.join('\n'));
+                      }}
+                    >
+                      Mẫu bán hàng
+                    </Button>
+                    <Button size="small" onClick={handleTestSpintaxInForm}>
+                      Xem trước
+                    </Button>
+                  </div>
                 </div>
 
                 {spintaxSampleOutputs.length > 0 && (
@@ -391,7 +537,7 @@ export default function MonitorFormModal({
                   value={monInterval}
                   onChange={(val) => setMonInterval(val)}
                   className="w-full"
-                  options={[5, 10, 15, 30, 60].map((m) => ({ value: m, label: `${m} min` }))}
+                  options={[5, 10, 15, 30, 60].map((m) => ({ value: m, label: `${m} phút` }))}
                 />
               </div>
               <div>

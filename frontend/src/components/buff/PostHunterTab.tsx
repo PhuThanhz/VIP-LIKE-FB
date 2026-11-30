@@ -19,6 +19,7 @@ export interface HunterMonitor {
   id: string;
   targetName: string;
   targetUrl: string;
+  customerTag?: string;
   targetType: 'PAGE' | 'GROUP' | 'PROFILE';
   checkIntervalMinutes: number;
   expiresAt?: string | null;
@@ -167,7 +168,7 @@ export default function PostHunterTab({
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [togglingGlobalPause, setTogglingGlobalPause] = useState(false);
 
-  const [guideOpen, setGuideOpen] = useState(monitors.length === 0);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [testOpen, setTestOpen] = useState(false);
   const [testUrl, setTestUrl] = useState('');
   const [testLoading, setTestLoading] = useState(false);
@@ -176,16 +177,17 @@ export default function PostHunterTab({
   const now = Date.now();
 
   const stats = useMemo(() => {
+    const calcNow = Date.now();
     const active = monitors.filter((m) => m.status === 'ACTIVE');
     const hunterTasks = queueItems.filter(isHunterTask);
-    const caught24h = hunterTasks.filter((t) => t.addedAt && now - new Date(t.addedAt).getTime() < DAY_MS).length;
+    const caught24h = hunterTasks.filter((t) => t.addedAt && calcNow - new Date(t.addedAt).getTime() < DAY_MS).length;
     const waiting = hunterTasks.filter((t) => t.status === 'QUEUED').length;
     const running = queueItems.filter((t) => t.status === 'RUNNING').length;
     const nextScans = active.map(nextScanAt);
     const soonest = nextScans.length ? Math.min(...nextScans) : null;
     const attention = monitors.filter((m) => getMonitorHealth(m).status === 'warning').length;
     return { active: active.length, caught24h, waiting, running, soonest, attention };
-  }, [monitors, queueItems, now]);
+  }, [monitors, queueItems]);
 
   const filteredMonitors = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -305,7 +307,14 @@ export default function PostHunterTab({
                 </span>
               )}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">{TYPE_LABELS[mon.targetType] || 'Fanpage'}</div>
+            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+              <span className="text-[11px] text-slate-500">{TYPE_LABELS[mon.targetType] || 'Fanpage'}</span>
+              {mon.customerTag && (
+                <span className="text-[10px] font-medium px-1.5 py-px rounded bg-sky-500/10 text-sky-300 border border-sky-500/20">
+                  {mon.customerTag}
+                </span>
+              )}
+            </div>
             {mon.lastScanError && (
               <div className="text-[11px] text-rose-300 mt-0.5 whitespace-normal leading-snug">⚠️ {mon.lastScanError}</div>
             )}
@@ -323,7 +332,7 @@ export default function PostHunterTab({
         const detail = [
           REACTION_LABELS[cfg.reactionType] || cfg.reactionType,
           cfg.delayMinutes ? `chờ ${cfg.delayMinutes} phút` : null,
-          cfg.enableComment ? 'comments' : null,
+          cfg.enableComment ? 'bình luận' : null,
         ]
           .filter(Boolean)
           .join(' · ');
@@ -458,14 +467,14 @@ export default function PostHunterTab({
                 }
               />
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Bài mới trên Page/Group sẽ được buff tự động.{' '}
+            <p className="text-xs text-slate-500 mt-1 mb-0">
+              Tự bắt bài mới và đưa vào hàng đợi.{' '}
               <button
                 type="button"
-                className="underline decoration-dotted text-slate-400 hover:text-slate-200"
+                className="underline decoration-dotted text-slate-400 hover:text-slate-200 cursor-pointer"
                 onClick={() => setGuideOpen((v) => !v)}
               >
-                {guideOpen ? 'Ẩn hướng dẫn' : 'Xem hướng dẫn'}
+                {guideOpen ? 'Ẩn hướng dẫn' : 'Hướng dẫn'}
               </button>
             </p>
           </div>

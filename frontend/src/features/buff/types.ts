@@ -80,6 +80,7 @@ export interface BuffMonitor {
   id: string;
   targetName: string;
   targetUrl: string;
+  customerTag?: string;
   targetType: 'PAGE' | 'GROUP' | 'PROFILE';
   checkIntervalMinutes: number;
   expiresAt?: string | null;
@@ -135,6 +136,7 @@ export interface BuffLogEntry {
   failedCount: number;
   engagementMode?: 'LIKE_ONLY' | 'COMMENT_ONLY' | 'LIKE_AND_COMMENT';
   commentCount?: number;
+  customerTag?: string;
   accountName?: string;
   details: AutoBuffResultDetail[];
 }

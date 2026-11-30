@@ -44,6 +44,7 @@ backend/data/page_usage.json
 # Backend runtime data (accounts, settings, cache, JWT key)
 backend/soak_test_results.json
 backend/data/*.json
+backend/data/*.db*
 backend/data/.jwt_secret
 backend/data/temp_avatars/
 backend/data/custom_avatars/

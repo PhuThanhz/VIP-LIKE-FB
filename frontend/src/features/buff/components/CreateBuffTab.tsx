@@ -1,8 +1,9 @@
-import { AppstoreOutlined, BulbOutlined, CheckCircleFilled, ClockCircleOutlined, CommentOutlined, ControlOutlined, DownOutlined, EditOutlined, ExclamationCircleOutlined, ExportOutlined, InfoCircleOutlined, InteractionOutlined, LikeOutlined, LoadingOutlined, ReloadOutlined, RobotOutlined, RocketOutlined, SafetyCertificateOutlined, SearchOutlined, SettingOutlined, ShareAltOutlined, ThunderboltFilled, UpOutlined, UserOutlined } from '@ant-design/icons';
-import { useState } from 'react';
+import { AppstoreOutlined, BulbOutlined, CheckCircleFilled, ClockCircleOutlined, CommentOutlined, ControlOutlined, DownOutlined, EditOutlined, ExclamationCircleOutlined, ExportOutlined, InfoCircleOutlined, InteractionOutlined, LikeOutlined, LoadingOutlined, ReloadOutlined, RobotOutlined, RocketOutlined, SafetyCertificateOutlined, SearchOutlined, SettingOutlined, ShareAltOutlined, ThunderboltFilled, UpOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { lazy, Suspense, useState } from 'react';
 import { Button, Checkbox, Col, Dropdown, Input, InputNumber, Progress, Row, Segmented, Select, Switch, Tag, Tooltip } from 'antd';
 import PageCardItem from './PageCardItem';
 import PasteLinkInput from '../../../components/common/PasteLinkInput';
+const BuffViewModal = lazy(() => import('./BuffViewModal'));
 import { REACTIONS, SPEED_PRESETS } from '../constants';
 import { cleanPageName, extractCUser, formatDelaySeconds, formatDuration, getSpeedLabel } from '../utils';
 import { parseFacebookCookie } from '../../../utils/cookieHelper';
@@ -124,6 +125,8 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
     showAdvancedSettings,
     speedMode,
     targetPostUrl,
+    customerTag,
+    setCustomerTag,
     unlikedScannedPages,
     deadViaSummary,
     usableUnlikedCount,
@@ -134,6 +137,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
   // "Other" box in the quick like-count row (only applied on Enter / blur so pages aren't reselected on every keystroke)
   const QUICK_LIKE_COUNTS = [10, 30, 50, 100, 200, 300];
   const [customLikeCount, setCustomLikeCount] = useState<number | null>(null);
+  const [buffViewModalOpen, setBuffViewModalOpen] = useState(false);
   const applyCustomLikeCount = () => {
     if (customLikeCount && customLikeCount > 0 && selectedPageIds.length !== customLikeCount) {
       handleSelectRandomPages(customLikeCount);
@@ -171,7 +175,15 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Tooltip title="Tăng lượt xem Video / Reels Facebook">
+                              <Button
+                                icon={<VideoCameraOutlined className="text-cyan-400" />}
+                                onClick={() => setBuffViewModalOpen(true)}
+                              >
+                                Buff View
+                              </Button>
+                            </Tooltip>
                             {/* Quick presets: 3 presets in 1 button to save a row of buttons on the form */}
                             <Dropdown
                               trigger={['click']}
@@ -477,6 +489,19 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             </div>
                           </div>
                         )}
+
+                        <div className="pt-2 border-t border-slate-800/70 flex flex-col sm:flex-row sm:items-center gap-2">
+                          <span className="text-[11px] font-medium text-slate-400 shrink-0">Khách hàng / Chiến dịch:</span>
+                          <Input
+                            size="small"
+                            allowClear
+                            maxLength={60}
+                            placeholder="Không bắt buộc (VD: Shop Hoa Lan) — dùng lọc Báo cáo tuần"
+                            value={customerTag}
+                            onChange={(e) => setCustomerTag(e.target.value)}
+                            className="sm:max-w-xs text-xs bg-slate-900/80 border-slate-700/80 text-slate-200"
+                          />
+                        </div>
                       </div>
 
                       {/* ENGAGEMENT FINE-TUNING PANEL */}
@@ -716,7 +741,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             {parsedCommentLines.length === 0 && !inlineCommentEditorOpen && (
                               <div className="flex items-center gap-2 flex-wrap py-0.5">
                                 <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-                                  <BulbOutlined className="text-amber-400" /> 1-click sample scripts:
+                                  <BulbOutlined className="text-amber-400" /> Mẫu nhanh:
                                 </span>
                                 {seedingPresets.map((pr) => (
                                   <button
@@ -741,11 +766,11 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   rows={3}
                                   value={commentListText}
                                   onChange={(e) => setCommentListText(e.target.value)}
-                                  placeholder="One comment per line (e.g. Bài viết rất hay và ý nghĩa ạ!)..."
+                                  placeholder="Mỗi dòng 1 bình luận..."
                                   className="font-sans text-xs bg-slate-900/90 text-slate-100 border-slate-700 rounded-xl placeholder:text-slate-500 focus:border-cyan-400"
                                 />
                                 <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                  <span>Mỗi tài khoản Facebook lấy 1 bình luận, theo thứ tự hoặc ngẫu nhiên.</span>
+                                  <span>Mỗi tài khoản lấy 1 dòng khác nhau.</span>
                                   <button
                                     type="button"
                                     onClick={() => setInlineCommentEditorOpen(false)}
@@ -768,10 +793,10 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             <div className="flex items-center gap-2">
                               <ControlOutlined className="text-cyan-400 text-sm" />
                               <span className="text-xs font-bold text-slate-200">
-                                Cài đặt nâng cao &amp; tốc độ (không bắt buộc)
+                                Tốc độ &amp; Nâng cao
                               </span>
                               <span className="text-[10px] text-cyan-300 font-mono bg-cyan-950/80 border border-cyan-800/60 px-2 py-0.5 rounded-full">
-                                {getSpeedLabel(speedMode, customSpeed, delayMs, engagementMode !== 'LIKE_ONLY')} • {concurrency} luồng • {dripFeedMode ? `drip-feed over ${dripDurationMinutes} min` : 'chạy ngay'}
+                                {getSpeedLabel(speedMode, customSpeed, delayMs, engagementMode !== 'LIKE_ONLY')} · {concurrency} luồng{dripFeedMode ? ` · rải ${dripDurationMinutes}p` : ''}
                               </span>
                             </div>
                             <span className="text-xs text-cyan-400 font-semibold flex items-center gap-1">
@@ -827,31 +852,30 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 </div>
 
                                 {speedMode === 'SMART' && (
-                                  <div className="sm:col-span-2 flex items-center gap-2 p-2 rounded-lg bg-cyan-950/40 border border-cyan-800/40 text-[11px] text-cyan-300">
+                                  <div className="sm:col-span-2 flex items-center gap-2 p-2 rounded-lg bg-cyan-950/30 border border-cyan-800/30 text-[11px] text-cyan-300">
                                     <SafetyCertificateOutlined className="text-cyan-400 text-sm shrink-0" />
                                     <span>
-                                      <b>Đang bật tốc độ tự động:</b> tự giãn nhịp ({selectedPageIds.length <= 30 ? '~2.2s' : selectedPageIds.length <= 80 ? '~2.6s' : '~3.0s'}), ~1.2s đọc bài và nghỉ sau mỗi 25 page, vừa nhanh vừa hạn chế bị Facebook đánh dấu spam.
+                                      Tự giãn nhịp ({selectedPageIds.length <= 30 ? '~2.2s' : selectedPageIds.length <= 80 ? '~2.6s' : '~3.0s'}) và nghỉ mỗi 25 Page.
                                     </span>
                                   </div>
                                 )}
                                 {selectedPageIds.length > 80 && (speedMode === 'TURBO' || speedMode === 'FAST') && (
-                                  <div className="sm:col-span-2 flex items-center gap-2 p-2 rounded-lg bg-amber-950/40 border border-amber-700/50 text-[11px] text-amber-300">
+                                  <div className="sm:col-span-2 flex items-center gap-2 p-2 rounded-lg bg-amber-950/30 border border-amber-700/40 text-[11px] text-amber-300">
                                     <ThunderboltFilled className="text-amber-400 text-sm shrink-0" />
                                     <span>
-                                      <b>Lưu ý an toàn:</b> Bạn đang chọn {selectedPageIds.length} Page ở tốc độ {speedMode === 'TURBO' ? 'Turbo' : 'Rất nhanh'} . <b>Tiêu chuẩn</b> hoặc <b>Tự động</b> được khuyên dùng cho lượt chạy rất lớn để tránh bị Facebook giới hạn thao tác.
+                                      Với {selectedPageIds.length} Page, nên dùng tốc độ <b>Tiêu chuẩn</b> hoặc <b>Tự động</b> để an toàn hơn.
                                     </span>
                                   </div>
                                 )}
 
-                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/80 border border-emerald-900/60 text-xs shadow-sm">
+                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
-                                    <span className="text-slate-200 font-bold block">Giả lập người thật</span>
-                                    <span className="text-[10px] text-slate-400">Lướt đọc bài tự nhiên (0.5s - 1.5s)</span>
+                                    <span className="text-slate-200 font-semibold block">Giả lập người thật</span>
+                                    <span className="text-[10px] text-slate-400">Đọc bài tự nhiên</span>
                                   </div>
                                   <Checkbox
                                     checked={enableHumanBehavior}
                                     onChange={(e) => setEnableHumanBehavior(e.target.checked)}
-                                    className="text-emerald-400 font-bold"
                                   >
                                     Bật
                                   </Checkbox>
@@ -885,28 +909,25 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   </div>
                                 )}
 
-                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/80 border border-blue-900/60 text-xs shadow-sm">
+                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
-                                    <span className="text-blue-300 font-bold block flex items-center gap-1">
-                                      <span>Đổi Page ngay trên bài (Fast-Switch)</span>
-                                    </span>
-                                    <span className="text-[10px] text-slate-400">Đổi trực tiếp qua Voice Switcher</span>
+                                    <span className="text-slate-200 font-semibold block">Đổi Page nhanh</span>
+                                    <span className="text-[10px] text-slate-400">Chuyển trực tiếp trên bài</span>
                                   </div>
                                   <Checkbox
                                     checked={fastSwitch}
                                     onChange={(e) => setFastSwitch(e.target.checked)}
-                                    className="text-blue-400 font-bold"
                                   >
                                     Bật
                                   </Checkbox>
                                 </div>
 
-                                <div className="flex flex-col items-stretch gap-2 p-3 rounded-xl bg-slate-950/80 border border-cyan-900/60 text-xs shadow-sm sm:col-span-2">
+                                <div className="flex flex-col items-stretch gap-2 p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs sm:col-span-2">
                                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-                                    <span className="text-cyan-300 font-bold flex items-center gap-1">
-                                      <ThunderboltFilled className="text-cyan-400" /> Số luồng song song
+                                    <span className="text-slate-200 font-semibold flex items-center gap-1">
+                                      <ThunderboltFilled className="text-sky-400" /> Số luồng
                                     </span>
-                                    <span className="text-[11px] text-slate-400">Nhiều luồng chạy nhanh gấp 2 - 3 lần</span>
+                                    <span className="text-[11px] text-slate-400">Nhiều luồng chạy nhanh hơn</span>
                                   </div>
                                   <Segmented
                                     block
@@ -922,12 +943,10 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   />
                                 </div>
 
-                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/80 border border-indigo-900/60 text-xs shadow-sm">
+                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
-                                    <span className="text-indigo-300 font-bold block flex items-center gap-1">
-                                      <SafetyCertificateOutlined className="text-indigo-400" /> Buff nhỏ giọt
-                                    </span>
-                                    <span className="text-[10px] text-slate-400">Rải theo thời gian để tránh bị phát hiện</span>
+                                    <span className="text-slate-200 font-semibold block">Buff nhỏ giọt</span>
+                                    <span className="text-[10px] text-slate-400">Rải đều theo thời gian</span>
                                   </div>
                                   <div className="flex items-center gap-2">
                                     {dripFeedMode && (
@@ -946,42 +965,34 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                       />
                                     )}
                                     <Switch
+                                      size="small"
                                       checked={dripFeedMode}
                                       onChange={(val) => setDripFeedMode(val)}
-                                      checkedChildren="Bật"
-                                      unCheckedChildren="Tắt"
-                                      className="bg-slate-800"
                                     />
                                   </div>
                                 </div>
 
-                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/80 border border-amber-900/60 text-xs shadow-sm">
+                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
-                                    <span className="text-amber-300 font-bold block flex items-center gap-1">
-                                      <span>Bảo vệ BM &amp; Via</span>
-                                    </span>
-                                    <span className="text-[10px] text-slate-400">Nghỉ theo đợt &amp; dừng khi bị chặn</span>
+                                    <span className="text-slate-200 font-semibold block">Bảo vệ Via</span>
+                                    <span className="text-[10px] text-slate-400">Nghỉ theo đợt &amp; chống chặn</span>
                                   </div>
                                   <Checkbox
                                     checked={antiCheckpointGuard}
                                     onChange={(e) => setAntiCheckpointGuard(e.target.checked)}
-                                    className="text-amber-400 font-bold"
                                   >
                                     Bật
                                   </Checkbox>
                                 </div>
 
-                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/80 border border-emerald-900/60 text-xs shadow-sm">
+                                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
-                                    <span className="text-emerald-300 font-bold block flex items-center gap-1">
-                                      <SafetyCertificateOutlined className="text-emerald-400" /> Tự bù từ Via live (Auto-Failover)
-                                    </span>
-                                    <span className="text-[10px] text-slate-400">Tự lấy Page từ Via live khi cookie của một Via hết hạn</span>
+                                    <span className="text-slate-200 font-semibold block">Tự bù Via</span>
+                                    <span className="text-[10px] text-slate-400">Đổi Via khác khi gặp lỗi</span>
                                   </div>
                                   <Checkbox
                                     checked={autoFailoverLiveVia}
                                     onChange={(e) => setAutoFailoverLiveVia(e.target.checked)}
-                                    className="text-emerald-400 font-bold"
                                   >
                                     Bật
                                   </Checkbox>
@@ -1552,11 +1563,17 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                           ))}
                         </dl>
                         {runEstimate && (
-                          <p className="text-xs text-slate-500 m-0 -mt-2">
-                            {runEstimate.basis === 'history'
-                              ? 'Ước tính từ tốc độ thực của các bài chạy gần đây.'
-                              : 'Ước tính sơ bộ từ cài đặt tốc độ; sẽ chính xác hơn sau vài lượt chạy.'}
-                          </p>
+                          <Tooltip
+                            title={
+                              runEstimate.basis === 'history'
+                                ? 'Ước tính từ tốc độ thực của các bài chạy gần đây.'
+                                : 'Ước tính sơ bộ từ cài đặt tốc độ.'
+                            }
+                          >
+                            <span className="inline-block text-[11px] text-slate-500 -mt-2 cursor-help">
+                              {runEstimate.basis === 'history' ? 'Theo tốc độ thực tế' : 'Ước tính sơ bộ'}
+                            </span>
+                          </Tooltip>
                         )}
 
                         {/* Run mode: run now or add to the queue */}
@@ -1818,6 +1835,16 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                     </div>
                   </Col>
                 </Row>
+                {buffViewModalOpen && (
+                  <Suspense fallback={null}>
+                    <BuffViewModal
+                      open={buffViewModalOpen}
+                      onClose={() => setBuffViewModalOpen(false)}
+                      initialUrl={targetPostUrl}
+                      vias={fbAccounts}
+                    />
+                  </Suspense>
+                )}
               </div>
   );
 }

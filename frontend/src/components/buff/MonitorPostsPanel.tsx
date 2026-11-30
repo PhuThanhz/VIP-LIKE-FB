@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { Badge, Button, Segmented, Spin, Tooltip } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
+import { useVisibleInterval } from '../../hooks/useVisibleInterval';
 
 export interface MonitorPostEntry {
   url: string;
@@ -85,13 +86,22 @@ export default function MonitorPostsPanel({ workerBaseUrl, monitorId, onQueueUrl
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<PostFilter>('ALL');
+  const inFlightRef = useRef(false);
+  const lastJsonRef = useRef('');
 
   const load = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setLoading(true);
     try {
       const res = await axios.get(`${workerBaseUrl}/api/buff-monitors/${monitorId}/posts`);
       if (res.data?.success) {
-        setPosts(res.data.posts || []);
+        const next = res.data.posts || [];
+        const sig = JSON.stringify(next);
+        if (sig !== lastJsonRef.current) {
+          lastJsonRef.current = sig;
+          setPosts(next);
+        }
         setError(null);
       } else {
         setError(res.data?.error || 'Không tải được danh sách bài');
@@ -99,27 +109,37 @@ export default function MonitorPostsPanel({ workerBaseUrl, monitorId, onQueueUrl
     } catch (err: any) {
       setError(err.response?.data?.error || err.message);
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, [workerBaseUrl, monitorId]);
 
   useEffect(() => {
     load();
-    const timer = setInterval(load, 10000);
-    return () => clearInterval(timer);
   }, [load]);
+  useVisibleInterval(load, 10000);
+
+  const counts = useMemo(() => {
+    const list = posts || [];
+    let caught = 0;
+    let skipped = 0;
+    let ignored = 0;
+    for (const p of list) {
+      if (p.status === 'QUEUED') caught++;
+      else if (p.status === 'SKIPPED_LIMIT') skipped++;
+      else ignored++;
+    }
+    return { ALL: list.length, CAUGHT: caught, SKIPPED: skipped, IGNORED: ignored };
+  }, [posts]);
+
+  const visible = useMemo(
+    () => (posts ? posts.filter((p) => matchesFilter(p, filter)) : []),
+    [posts, filter]
+  );
 
   if (posts === null) {
     return <div className="py-6 text-center">{error ? <span className="text-xs text-rose-300">{error}</span> : <Spin size="small" />}</div>;
   }
-
-  const counts = {
-    ALL: posts.length,
-    CAUGHT: posts.filter((p) => matchesFilter(p, 'CAUGHT')).length,
-    SKIPPED: posts.filter((p) => matchesFilter(p, 'SKIPPED')).length,
-    IGNORED: posts.filter((p) => matchesFilter(p, 'IGNORED')).length,
-  };
-  const visible = posts.filter((p) => matchesFilter(p, filter));
 
   return (
     <div className="py-1">

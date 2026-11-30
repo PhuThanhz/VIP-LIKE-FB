@@ -328,4 +328,24 @@ class BrowserPool {
   }
 }
 
-module.exports = new BrowserPool({ maxBrowsers: 2, maxContextsPerBrowser: 3 });
+function computeDefaultPoolLimits(totalMemBytes = os.totalmem(), env = process.env) {
+  const totalGb = totalMemBytes / (1024 * 1024 * 1024);
+  const envBrowsers = parseInt(env.BROWSER_POOL_MAX_BROWSERS || '', 10);
+  const envContexts = parseInt(env.BROWSER_POOL_MAX_CONTEXTS || '', 10);
+
+  let maxBrowsers = totalGb >= 12 ? 3 : totalGb >= 6 ? 2 : 1;
+  let maxContextsPerBrowser = totalGb >= 6 ? 3 : 2;
+
+  if (Number.isFinite(envBrowsers) && envBrowsers > 0) {
+    maxBrowsers = Math.min(8, envBrowsers);
+  }
+  if (Number.isFinite(envContexts) && envContexts > 0) {
+    maxContextsPerBrowser = Math.min(6, envContexts);
+  }
+  return { maxBrowsers, maxContextsPerBrowser };
+}
+
+const defaultPool = new BrowserPool(computeDefaultPoolLimits());
+defaultPool.BrowserPool = BrowserPool;
+defaultPool.computeDefaultPoolLimits = computeDefaultPoolLimits;
+module.exports = defaultPool;

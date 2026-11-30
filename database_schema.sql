@@ -108,9 +108,11 @@ CREATE TABLE IF NOT EXISTS `buff_logs` (
   `already_liked_count` INT DEFAULT 0,
   `failed_count` INT DEFAULT 0,
   `comment_count` INT DEFAULT 0,
+  `customer_tag` VARCHAR(64) NULL,
   `details` LONGTEXT,
   `created_at` DATETIME(3) NOT NULL,
-  INDEX `idx_buff_logs_created` (`created_at`)
+  INDEX `idx_buff_logs_created` (`created_at`),
+  INDEX `idx_buff_logs_customer` (`customer_tag`, `created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- 6. SOFTWARE_LICENSES TABLE (TOOL RENTAL & MACHINE LICENSE LOCK SYSTEM)

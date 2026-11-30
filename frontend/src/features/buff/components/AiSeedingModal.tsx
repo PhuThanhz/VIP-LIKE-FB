@@ -1,9 +1,18 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { App } from 'antd';
-import { Button, Input, Modal, Select } from 'antd';
-import { EditOutlined, ReloadOutlined, RobotOutlined, SafetyCertificateOutlined, ThunderboltFilled } from '@ant-design/icons';
+import { Button, Input, Modal, Select, Tag } from 'antd';
+import { DeleteOutlined, EditOutlined, ReloadOutlined, RobotOutlined, SafetyCertificateOutlined, SaveOutlined, ThunderboltFilled } from '@ant-design/icons';
 import { SEEDING_NICHE_PRESETS } from '../constants';
 import { resolveSpintax } from '../utils';
+
+interface SavedCommentTemplate {
+  id: string;
+  name: string;
+  lines: string[];
+  createdAt: string;
+}
+
+const COMMENT_TEMPLATES_STORAGE_KEY = 'viplike_comment_templates_v1';
 
 type SetState<T> = React.Dispatch<React.SetStateAction<T>>;
 
@@ -45,6 +54,52 @@ export default function AiSeedingModal({
 }: AiSeedingModalProps) {
   const { message } = App.useApp();
   const [previewSamples, setPreviewSamples] = useState<string[]>([]);
+  const [savedTemplates, setSavedTemplates] = useState<SavedCommentTemplate[]>([]);
+  const [newTemplateName, setNewTemplateName] = useState('');
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(COMMENT_TEMPLATES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setSavedTemplates(parsed);
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, []);
+
+  const persistTemplates = (list: SavedCommentTemplate[]) => {
+    setSavedTemplates(list);
+    try {
+      localStorage.setItem(COMMENT_TEMPLATES_STORAGE_KEY, JSON.stringify(list));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const handleSaveTemplate = () => {
+    const lines = commentListText.split('\n').map((s) => s.trim()).filter(Boolean);
+    if (!lines.length) {
+      message.warning('Hãy nhập hoặc tạo ít nhất 1 bình luận trước khi lưu mẫu.');
+      return;
+    }
+    const name = newTemplateName.trim() || `Kịch bản ${savedTemplates.length + 1}`;
+    const item: SavedCommentTemplate = {
+      id: `tpl_${Date.now()}`,
+      name,
+      lines,
+      createdAt: new Date().toISOString(),
+    };
+    persistTemplates([item, ...savedTemplates].slice(0, 30));
+    setNewTemplateName('');
+    message.success(`Đã lưu mẫu "${name}" (${lines.length} câu).`);
+  };
+
+  const handleDeleteTemplate = (id: string) => {
+    persistTemplates(savedTemplates.filter((t) => t.id !== id));
+    message.info('Đã xóa mẫu bình luận.');
+  };
 
   return (
     <>
@@ -244,6 +299,54 @@ export default function AiSeedingModal({
               placeholder="Bạn có thể dán hoặc gõ bình luận của mình ở đây (mỗi dòng một bình luận)..."
               className="font-sans text-xs bg-slate-900 border-slate-700 text-slate-100 rounded-xl placeholder:text-slate-500"
             />
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+              <Input
+                size="small"
+                placeholder="Đặt tên kịch bản để lưu dùng lại (VD: Chốt đơn áo polo)..."
+                value={newTemplateName}
+                onChange={(e) => setNewTemplateName(e.target.value)}
+                onPressEnter={handleSaveTemplate}
+                className="text-xs bg-slate-900 border-slate-700 text-slate-100"
+              />
+              <Button size="small" icon={<SaveOutlined />} onClick={handleSaveTemplate} className="shrink-0">
+                Lưu làm mẫu
+              </Button>
+            </div>
+            {savedTemplates.length > 0 && (
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <div className="text-[11px] font-semibold text-slate-400">
+                  Thư viện mẫu đã lưu ({savedTemplates.length}):
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                  {savedTemplates.map((tpl) => (
+                    <Tag
+                      key={tpl.id}
+                      className="!m-0 flex items-center gap-1.5 px-2 py-1 rounded-lg bg-slate-900 border-slate-700 text-slate-200 text-[11px]"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCommentListText(tpl.lines.join('\n'));
+                          message.success(`Đã nạp mẫu "${tpl.name}" (${tpl.lines.length} câu).`);
+                        }}
+                        className="hover:text-cyan-300 font-medium cursor-pointer"
+                        title={`Bấm để nạp ${tpl.lines.length} câu`}
+                      >
+                        {tpl.name} ({tpl.lines.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTemplate(tpl.id)}
+                        className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                        aria-label={`Xóa ${tpl.name}`}
+                      >
+                        <DeleteOutlined />
+                      </button>
+                    </Tag>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 4. Load into campaign actions */}

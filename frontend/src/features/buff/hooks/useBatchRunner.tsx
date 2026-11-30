@@ -66,6 +66,7 @@ export interface UseBatchRunnerDeps {
   concurrency: number;
   dripFeedMode: boolean;
   dripDurationMinutes: number;
+  customerTag?: string;
   addBuffLog: (log: BuffLogEntry) => void;
   batchLinkConcurrency: number;
   batchWaitSeconds: 2;
@@ -125,6 +126,7 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
     concurrency,
     dripFeedMode,
     dripDurationMinutes,
+    customerTag = '',
     addBuffLog,
     batchLinkConcurrency,
     batchWaitSeconds,
@@ -336,7 +338,7 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
 
       const publishOrder = (patch: Partial<BatchOrder>) => {
         const snapshot = [...orderDetails];
-        const successLikes = snapshot.filter((d) => d.status === 'SUCCESS' || d.status === 'ALREADY_LIKED').length;
+        const successLikes = snapshot.filter((d) => d.status === 'SUCCESS').length;
         setBatchOrders((prev) =>
           prev.map((o, idx) =>
             idx === i
@@ -371,15 +373,16 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
           evViaName || orderPageViaNameMap.get(String(pageId || '')) || group.viaName;
 
         try {
+          const remainingForOrder = Math.max(1, targetLikes - currentSuccess);
           const result = await runBuffStream(
             {
               sessionId: `${batchLiveId}_o${i}_g${gIdx}`,
               cookieString: group.cookieString,
               targetUrl: orderUrl,
               reactionType: selectedReaction,
-              kpiTarget: targetLikes,
+              kpiTarget: remainingForOrder,
               totalSelectedCount: targetLikes,
-              autoReplenish: true,
+              autoReplenish: false,
               selectedPages: group.pages.map((p, pIdx) => ({
                 id: p.id,
                 name: p.name,
@@ -400,6 +403,7 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
               concurrency,
               dripFeedMode,
               dripDurationMinutes,
+              customerTag: customerTag.trim(),
             },
             (ev) => {
               if (ev.type === 'PAGE_START') {
@@ -425,6 +429,12 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
                   error: ev.error,
                 });
                 publishOrder({});
+                if (summarizeBuffDetails(orderDetails).success >= targetLikes) {
+                  controller.abort();
+                  axios
+                    .post(`${WORKER_BASE_URL}/api/buff-live/stop`, { sessionId: `${batchLiveId}_o${i}_g${gIdx}` })
+                    .catch(() => {});
+                }
               }
             },
             controller.signal
@@ -480,6 +490,7 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
           failedCount: counts.failed,
           engagementMode,
           commentCount: counts.comments,
+          customerTag: customerTag.trim() || undefined,
           accountName: batchAccountName,
           details: [...orderDetails],
         };

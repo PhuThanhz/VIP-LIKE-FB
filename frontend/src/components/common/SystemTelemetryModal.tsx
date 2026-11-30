@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Modal, Tag, Button, Spin, Progress, Tooltip } from 'antd';
+import { useVisibleInterval } from '../../hooks/useVisibleInterval';
 import {
   DashboardOutlined,
   ReloadOutlined,
@@ -90,6 +91,29 @@ interface TelemetryMetrics {
     activeTasksCount: number;
     activeSessionsCount: number;
   };
+  browserPool?: {
+    browsers: number;
+    activeContexts: number;
+    totalContextsServed: number;
+    waiters: number;
+    freeMemMb: number;
+    heapUsedMb: number;
+    rssMb: number;
+  };
+  viaHealth?: {
+    trackedVias: number;
+    coolingVias: number;
+    vias: Array<{
+      key: string;
+      successCount: number;
+      failCount: number;
+      consecutiveFails: number;
+      avgLatencyMs: number | null;
+      coolingDown: boolean;
+      cooldownRemainingSec: number;
+      lastReason: string | null;
+    }>;
+  };
 }
 
 interface SystemTelemetryModalProps {
@@ -107,31 +131,45 @@ export const SystemTelemetryModal: React.FC<SystemTelemetryModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const fetchMetrics = useCallback(async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch(`${apiBaseUrl}/api/system/observability`);
+      const res = await fetch(`${apiBaseUrl}/api/system/observability`, { signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.success && data.metrics) {
         setMetrics(data.metrics);
       }
     } catch (err: any) {
-      setError(err.message || 'Không tải được dữ liệu giám sát');
+      if (err?.name !== 'AbortError') {
+        setError(err.message || 'Không tải được dữ liệu giám sát');
+      }
     } finally {
+      inFlightRef.current = false;
+      if (abortRef.current === controller) abortRef.current = null;
       setLoading(false);
     }
   }, [apiBaseUrl]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      abortRef.current?.abort();
+      return;
+    }
     fetchMetrics();
-    if (!autoRefresh) return;
-    const interval = setInterval(fetchMetrics, 3000);
-    return () => clearInterval(interval);
-  }, [open, autoRefresh, fetchMetrics]);
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, [open, fetchMetrics]);
+  useVisibleInterval(fetchMetrics, open && autoRefresh ? 3000 : null);
 
   const formatUptime = (sec: number) => {
     const h = Math.floor(sec / 3600);
@@ -329,6 +367,71 @@ export const SystemTelemetryModal: React.FC<SystemTelemetryModalProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* BrowserPool & Via Health Cooldown */}
+            {(metrics.browserPool || metrics.viaHealth) && (
+              <div className="p-3.5 rounded-xl bg-slate-900/50 border border-slate-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-slate-200">
+                    BrowserPool &amp; Sức khỏe Via (Cooldown)
+                  </span>
+                  {metrics.browserPool && (
+                    <span className="text-[11px] font-mono text-slate-400">
+                      Chromium: <b className="text-cyan-300">{metrics.browserPool.browsers}</b> · Context:{' '}
+                      <b className="text-emerald-300">{metrics.browserPool.activeContexts}</b> (đã phục vụ {metrics.browserPool.totalContextsServed}) · RAM trống:{' '}
+                      <b className="text-purple-300">{metrics.browserPool.freeMemMb}MB</b>
+                    </span>
+                  )}
+                </div>
+
+                {metrics.viaHealth && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] text-slate-400 flex items-center gap-3">
+                      <span>Đã theo dõi: <b className="text-slate-200">{metrics.viaHealth.trackedVias}</b> Via</span>
+                      <span>
+                        Đang tạm nghỉ (Cooldown):{' '}
+                        <b className={metrics.viaHealth.coolingVias > 0 ? 'text-amber-300' : 'text-emerald-400'}>
+                          {metrics.viaHealth.coolingVias}
+                        </b>
+                      </span>
+                    </div>
+                    {metrics.viaHealth.vias.length > 0 && (
+                      <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
+                        {metrics.viaHealth.vias.map((v) => (
+                          <div
+                            key={v.key}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-950/60 border border-slate-800/80 flex items-center justify-between gap-2 text-[11px]"
+                          >
+                            <div className="min-w-0 flex items-center gap-2">
+                              <span className="font-mono text-slate-200 truncate">{v.key}</span>
+                              {v.coolingDown ? (
+                                <Tag color="warning" className="!m-0 text-[10px]">
+                                  Nghỉ {v.cooldownRemainingSec}s
+                                </Tag>
+                              ) : (
+                                <Tag color="success" className="!m-0 text-[10px]">
+                                  Sẵn sàng
+                                </Tag>
+                              )}
+                              {v.lastReason && (
+                                <span className="text-rose-300/80 truncate max-w-[200px]" title={v.lastReason}>
+                                  {v.lastReason}
+                                </span>
+                              )}
+                            </div>
+                            <div className="shrink-0 font-mono text-slate-400 flex items-center gap-2">
+                              <span className="text-emerald-400">✓{v.successCount}</span>
+                              <span className={v.failCount > 0 ? 'text-rose-400' : 'text-slate-500'}>✗{v.failCount}</span>
+                              {v.avgLatencyMs !== null && <span className="text-cyan-400">{v.avgLatencyMs}ms</span>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Top Slowest Routes Breakdown */}
             <div className="p-3.5 rounded-xl bg-slate-900/50 border border-slate-800 space-y-2">

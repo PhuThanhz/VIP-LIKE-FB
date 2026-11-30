@@ -100,7 +100,7 @@ const SidebarComponent: React.FC<SidebarProps> = ({
         ),
       };
 
-      if (['buff-like', 'buff-queue', 'buff-history'].includes(item.key)) {
+      if (['buff-like', 'buff-queue', 'buff-history', 'post-scan'].includes(item.key)) {
         groups.engagement.items.push(menuItem);
       } else if (item.key === 'via-management') {
         groups.channels.items.push(menuItem);
@@ -115,7 +115,7 @@ const SidebarComponent: React.FC<SidebarProps> = ({
       { type: 'group', label: groupLabel('Tài khoản'), children: groups.channels.items },
       { type: 'group', label: groupLabel('Hệ thống'), children: groups.system.items },
     ];
-  }, [collapsed, monitorsCount, queueCount, historyCount, accountsCount]);
+  }, [collapsed, monitorsCount, queueCount, historyCount, accountsCount, deadViasCount]);
 
   const handleMenuClick: MenuProps['onClick'] = ({ key, domEvent }) => {
     // Blur the clicked item so the highlight doesn't stick
@@ -130,24 +130,24 @@ const SidebarComponent: React.FC<SidebarProps> = ({
       breakpoint="lg"
       onBreakpoint={onBreakpoint}
       trigger={null}
-      width={240}
-      collapsedWidth={76}
-      className="border-r flex flex-col justify-between select-none z-30 transition-all duration-300 !bg-slate-950/70 border-slate-800/60 backdrop-blur-xl"
+      width={236}
+      collapsedWidth={72}
+      className="border-r flex flex-col justify-between select-none z-30 transition-all duration-300 !bg-[#080d18]/92 border-white/[0.07] backdrop-blur-xl"
       style={{ position: 'sticky', top: 0, height: '100vh', left: 0 }}
     >
       <div className="flex flex-col h-full">
         {/* Brand */}
-        <div className={`h-16 flex items-center border-b shrink-0 border-slate-800/60 ${collapsed ? 'justify-center px-2' : 'px-4 gap-3'}`}>
-          <img src="/logo.png" alt="VIP LIKE RADIANT" className="w-9 h-9 rounded-xl shadow-md border border-slate-800 shrink-0 object-cover" />
+        <div className={`h-16 flex items-center border-b shrink-0 border-white/[0.07] ${collapsed ? 'justify-center px-2' : 'px-4 gap-3'}`}>
+          <img src="/logo.png" alt="VIP LIKE RADIANT" className="w-8 h-8 rounded-lg shadow-sm border border-white/10 shrink-0 object-cover" />
           {!collapsed && (
             <div className="min-w-0 leading-tight">
-              <div className="text-[15px] font-bold text-slate-100 truncate tracking-tight flex items-center gap-1.5">
+              <div className="text-[14px] font-bold text-slate-50 truncate tracking-tight flex items-center gap-1.5">
                 <span>VIP LIKE</span>
-                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800/60">
+                <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-400/25">
                   RADIANT
                 </span>
               </div>
-              <div className="text-xs text-slate-400 truncate mt-0.5">Hệ thống tương tác Meta</div>
+              <div className="text-[11px] text-slate-400 truncate mt-0.5">Hệ thống tương tác Meta</div>
             </div>
           )}
         </div>
