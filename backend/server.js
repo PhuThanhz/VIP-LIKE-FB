@@ -649,6 +649,7 @@ async function withBuffLane(uid, fn) {
       activeLaneLeases.delete(key);
       busyBuffLanes.delete(key);
       pumpBuffLanes();
+      setImmediate(runQueueWorker);
     } else {
       console.warn(`[LaneLocker] 🛡️ Fencing Guard: not releasing lane [${key}] because LeaseToken ${leaseToken} was revoked/expired.`);
     }
@@ -4160,15 +4161,17 @@ async function executeQueueTask(task) {
     }
   } finally {
     activeBuffTaskIds.delete(task.id);
+    setImmediate(runQueueWorker);
   }
 }
 
 // Count consecutive failed posts / posts finished since the queue was last empty (for Telegram notifications)
 let consecutiveQueueFailures = 0;
 let queueCompletedSinceIdle = 0;
+let isQueueDispatching = false;
 
 async function runQueueWorker() {
-  if (!store.isReady()) return;
+  if (!store.isReady() || isQueueDispatching) return;
   if (isEmergencyStopped()) return;
   const sysSettings = loadBuffSettings();
   if (sysSettings.autoQuietHoursEnabled && isInQuietHours(sysSettings.autoQuietStart, sysSettings.autoQuietEnd)) {
@@ -4177,38 +4180,62 @@ async function runQueueWorker() {
   const maxParallel = getMaxParallelBuff();
   if (activeBuffTaskIds.size >= maxParallel) return;
 
-  const queueData = loadBuffQueue();
-  const now = new Date();
+  isQueueDispatching = true;
+  try {
+    const queueData = loadBuffQueue();
+    const now = new Date();
+    let recoveryChanged = false;
 
-  // Auto-Recovery of tasks stuck in RUNNING for over 15 minutes (due to a server restart/crash)
-  for (const it of queueData.items || []) {
-    if (it.status === 'RUNNING' && !activeBuffTaskIds.has(it.id)) {
-      const runningDuration = it.startedAt ? (now.getTime() - new Date(it.startedAt).getTime()) : 9999999;
-      if (runningDuration > 15 * 60 * 1000) {
-        console.warn(`[BuffQueue Recovery] 🚑 Task ${it.id} stuck in RUNNING for over 15 minutes. Restoring to QUEUED automatically.`);
-        it.status = 'QUEUED';
-        it.runAfter = new Date().toISOString();
-        it.error = 'Recovered automatically after a stuck run (Crash/Timeout Auto-Recovery)';
+    // Auto-Recovery of tasks stuck in RUNNING for over 15 minutes (due to a server restart/crash)
+    for (const it of queueData.items || []) {
+      if (it.status === 'RUNNING' && !activeBuffTaskIds.has(it.id)) {
+        const runningDuration = it.startedAt ? (now.getTime() - new Date(it.startedAt).getTime()) : 9999999;
+        if (runningDuration > 15 * 60 * 1000) {
+          console.warn(`[BuffQueue Recovery] 🚑 Task ${it.id} stuck in RUNNING for over 15 minutes. Restoring to QUEUED automatically.`);
+          it.status = 'QUEUED';
+          it.runAfter = new Date().toISOString();
+          it.error = 'Recovered automatically after a stuck run (Crash/Timeout Auto-Recovery)';
+          recoveryChanged = true;
+        }
       }
     }
-  }
+    if (recoveryChanged) saveBuffQueue(queueData);
 
-  // Priority order: HIGH (3) > NORMAL (2) > LOW (1) combined with FIFO
-  const priorityWeight = { HIGH: 3, NORMAL: 2, LOW: 1 };
-  const availableSlots = maxParallel - activeBuffTaskIds.size;
-  const hunterPaused = isPostHunterPaused();
-  const tasksToRun = (queueData.items || [])
-    .filter((it) => it.status === 'QUEUED' && new Date(it.runAfter || 0) <= now && !activeBuffTaskIds.has(it.id) && !(hunterPaused && isPostHunterTask(it)))
-    .sort((a, b) => {
-      const pA = priorityWeight[a.priority] || 2;
-      const pB = priorityWeight[b.priority] || 2;
-      if (pB !== pA) return pB - pA;
-      return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
-    })
-    .slice(0, availableSlots);
+    const priorityWeight = { HIGH: 3, NORMAL: 2, LOW: 1 };
+    const hunterPaused = isPostHunterPaused();
+    const eligibleQueued = (queueData.items || [])
+      .filter((it) => it.status === 'QUEUED' && new Date(it.runAfter || 0) <= now && !activeBuffTaskIds.has(it.id) && !(hunterPaused && isPostHunterTask(it)))
+      .sort((a, b) => {
+        const pA = priorityWeight[a.priority] || 2;
+        const pB = priorityWeight[b.priority] || 2;
+        if (pB !== pA) return pB - pA;
+        return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+      });
 
-  for (const task of tasksToRun) {
-    executeQueueTask(task);
+    if (eligibleQueued.length === 0) return;
+
+    // Adapt parallel post slots to currently live & idle Vias so tasks never starve and hit the 1800s Via-lane timeout
+    const liveVias = await db.getLiveVias().catch(() => []);
+    const liveViasCount = liveVias.length;
+    const idleViasCount = liveVias.filter((v) => !busyBuffLanes.has(v.uid)).length;
+    if (liveViasCount > 0 && busyBuffLanes.size > 0 && idleViasCount === 0) {
+      return;
+    }
+
+    const viaSafeParallel = liveViasCount >= 3 ? Math.min(maxParallel, liveViasCount - 1) : 1;
+    if (activeBuffTaskIds.size >= viaSafeParallel) return;
+
+    const availableSlots = Math.min(
+      viaSafeParallel - activeBuffTaskIds.size,
+      idleViasCount > 0 ? idleViasCount : 1
+    );
+    const tasksToRun = eligibleQueued.slice(0, availableSlots);
+
+    for (const task of tasksToRun) {
+      executeQueueTask(task);
+    }
+  } finally {
+    isQueueDispatching = false;
   }
 }
 

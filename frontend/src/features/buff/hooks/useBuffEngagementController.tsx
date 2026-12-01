@@ -1070,7 +1070,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     ].join('\n');
   });
   const [batchLikesPerOrder, setBatchLikesPerOrder] = useState<number>(100);
-  const [batchLinkConcurrency, setBatchLinkConcurrency] = useState<number>(2); // 1: sequential, 2: 2 links in parallel
+  const [batchLinkConcurrency, setBatchLinkConcurrency] = useState<number>(1); // Default sequential (safest for 1-2 Vias; user can switch to 2 with 3+ Vias)
   const batchWaitSeconds = 2;
   const [batchOrders, setBatchOrders] = useState<BatchOrder[]>([]);
   const [pageDisplayLimit, setPageDisplayLimit] = useState<number>(60);
