@@ -15,6 +15,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -234,13 +235,32 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
     }).catch(() => {});
   }, []);
 
+  const lastAccountContextRef = useRef<string>('');
+  const hasInitializedPagesRef = useRef<boolean>(false);
+
   // Load persistent Fanpages for selected Via or ALL_VIAS
   useEffect(() => {
+    const contextKey = `${String(selectedAccountId)}::${actorMode}`;
+    const isContextSwitch = lastAccountContextRef.current !== '' && lastAccountContextRef.current !== contextKey;
+    lastAccountContextRef.current = contextKey;
+
+    const applyLoadedPages = (pages: FanpageItem[]) => {
+      setScannedPages(pages);
+      const allIds = pages.map((p) => p.id);
+      setSelectedPageIds((prev) => {
+        if (isContextSwitch || !hasInitializedPagesRef.current) {
+          if (allIds.length > 0) hasInitializedPagesRef.current = true;
+          return allIds;
+        }
+        const validSet = new Set(allIds);
+        return prev.filter((id) => validSet.has(id));
+      });
+    };
+
     if (selectedAccountId === 'CUSTOM') {
       const viaKey = getViaKey('CUSTOM', customCookie);
       const saved = getStoredPagesForVia(viaKey);
-      setScannedPages(saved);
-      setSelectedPageIds(saved.map((p) => p.id));
+      applyLoadedPages(saved);
       return;
     }
 
@@ -260,8 +280,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
             isProfile: true,
           };
         });
-        setScannedPages(viaItems);
-        setSelectedPageIds(viaItems.map((p) => p.id));
+        applyLoadedPages(viaItems);
         return;
       }
 
@@ -278,8 +297,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
           viaStatus: sourceAccount.tokenStatus || 'OK',
           isProfile: true,
         };
-        setScannedPages([item]);
-        setSelectedPageIds([item.id]);
+        applyLoadedPages([item]);
         return;
       }
     }
@@ -346,8 +364,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
         }
       }
 
-      setScannedPages(allPages);
-      setSelectedPageIds(allPages.map((p) => p.id));
+      applyLoadedPages(allPages);
       return;
     }
 
@@ -394,9 +411,8 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
     if (mergedList.length > 0) {
       saveStoredPagesForVia(viaKey, mergedList);
     }
-    setScannedPages(mergedList);
-    setSelectedPageIds(mergedList.map((p) => p.id));
-  }, [accounts, fbAccounts, selectedAccountId, actorMode]);
+    applyLoadedPages(mergedList);
+  }, [accounts, fbAccounts, selectedAccountId, actorMode, customCookie]);
 
   useEffect(() => {
     if (scannedPages.length > 0) {

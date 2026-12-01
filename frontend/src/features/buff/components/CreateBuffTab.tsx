@@ -1,5 +1,5 @@
 import { AppstoreOutlined, BulbOutlined, CheckCircleFilled, ClockCircleOutlined, CommentOutlined, ControlOutlined, DownOutlined, EditOutlined, ExclamationCircleOutlined, ExportOutlined, InfoCircleOutlined, InteractionOutlined, LikeOutlined, LoadingOutlined, ReloadOutlined, RobotOutlined, RocketOutlined, SafetyCertificateOutlined, SearchOutlined, SettingOutlined, ShareAltOutlined, ThunderboltFilled, UpOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Col, Dropdown, Input, InputNumber, Progress, Row, Segmented, Select, Switch, Tag, Tooltip } from 'antd';
 import PageCardItem from './PageCardItem';
 import PasteLinkInput from '../../../components/common/PasteLinkInput';
@@ -134,15 +134,25 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
     viaGroupCounts,
   } = controller;
 
-  // "Other" box in the quick like-count row (only applied on Enter / blur so pages aren't reselected on every keystroke)
+  // "Other" box in the quick like-count row (debounced 350ms on typing and immediate on Enter/blur)
   const QUICK_LIKE_COUNTS = [10, 30, 50, 100, 200, 300];
   const [customLikeCount, setCustomLikeCount] = useState<number | null>(null);
   const [buffViewModalOpen, setBuffViewModalOpen] = useState(false);
+  const customCountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const applyCustomLikeCount = () => {
+    if (customCountTimerRef.current) {
+      clearTimeout(customCountTimerRef.current);
+      customCountTimerRef.current = null;
+    }
     if (customLikeCount && customLikeCount > 0 && selectedPageIds.length !== customLikeCount) {
       handleSelectRandomPages(customLikeCount);
     }
   };
+  useEffect(() => {
+    return () => {
+      if (customCountTimerRef.current) clearTimeout(customCountTimerRef.current);
+    };
+  }, []);
 
   return (
               <div className="space-y-5">
@@ -300,7 +310,14 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                         <button
                                           key={num}
                                           type="button"
-                                          onClick={() => handleSelectRandomPages(num)}
+                                          onClick={() => {
+                                            if (customCountTimerRef.current) {
+                                              clearTimeout(customCountTimerRef.current);
+                                              customCountTimerRef.current = null;
+                                            }
+                                            setCustomLikeCount(null);
+                                            handleSelectRandomPages(num);
+                                          }}
                                           className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
                                             isSelected
                                               ? 'bg-blue-600 text-white border-blue-500 shadow-md shadow-blue-500/20'
@@ -318,7 +335,20 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     precision={0}
                                     placeholder="Khác"
                                     value={customLikeCount}
-                                    onChange={(v) => setCustomLikeCount(v ? Number(v) : null)}
+                                    onChange={(v) => {
+                                      const next = v ? Number(v) : null;
+                                      setCustomLikeCount(next);
+                                      if (customCountTimerRef.current) {
+                                        clearTimeout(customCountTimerRef.current);
+                                        customCountTimerRef.current = null;
+                                      }
+                                      if (next && next > 0) {
+                                        customCountTimerRef.current = setTimeout(() => {
+                                          customCountTimerRef.current = null;
+                                          handleSelectRandomPages(next);
+                                        }, 350);
+                                      }
+                                    }}
                                     onPressEnter={applyCustomLikeCount}
                                     onBlur={applyCustomLikeCount}
                                     className={`!w-[88px] ${
