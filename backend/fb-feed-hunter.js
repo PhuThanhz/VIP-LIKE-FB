@@ -606,28 +606,42 @@ async function huntFacebookFeed(params, deps = {}) {
       }
     }
 
-    // Kiểm tra bảo đảm an toàn 100%: nếu Facebook vẫn ở chế độ "Phù hợp nhất", tự chuyển sang "Bài viết mới"
+    // Kiểm tra bảo đảm an toàn 100%: nếu Facebook vẫn ở chế độ "Phù hợp nhất" / "Hoạt động mới nhất" / "Most relevant", tự chuyển sang "Bài viết mới"
     if (!isPage && !isGlobalSearch) {
       try {
-        const needsSwitch = await page.evaluate(() => {
-          const btns = Array.from(document.querySelectorAll('div[role="button"], span'));
-          const sortEl = btns.find(b => /sắp xếp bảng feed nhóm theo|phù hợp nhất/i.test(b.innerText || ''));
-          return Boolean(sortEl && /phù hợp nhất/i.test(sortEl.innerText || ''));
-        }).catch(() => false);
+        const sortAction = await page.evaluate(() => {
+          const main = document.querySelector('[role="main"]') || document.body;
+          const btns = Array.from((main || document).querySelectorAll('div[role="button"], span'));
+          const nonNewestRe = /sắp xếp bảng feed nhóm theo|sort group feed by|phù hợp nhất|most relevant|hoạt động mới nhất|new activity|recent activity|bài viết nổi bật|top posts/i;
+          for (const b of btns) {
+            if (b.closest('[role="navigation"], [role="complementary"], [role="article"]')) continue;
+            const txt = (b.innerText || '').trim();
+            if (!txt || txt.length > 60) continue;
+            if (/^(?:bài viết mới|new posts)\b/i.test(txt) && !/hoạt động|activity/i.test(txt)) {
+              return { switched: false, label: txt };
+            }
+            if (nonNewestRe.test(txt)) {
+              const target = b.closest('div[role="button"]') || b;
+              target?.click();
+              return { switched: true, label: txt };
+            }
+          }
+          return { switched: false, label: '' };
+        }).catch(() => ({ switched: false, label: '' }));
 
-        if (needsSwitch) {
-          console.log('[FB_Hunter] 🔄 Phát hiện Feed đang ở Phù hợp nhất, tự động chuyển sang Bài viết mới...');
-          await page.evaluate(() => {
-            const btns = Array.from(document.querySelectorAll('div[role="button"], span'));
-            const sortBtn = btns.find(b => /sắp xếp bảng feed nhóm theo|phù hợp nhất/i.test(b.innerText || ''));
-            const target = sortBtn?.closest('div[role="button"]') || sortBtn;
-            target?.click();
-          }).catch(() => {});
-          await page.waitForTimeout(500);
+        if (sortAction.switched) {
+          console.log(`[FB_Hunter] 🔄 Phát hiện Feed đang ở "${sortAction.label}", tự động chuyển sang Bài viết mới...`);
+          await page.waitForTimeout(550);
 
           const clickedNew = await page.evaluate(() => {
-            const items = Array.from(document.querySelectorAll('div[role="menuitem"], div[role="menuitemradio"], div[role="button"]'));
-            const newPostsOption = items.find(it => /bài viết mới|new posts/i.test(it.innerText || ''));
+            const items = Array.from(document.querySelectorAll('div[role="menuitem"], div[role="menuitemradio"], div[role="option"], div[role="button"]'));
+            const newPostsOption = items.find((it) => {
+              const txt = (it.innerText || '').trim();
+              if (!txt || txt.length > 80) return false;
+              if (/hoạt động|activity/i.test(txt)) return false;
+              return /^(?:bài viết mới|new posts|gần đây nhất|most recent)\b/i.test(txt) ||
+                /(?:^|\n)\s*(?:bài viết mới|new posts)\b/i.test(txt);
+            });
             if (newPostsOption) {
               newPostsOption.click();
               return true;
@@ -636,7 +650,7 @@ async function huntFacebookFeed(params, deps = {}) {
           }).catch(() => false);
 
           if (clickedNew) {
-            await page.waitForTimeout(1500);
+            await page.waitForTimeout(1800);
           }
         }
       } catch (_) {}

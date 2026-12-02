@@ -702,13 +702,27 @@ export default function PostHunterTab({
               </div>
             ) : (
               <div className="rounded-lg border border-slate-800 divide-y divide-slate-800/70 max-h-72 overflow-y-auto">
-                {testResult.posts.map((p: any, idx: number) => (
+                {testResult.posts.map((p: any, idx: number) => {
+                  const postedLabel = p.publishedAt
+                    ? new Date(p.publishedAt).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })
+                    : (p.postedTime || '');
+                  return (
                   <div key={p.url || idx} className="px-3 py-2 flex items-center gap-3 text-xs">
                     <div className="min-w-0 flex-1">
-                      <div className="text-slate-200 truncate">{(p.title || 'Bài viết Facebook').split('\n')[0]}</div>
-                      <a href={p.url} target="_blank" rel="noopener noreferrer" className="block truncate text-[11px] text-blue-400 hover:underline">
-                        {shortUrl(p.url)}
-                      </a>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-slate-200 truncate">{(p.title || 'Bài viết Facebook').split('\n')[0]}</span>
+                        {p.isPinned && (
+                          <span className="shrink-0 text-[10px] px-1.5 py-px rounded bg-slate-800 text-slate-400">
+                            Đã ghim
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 min-w-0">
+                        {postedLabel && <span className="shrink-0 text-[11px] text-slate-400 tabular-nums">{postedLabel}</span>}
+                        <a href={p.url} target="_blank" rel="noopener noreferrer" className="block truncate text-[11px] text-blue-400 hover:underline">
+                          {shortUrl(p.url)}
+                        </a>
+                      </div>
                     </div>
                     <div className="shrink-0 w-28">
                       {p.isAlreadyBuffed ? (
@@ -729,7 +743,8 @@ export default function PostHunterTab({
                       Buff bài này
                     </Button>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

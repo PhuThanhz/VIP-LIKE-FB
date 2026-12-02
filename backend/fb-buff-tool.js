@@ -22,6 +22,7 @@ const {
 } = require('./page-post-registry');
 const { isEmergencyStopped, loadSettings } = require('./telegram-alert');
 const browserPool = require('./browser-pool');
+const { parseFbPostedTime } = require('./fb-posted-time');
 const store = require('./state-store');
 const axios = require('axios');
 const path = require('path');
@@ -2900,6 +2901,7 @@ async function executePageInteraction({
     return {
       actionBlocked: isActionBlocked,
       automatedWarning: isAutomatedWarning,
+      voiceSwitchMissed,
       item: {
         pageId: pageInfo.id,
         pageName: pageInfo.name,
@@ -3104,10 +3106,14 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
   const isMultiWorker = safeConcurrency > 1 && pages.length >= safeConcurrency;
   const actualConcurrency = safeConcurrency;
   const effectiveKpi = parseInt(kpiTarget || targetLikes, 10) || 0;
+  const hasAnyCommentText =
+    (Array.isArray(comments) && comments.some((c) => String(c || '').trim().length > 0)) ||
+    pages.some((p) => String(p?.comment || '').trim().length > 0);
+  const effectiveEnableComment = Boolean(enableComment) && hasAnyCommentText;
   let adaptiveSlowFactor = 1.0;
 
   console.log(`[FB-Buff] 🚀 Starting engagement buff: ${targetUrl}`);
-  console.log(`[FB-Buff] 🎯 Target: ${effectiveKpi > 0 ? `KPI ${effectiveKpi} successful Likes (backup pool: ${pages.length} Pages)` : `${pages.length} Fanpages`} | Speed mode: ${speedMode} (${delayMs}ms) | Like: ${enableLike ? reactionType : 'OFF'} | Comment: ${enableComment ? 'ON' : 'OFF'} | Share: ${enableShare ? 'ON' : 'OFF'} | Threads: ${actualConcurrency} | Fast-Switch: ${fastSwitch ? 'ON' : 'OFF'}`);
+  console.log(`[FB-Buff] 🎯 Target: ${effectiveKpi > 0 ? `KPI ${effectiveKpi} successful Likes (backup pool: ${pages.length} Pages)` : `${pages.length} Fanpages`} | Speed mode: ${speedMode} (${delayMs}ms) | Like: ${enableLike ? reactionType : 'OFF'} | Comment: ${effectiveEnableComment ? 'ON' : 'OFF'} | Share: ${enableShare ? 'ON' : 'OFF'} | Threads: ${actualConcurrency} | Fast-Switch: ${fastSwitch ? 'ON' : 'OFF'}`);
 
   const results = {
     total: effectiveKpi > 0 ? effectiveKpi : (pages.length + cappedDetails.length),
@@ -3256,6 +3262,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           return;
         }
 
+        let consecutiveVoiceMisses = 0;
         for (let i = 0; i < workerPages.length; i++) {
           if (isStopRequested() || globalStopTriggered) {
             results.stopped = true;
@@ -3321,7 +3328,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
             });
           }
 
-          const { actionBlocked, automatedWarning, browserDead, tabCrashed, cookieDead, isCheckpoint, isExpired, deadReason, item: resultItem } = await executePageInteraction({
+          const { actionBlocked, automatedWarning, voiceSwitchMissed, browserDead, tabCrashed, cookieDead, isCheckpoint, isExpired, deadReason, item: resultItem } = await executePageInteraction({
             tab: workerTab,
             context: workerContext,
             pageInfo,
@@ -3329,10 +3336,10 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
             targetUrl: workerTargetUrl,
             normalizedPostUrl,
             enableLike,
-            enableComment,
+            enableComment: effectiveEnableComment,
             enableShare,
             enableHumanBehavior,
-            fastSwitch,
+            fastSwitch: fastSwitch && consecutiveVoiceMisses < 3,
             reactionType,
             comments,
             usedCommentsHistory,
@@ -3343,6 +3350,14 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
             shouldStop: () => isStopRequested() || globalStopTriggered || (effectiveKpi > 0 && results.success >= effectiveKpi),
             reserveKpiSlot,
           });
+          if (voiceSwitchMissed) {
+            consecutiveVoiceMisses++;
+            if (consecutiveVoiceMisses === 3) {
+              console.log(`[FB-Buff]${workerTag} ⚡ Fast-Switch missed 3 times in a row (large Page list) — switching directly via profile.php for faster turns.`);
+            }
+          } else {
+            consecutiveVoiceMisses = 0;
+          }
 
           if (tabCrashed) {
             try {
@@ -3520,7 +3535,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
 
           // Optimal delay between pages
           if (i < workerPages.length - 1) {
-            const waitTime = calculatePageDelay(delayMs, enableComment, dripFeedMode, dripDurationMinutes, pages.length, actualConcurrency, speedMode);
+            const waitTime = calculatePageDelay(delayMs, effectiveEnableComment, dripFeedMode, dripDurationMinutes, pages.length, actualConcurrency, speedMode);
             await cancellableSleep(waitTime, signal);
           }
         }
@@ -3630,6 +3645,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
         return results;
       }
 
+      let consecutiveVoiceMisses = 0;
       for (let i = 0; i < pages.length; i++) {
         if (isStopRequested()) {
           results.stopped = true;
@@ -3691,7 +3707,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           });
         }
 
-        const { actionBlocked, automatedWarning, browserDead, tabCrashed, cookieDead, isCheckpoint, isExpired, deadReason, item: resultItem } = await executePageInteraction({
+        const { actionBlocked, automatedWarning, voiceSwitchMissed, browserDead, tabCrashed, cookieDead, isCheckpoint, isExpired, deadReason, item: resultItem } = await executePageInteraction({
           tab,
           context,
           pageInfo,
@@ -3699,10 +3715,10 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           targetUrl: effectiveTargetUrl,
           normalizedPostUrl,
           enableLike,
-          enableComment,
+          enableComment: effectiveEnableComment,
           enableShare,
           enableHumanBehavior,
-          fastSwitch,
+          fastSwitch: fastSwitch && consecutiveVoiceMisses < 3,
           reactionType,
           comments,
           usedCommentsHistory,
@@ -3713,6 +3729,14 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           shouldStop: () => isStopRequested() || (effectiveKpi > 0 && results.success >= effectiveKpi),
           reserveKpiSlot,
         });
+          if (voiceSwitchMissed) {
+            consecutiveVoiceMisses++;
+            if (consecutiveVoiceMisses === 3) {
+              console.log('[FB-Buff] ⚡ Fast-Switch missed 3 times in a row (large Page list) — switching directly via profile.php for faster turns.');
+            }
+          } else {
+            consecutiveVoiceMisses = 0;
+          }
 
           if (tabCrashed) {
             try {
@@ -3888,7 +3912,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
 
           // Optimal delay between pages
           if (i < pages.length - 1) {
-            const waitTime = calculatePageDelay(delayMs, enableComment, dripFeedMode, dripDurationMinutes, pages.length, 1, speedMode);
+            const waitTime = calculatePageDelay(delayMs, effectiveEnableComment, dripFeedMode, dripDurationMinutes, pages.length, 1, speedMode);
             await cancellableSleep(waitTime, signal);
           }
         }
@@ -4023,14 +4047,32 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
    * @param {string} targetUrl URL of the Fanpage, Group or Profile
    * @param {object} options Options: cookieStr, maxPosts, timeoutMs
    */
+  const HUNTER_POST_URL_PATTERNS = [
+    /\/posts\/[a-zA-Z0-9_-]+/i,
+    /\/videos\/[0-9]+/i,
+    /\/reel\/[0-9]+/i,
+    /\/watch\/?\?v=[0-9]+/i,
+    /\/share\/(?:p|v|r)\/[a-zA-Z0-9_-]+/i,
+    /story\.php\?story_fbid=/i,
+    /permalink\.php\?story_fbid=/i,
+    /\/groups\/[^/]+\/permalink\/[0-9]+/i,
+    /\/groups\/[^/]+\/posts\/[0-9]+/i,
+    /multi_permalinks=[0-9]+/i,
+  ];
+
   // Determine the target type (Group / Page) to scan in the right order and filter the right post links
   function getScanTargetInfo(rawUrl) {
     let url;
     try {
-      url = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://www.facebook.com/${rawUrl.replace(/^\/+/, '')}`);
+      const withHost = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://www.facebook.com/${rawUrl.replace(/^\/+/, '')}`;
+      const canonicalHost = withHost
+        .replace(/\/\/(?:m|mbasic|web|vi-vn)\.facebook\.com/i, '//www.facebook.com')
+        .replace(/\/\/(?:www\.)?fb\.com/i, '//www.facebook.com');
+      url = new URL(canonicalHost);
     } catch (_) {
       return { type: 'UNKNOWN', scanUrl: rawUrl };
     }
+    ['mibextid', 'rdid', 'share_url', '__cft__', '__tn__', 'ref', 'fbclid'].forEach((k) => url.searchParams.delete(k));
     const segments = url.pathname.split('/').filter(Boolean);
     if (segments[0] === 'groups' && segments[1]) {
       // Group: view by "New posts" so the newest post is on top
@@ -4042,15 +4084,27 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
       };
     }
     if (segments[0] === 'profile.php' && url.searchParams.get('id')) {
-      return { type: 'PAGE', pageId: url.searchParams.get('id'), scanUrl: url.toString() };
+      const pageId = url.searchParams.get('id');
+      return {
+        type: 'PAGE',
+        pageId,
+        pageSlug: '',
+        scanUrl: `https://www.facebook.com/profile.php?id=${pageId}`,
+      };
     }
-    if (segments[0] && !['watch', 'reel', 'story.php', 'permalink.php'].includes(segments[0])) {
-      return { type: 'PAGE', pageSlug: segments[0].toLowerCase(), scanUrl: url.toString() };
+    if (segments[0] && !['watch', 'reel', 'story.php', 'permalink.php', 'share', 'photo', 'photo.php'].includes(segments[0])) {
+      return {
+        type: 'PAGE',
+        pageId: /^\d+$/.test(segments[0]) ? segments[0] : '',
+        pageSlug: segments[0].toLowerCase(),
+        scanUrl: `https://www.facebook.com/${segments[0]}`,
+      };
     }
     return { type: 'UNKNOWN', scanUrl: url.toString() };
   }
 
   function isLinkOwnedByTarget(href, info) {
+    if (!href || /(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(href)) return false;
     let url;
     try { url = new URL(href); } catch (_) { return false; }
     const segments = url.pathname.split('/').filter(Boolean);
@@ -4058,16 +4112,144 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
 
     if (info.type === 'GROUP') {
       // In a Group feed only accept Group post links (Page/Reel links are reshares)
-      return first === 'groups' && /^(posts|permalink)$/.test(segments[2] || '');
+      if (first !== 'groups') return false;
+      const groupSeg = (segments[1] || '').toLowerCase();
+      const isDirectPost = /^(posts|permalink)$/.test(segments[2] || '') && Boolean(segments[3]);
+      const isMultiPermalink = Boolean(url.searchParams.get('multi_permalinks'));
+      if (!isDirectPost && !isMultiPermalink) return false;
+      if (info.groupKey && /^\d+$/.test(info.groupKey) && /^\d+$/.test(groupSeg) && groupSeg !== info.groupKey) {
+        return false;
+      }
+      return true;
     }
     if (info.type === 'PAGE') {
       if (first === 'reel' || first === 'watch' || first === 'share') return true; // Reel/Video/Share links don't carry the owner's name
       const ownerId = url.searchParams.get('id');
-      if (ownerId) return Boolean(info.pageId) && ownerId === info.pageId;
-      if (info.pageId) return first === info.pageId;
-      return first === info.pageSlug;
+      if (ownerId) return !info.pageId || ownerId === info.pageId;
+      if (info.pageSlug && first === info.pageSlug) return true;
+      if (info.pageId && first === info.pageId) return true;
+      return false;
     }
     return true;
+  }
+
+  // Sort scanned posts so truly newest regular posts always come first (without losing top posts whose
+  // timestamp could not be read), and keep pinned posts tagged after regular posts so they never eat maxPosts slots.
+  function sortDiscoveredPostsNewestFirst(posts, maxPosts = 8) {
+    const list = Array.isArray(posts) ? posts : [];
+    const regular = list
+      .filter((p) => !p.isPinned)
+      .sort((a, b) => (a.feedIndex ?? 0) - (b.feedIndex ?? 0));
+    const pinned = list
+      .filter((p) => p.isPinned)
+      .sort((a, b) => (a.feedIndex ?? 0) - (b.feedIndex ?? 0));
+
+    const hasTs = (p) => typeof p.postedAt === 'number' && Number.isFinite(p.postedAt);
+    const withSortKey = regular.map((p, idx) => {
+      if (hasTs(p)) return { post: p, sortTs: p.postedAt, hasKey: true };
+      let prevTs = null;
+      for (let i = idx - 1; i >= 0; i--) {
+        if (hasTs(regular[i])) { prevTs = regular[i].postedAt; break; }
+      }
+      let nextTs = null;
+      for (let i = idx + 1; i < regular.length; i++) {
+        if (hasTs(regular[i])) { nextTs = regular[i].postedAt; break; }
+      }
+      if (prevTs !== null && nextTs !== null) return { post: p, sortTs: (prevTs + nextTs) / 2, hasKey: true };
+      if (nextTs !== null) return { post: p, sortTs: nextTs + 60_000, hasKey: true };
+      if (prevTs !== null) return { post: p, sortTs: prevTs - 60_000, hasKey: true };
+      return { post: p, sortTs: 0, hasKey: false };
+    });
+
+    withSortKey.sort((a, b) => {
+      if (a.hasKey && b.hasKey && b.sortTs !== a.sortTs) return b.sortTs - a.sortTs;
+      return (a.post.feedIndex ?? 0) - (b.post.feedIndex ?? 0);
+    });
+
+    const cleanPost = ({ feedIndex, ...rest }) => rest;
+    const topRegular = withSortKey.slice(0, maxPosts).map((x) => cleanPost(x.post));
+    return [...topRegular, ...pinned.map(cleanPost)];
+  }
+
+  // Ensure a Facebook Group feed is actually sorted by "Bài viết mới" / "New posts" (CHRONOLOGICAL),
+  // because Facebook frequently ignores ?sorting_setting=CHRONOLOGICAL and falls back to Most relevant / New activity.
+  async function ensureGroupChronologicalSort(page) {
+    try {
+      const sortState = await page.evaluate(() => {
+        const main = document.querySelector('[role="main"]') || document.body;
+        if (!main) return { action: 'NONE' };
+        const candidates = Array.from(main.querySelectorAll('div[role="button"], span'));
+        const nonNewestRe = /phù hợp nhất|most relevant|hoạt động mới nhất|new activity|recent activity|bài viết nổi bật|top posts|sắp xếp bảng feed nhóm theo|sort group feed by/i;
+        const alreadyNewestRe = /^(?:bài viết mới|new posts)\b/i;
+
+        for (const el of candidates) {
+          if (el.closest('[role="navigation"], [role="complementary"], [role="article"]')) continue;
+          const txt = (el.innerText || '').trim();
+          if (!txt || txt.length > 60) continue;
+          if (alreadyNewestRe.test(txt) && !/hoạt động|activity/i.test(txt)) {
+            return { action: 'ALREADY_NEWEST', label: txt };
+          }
+          if (nonNewestRe.test(txt)) {
+            const btn = el.closest('div[role="button"]') || el;
+            btn.click();
+            return { action: 'CLICKED_DROPDOWN', label: txt };
+          }
+        }
+        return { action: 'NONE' };
+      }).catch(() => ({ action: 'NONE' }));
+
+      if (sortState.action !== 'CLICKED_DROPDOWN') return false;
+
+      await page.waitForTimeout(600);
+      const clickedNew = await page.evaluate(() => {
+        const items = Array.from(document.querySelectorAll('div[role="menuitem"], div[role="menuitemradio"], div[role="option"], div[role="button"]'));
+        const newPostsOption = items.find((it) => {
+          const txt = (it.innerText || '').trim();
+          if (!txt || txt.length > 80) return false;
+          if (/hoạt động|activity/i.test(txt)) return false;
+          return /^(?:bài viết mới|new posts|gần đây nhất|most recent)\b/i.test(txt) ||
+            /(?:^|\n)\s*(?:bài viết mới|new posts)\b/i.test(txt);
+        });
+        if (newPostsOption) {
+          newPostsOption.click();
+          return (newPostsOption.innerText || '').trim().split('\n')[0];
+        }
+        return '';
+      }).catch(() => '');
+
+      if (clickedNew) {
+        console.log(`[FB-Hunter] 🔄 Group feed was "${sortState.label}" → switched to "${clickedNew}"`);
+        await page.waitForTimeout(2200);
+        await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+        return true;
+      }
+      await page.keyboard.press('Escape').catch(() => {});
+    } catch (_) {}
+    return false;
+  }
+
+  function cleanHunterPostUrl(href) {
+    try {
+      const u = new URL(href);
+      const path = u.pathname;
+      if (/\/(?:permalink|story)\.php$/i.test(path) || /\/watch\/?$/i.test(path)) {
+        const keep = new URLSearchParams();
+        ['story_fbid', 'id', 'v'].forEach((k) => {
+          if (u.searchParams.get(k)) keep.set(k, u.searchParams.get(k));
+        });
+        const q = keep.toString();
+        return `https://www.facebook.com${path}${q ? `?${q}` : ''}`;
+      }
+      if (u.searchParams.get('multi_permalinks')) {
+        const gMatch = path.match(/^\/groups\/([^/]+)/i);
+        if (gMatch) {
+          return `https://www.facebook.com/groups/${gMatch[1]}/posts/${u.searchParams.get('multi_permalinks')}/`;
+        }
+      }
+      return `https://www.facebook.com${path}`;
+    } catch (_) {
+      return href.replace(/[?&](?:mibextid|fbclid|rdid|__cft__\[0\]|__tn__|ref|comment_id|reply_comment_id)=[^&]*/g, '').replace(/[?&]$/, '');
+    }
   }
 
   async function scanTargetForPosts(targetUrl, options = {}) {
@@ -4086,17 +4268,17 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
     const targetInfo = getScanTargetInfo(targetUrl.trim());
     const cleanTarget = targetInfo.scanUrl;
     const proxy = parseProxy(proxyUrl);
-    console.log(`[FB-Hunter] 🔍 Scanning new posts from: ${cleanTarget} (Max: ${maxPosts})`);
+    console.log(`[FB-Hunter] 🔍 Scanning newest posts from: ${cleanTarget} (Max: ${maxPosts})`);
 
     let releaseContext = null;
     let context = null;
-    const discoveredPosts = [];
+    let discoveredPosts = [];
 
     try {
       const acquired = await browserPool.acquireScrapeContext(
         {
           userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-          viewport: { width: 1280, height: 800 },
+          viewport: { width: 1280, height: 900 },
           locale: 'vi-VN',
         },
         {
@@ -4113,8 +4295,12 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
         route.abort();
       });
 
+      let cUserId = '';
       if (cookieStr) {
-        const cookies = parseCookieString(cookieStr);
+        // Strip i_user so we always scan as the personal Via identity (c_user), avoiding private-group blocks
+        const cookies = parseCookieString(cookieStr).filter((c) => c && c.name !== 'i_user');
+        const cUserCookie = cookies.find((c) => c.name === 'c_user' && /^\d+$/.test(c.value || ''));
+        if (cUserCookie) cUserId = cUserCookie.value;
         if (cookies.length > 0) {
           await context.addCookies(cookies);
         }
@@ -4125,7 +4311,10 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
         console.warn(`[FB-Hunter] ⚠️ Page load (${e.message}), continuing with the current DOM...`);
       });
 
-      await page.waitForTimeout(3000);
+      await Promise.race([
+        page.waitForSelector('[role="feed"] [role="article"], [role="main"] div[data-virtualized], [aria-posinset], [role="article"]', { timeout: 6000 }),
+        page.waitForTimeout(3000),
+      ]).catch(() => {});
 
       // Login wall / checkpoint: Facebook shows no posts, so report why instead of "0 posts"
       const landedUrl = page.url();
@@ -4136,7 +4325,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
         .$('form#login_form, input[name="pass"], form[action*="/login"]')
         .then(Boolean)
         .catch(() => false);
-      const hasFeed = await page.$('[role="feed"], [aria-posinset]').then(Boolean).catch(() => false);
+      const hasFeed = await page.$('[role="feed"], [aria-posinset], [role="article"]').then(Boolean).catch(() => false);
       if (/\/login(\.php|\/)?/i.test(landedUrl) || (hasLoginForm && !hasFeed)) {
         throw scanError(
           'LOGIN_REQUIRED',
@@ -4146,92 +4335,314 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
         );
       }
 
-      // Scroll gently 1-2 times to trigger lazy loading of the Facebook Feed
-      for (let s = 0; s < 2; s++) {
-        await page.evaluate(() => window.scrollBy({ top: 900, behavior: 'smooth' })).catch(() => { });
-        await page.waitForTimeout(1400);
+      // Detect silent cookie drop (Facebook rejects expired session and renders logged-out page)
+      if (cUserId) {
+        const jar = await context.cookies('https://www.facebook.com').catch(() => null);
+        const stillLoggedIn = !jar || jar.some((c) => c.name === 'c_user' && c.value === cUserId);
+        if (!stillLoggedIn) {
+          throw scanError(
+            'LOGIN_REQUIRED',
+            `Cookie của Via (UID ${cUserId}) đã bị Facebook đăng xuất. Vào "Via & Fanpage" cập nhật cookie mới hoặc đổi Via.`
+          );
+        }
       }
 
-      // Facebook hides post links in the timestamp (href "?__cft__..." / "#") and only shows the real link on hover.
-      // Hover those links in each post block (in feed order, newest on top) to reveal the permalink.
-      // The revealed link only exists while the mouse is over it → read it right after hovering.
-      const revealedLinks = [];
-      const feedUnits = await page.$$('[role="main"] div[data-virtualized], [role="feed"] > div, [aria-posinset]').catch(() => []);
-      for (const unit of feedUnits.slice(0, maxPosts * 3)) {
-        const anchors = await unit.$$('a').catch(() => []);
-        for (const a of anchors) {
-          const h = (await a.getAttribute('href').catch(() => '')) || '';
-          if (h && !h.startsWith('#') && !/^(?:https:\/\/www\.facebook\.com\/?)?\?__cft__/.test(h)) continue;
-          await a.hover({ timeout: 1500 }).catch(() => { });
-          await page.waitForTimeout(150);
-          const revealed = await a.evaluate((el) => el.href).catch(() => '');
-          if (revealed && /story_fbid=|\/posts\/|\/permalink\/|\/share\//.test(revealed)) {
-            const unitText = await unit.evaluate((el) => (el.innerText || '').trim().slice(0, 300)).catch(() => '');
-            const isPinned = /đã ghim|bài viết đã ghim|pinned post/i.test(unitText) ||
-              Boolean(await unit.$('[aria-label*="ghim" i], [aria-label*="pin" i]').catch(() => null));
-            revealedLinks.push({ href: revealed, text: unitText.slice(0, 150), isPinned });
-            break; // 1 permalink per post block is enough
+      // Update targetInfo if Facebook redirected profile.php?id=... -> /PageSlug (or vice versa)
+      const landedInfo = getScanTargetInfo(landedUrl);
+      if (targetInfo.type === 'PAGE' && landedInfo.type === 'PAGE') {
+        if (!targetInfo.pageSlug && landedInfo.pageSlug) targetInfo.pageSlug = landedInfo.pageSlug;
+        if (!targetInfo.pageId && landedInfo.pageId) targetInfo.pageId = landedInfo.pageId;
+      } else if (targetInfo.type === 'GROUP' && landedInfo.type === 'GROUP' && landedInfo.groupKey) {
+        targetInfo.groupKey = landedInfo.groupKey;
+      }
+
+      // Strip login popups / sticky overlays without touching post dialogs
+      await page.evaluate(() => {
+        document.querySelectorAll('div[role="dialog"]').forEach((d) => {
+          const isPostDialog = d.querySelector('div[role="article"], a[href*="/photo"], div[data-ad-preview="message"]');
+          const hasLogin = d.querySelector('input[type="password"], form[action*="login"], input[name="email"]');
+          if ((hasLogin || /đăng nhập|log in|xem thêm trên facebook|see more on facebook/i.test(d.innerText || '')) && !isPostDialog) {
+            d.remove();
           }
-        }
+        });
+        document.querySelectorAll('form[action*="login"]').forEach((f) => f.remove());
+        document.body.style.overflow = 'auto';
+        document.documentElement.style.overflow = 'auto';
+      }).catch(() => {});
+
+      // Force Group feed to "Bài viết mới" (New posts) when Facebook ignores ?sorting_setting=CHRONOLOGICAL
+      if (targetInfo.type === 'GROUP') {
+        await ensureGroupChronologicalSort(page);
       }
 
-      // Extract every post link (posts revealed from timestamps first, in feed order)
-      const pageLinks = await page.$$eval('a[href]', (anchors) => {
-        return anchors.map((a) => {
-          const text = (a.innerText || a.getAttribute('aria-label') || '').trim();
-          return {
-            href: a.href,
-            text: text.slice(0, 150),
-          };
-        });
-      }).catch(() => []);
-      const rawLinks = [...revealedLinks, ...pageLinks];
+      // Read top of feed FIRST (scrollY = 0) before scrolling down, so Facebook's virtualized feed
+      // never unmounts the newest top posts before we inspect them.
+      await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+      await page.waitForTimeout(400);
 
-      const seenUrls = new Set();
-      const postUrlPatterns = [
-        /\/posts\/[a-zA-Z0-9_-]+/i,
-        /\/videos\/[0-9]+/i,
-        /\/reel\/[0-9]+/i,
-        /\/share\/(?:p|v|r)\/[a-zA-Z0-9_-]+/i,
-        /story\.php\?story_fbid=/i,
-        /permalink\.php\?story_fbid=/i,
-        /\/groups\/[^/]+\/permalink\/[0-9]+/i,
-        /\/groups\/[^/]+\/posts\/[0-9]+/i,
-      ];
+      const discoveredMap = new Map(); // normalizedUrl -> post
+      let feedIndexCounter = 0;
+      const targetRegularCap = maxPosts + 2; // Read a couple extra so sorting by postedAt catches top newest even if 1 post is out of order
+      const scanDeadline = Date.now() + Math.max(timeoutMs, 35000);
+      const readTip = () => page.evaluate(() => {
+        const t = Array.from(document.querySelectorAll('[role="tooltip"]')).pop();
+        return t ? (t.innerText || '').trim() : '';
+      }).catch(() => '');
+      const looksLikeDate = (t) => Boolean(t) && /\d/.test(t) && /(tháng|lúc|\bat\b|\d{4}|phút|giờ|hôm qua|hôm nay|yesterday|today)/i.test(t);
 
-      for (const item of rawLinks) {
-        const href = item.href;
-        if (!href || !href.includes('facebook.com')) continue;
+      const countRegular = () => {
+        let c = 0;
+        for (const p of discoveredMap.values()) if (!p.isPinned) c++;
+        return c;
+      };
 
-        const isPost = postUrlPatterns.some((pattern) => pattern.test(href));
-        if (!isPost) continue;
-        // Drop post links from elsewhere (reshares, suggestions...) — only keep posts that belong to the target
-        if (!isLinkOwnedByTarget(href, targetInfo)) continue;
+      const postPatternSources = HUNTER_POST_URL_PATTERNS.map((r) => r.source);
+      let stagnantPasses = 0;
 
-        // Normalize by stripping Facebook tracking queries
-        const cleanUrl = href.replace(/[?&](?:mibextid|fbclid|rdid|__cft__\[0\]|__tn__|ref)=[^&]*/g, '').replace(/[?&]$/, '');
-        const normalized = normalizeFbPostUrl(cleanUrl);
+      for (let pass = 0; pass < 5 && countRegular() < targetRegularCap && Date.now() < scanDeadline; pass++) {
+        const beforeSize = discoveredMap.size;
+        const units = await page.$$(
+          '[role="main"] div[data-virtualized]:not([data-hunter-scanned]), ' +
+          '[role="main"] [role="feed"] > div:not([data-hunter-scanned]), ' +
+          '[role="main"] div[aria-posinset]:not([data-hunter-scanned]), ' +
+          '[role="main"] div[role="article"]:not([data-hunter-scanned])'
+        ).catch(() => []);
 
-        // Drop links that aren't specific posts
-        if (/\/(posts|videos|reels)$/.test(normalized.split('?')[0])) {
-          continue;
+        for (const unit of units) {
+          if (countRegular() >= targetRegularCap || Date.now() >= scanDeadline) break;
+
+          const meta = await unit.evaluate((el, patternSources) => {
+            if (el.parentElement && el.parentElement.closest('[data-hunter-scanned]')) return { skip: true };
+            if (el.closest('[role="navigation"], [role="complementary"], [aria-label*="Bình luận" i], [aria-label*="Comment" i], form, ul[role="group"]')) return { skip: true };
+            if (el.querySelector('div[data-pagelet*="GroupRules"], [aria-label*="Quy tắc nhóm" i]')) return { skip: true };
+            const fullText = (el.innerText || '').trim();
+            // Empty virtualized slot (not yet rendered in viewport) -> leave unscanned for a later pass
+            if (fullText.length < 15) return { skip: true };
+
+            el.setAttribute('data-hunter-scanned', '1');
+
+            const isCommentArticle = (a) => /Bình luận|Comment|Phản hồi|Reply/i.test(a.getAttribute('aria-label') || '');
+            const ownArticle = el.matches('[role="article"]')
+              ? (isCommentArticle(el) ? null : el)
+              : (Array.from(el.querySelectorAll('[role="article"]')).find((a) => !isCommentArticle(a)) || null);
+            const inNestedArticle = (node) => {
+              const a = node.closest('[role="article"]');
+              if (!a || (!el.contains(a) && a !== el)) return false;
+              if (a !== el && isCommentArticle(a)) return true;
+              return Boolean(ownArticle && a !== ownArticle && a !== el && el.contains(a));
+            };
+
+            // Reject non-feed cards inside [role="main"] (e.g. left-column Intro / Photos / Videos / Reels boxes
+            // or horizontal Reels shelves) — a real feed post always has a non-comment [role="article"] or post action buttons.
+            const hasPostActionBar = Array.from(
+              el.querySelectorAll('[aria-label*="Thích" i], [aria-label*="Like" i], [aria-label*="Bình luận" i], [aria-label*="Comment" i], [aria-label*="Chia sẻ" i], [aria-label*="Share" i]')
+            ).some((n) => !inNestedArticle(n));
+            if (!ownArticle && !hasPostActionBar) return { skip: true };
+            if (el.closest('[aria-label*="Reels" i], [aria-label*="Thước phim" i], [data-pagelet*="ProfileTiles" i], [data-pagelet*="ProfilePhoto" i], [data-pagelet*="ProfileVideo" i]')) {
+              return { skip: true };
+            }
+
+            const isInFeaturedCarousel = Boolean(el.closest('[aria-label*="Đáng chú ý" i], [aria-label*="Featured" i]'));
+            const headText = fullText.slice(0, 260);
+            const hasPinIcon = Array.from(el.querySelectorAll('[aria-label*="ghim" i], [aria-label*="pin" i]'))
+              .some((n) => !inNestedArticle(n));
+            const isPinned = isInFeaturedCarousel || hasPinIcon ||
+              /(?:^|\n|\s)(?:bài viết đã ghim|đã ghim|pinned post|bài viết đáng chú ý|featured post)\b/i.test(headText);
+
+            const msgEl = Array.from(el.querySelectorAll('div[data-ad-preview="message"], div[data-ad-comet-preview="message"]'))
+              .find((n) => !inNestedArticle(n));
+            const titleRaw = (msgEl ? msgEl.innerText : fullText) || '';
+            const title = titleRaw.replace(/\s+/g, ' ').trim().slice(0, 150);
+
+            // Extract DOM-visible timestamp (outside nested comments/reshares)
+            let domUtime = null;
+            const utimeEl = Array.from(el.querySelectorAll('abbr[data-utime], [data-utime]')).find((n) => !inNestedArticle(n));
+            if (utimeEl) {
+              const u = parseInt(utimeEl.getAttribute('data-utime'), 10);
+              if (Number.isFinite(u) && u > 0) domUtime = u;
+            }
+
+            const strictTimeRe = /^(?:vừa xong|vừa đăng|just now|hôm qua|hôm nay|yesterday|today|\d{1,2}\s*(?:phút|giờ|ngày|tuần|tháng|thg|năm|mins?|hrs?|hours?|days?|weeks?|h|d|w|m|y)\b|thứ\s+[a-zA-Z0-9_À-ỹ]+|\d{1,2}\s+(?:tháng|thg)\s+\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|\d{1,2}:\d{2})/i;
+            const timeWordsRe = /(?:phút|giờ|ngày|tháng|thg|tuần|năm|vừa xong|hôm nay|hôm qua|thứ|mins?|hrs?|hours?|days?|\b\d{1,2}[hdmy]\b|\d{1,2}:\d{2})/i;
+            const ignoreWordsRe = /^(?:thích|like|bình luận|comment|chia sẻ|share|gửi|tin nhắn|message|xem thêm|see more|theo dõi|follow|đã thích|báo cáo|ẩn|chỉnh sửa)$/i;
+            const postRes = patternSources.map((s) => new RegExp(s, 'i'));
+            const matchesPostHref = (h) => Boolean(h) && !/(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(h) && postRes.some((r) => r.test(h));
+
+            let domTimeText = '';
+            const allA = Array.from(el.querySelectorAll('a'));
+            const candIndices = [];
+            const directHrefs = [];
+
+            for (let i = 0; i < allA.length; i++) {
+              const a = allA[i];
+              if (inNestedArticle(a)) continue;
+              if (a.closest('form, [aria-label*="Viết bình luận" i]')) continue;
+              const hAttr = (a.getAttribute('href') || '').trim();
+              const hFull = (a.href || '').trim();
+              const txt = (a.innerText || a.getAttribute('aria-label') || '').trim();
+              if (ignoreWordsRe.test(txt)) continue;
+              if (/\/(?:user|people|hashtag|stories|events|about)\//i.test(hFull)) continue;
+              if (/(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(hFull)) continue;
+
+              if (!domTimeText && txt && txt.length <= 36 && !/\n/.test(txt) && strictTimeRe.test(txt)) {
+                domTimeText = txt;
+              }
+
+              if (matchesPostHref(hFull)) {
+                directHrefs.push(hFull);
+                // Prioritize timestamp-like post links first for hovering tooltip
+                if (timeWordsRe.test(txt) || /\u034f/.test(txt) || a.querySelector('abbr, time') || (txt.length <= 30 && /\d/.test(txt))) {
+                  candIndices.unshift(i);
+                } else {
+                  candIndices.push(i);
+                }
+                continue;
+              }
+
+              const hidden = !hAttr || hAttr.startsWith('#') || hAttr.includes('__cft__');
+              const obfuscated = /\u034f/.test(txt);
+              if (hidden && (obfuscated || timeWordsRe.test(txt) || a.querySelector('abbr, time') || (txt.length <= 30 && /\d/.test(txt)))) {
+                candIndices.push(i);
+              }
+            }
+
+            if (!domTimeText) {
+              const timeEls = Array.from(el.querySelectorAll('abbr, time, span[aria-label*="phút" i], span[aria-label*="giờ" i], span[aria-label*="ngày" i], span[aria-label*="tháng" i], a[aria-label*="phút" i], a[aria-label*="giờ" i], a[aria-label*="ngày" i], a[aria-label*="tháng" i]'));
+              for (const te of timeEls) {
+                if (inNestedArticle(te)) continue;
+                const cand = (te.getAttribute('aria-label') || te.innerText || '').trim();
+                if (cand && cand.length <= 36 && !/\n/.test(cand) && strictTimeRe.test(cand)) {
+                  domTimeText = cand;
+                  break;
+                }
+              }
+            }
+
+            return {
+              skip: false,
+              isPinned,
+              title,
+              domUtime,
+              domTimeText,
+              candIndices: Array.from(new Set(candIndices)).slice(0, 4),
+              directHrefs: Array.from(new Set(directHrefs)).slice(0, 4),
+            };
+          }, postPatternSources).catch(() => ({ skip: true }));
+
+          if (!meta || meta.skip) continue;
+
+          const anchors = await unit.$$('a').catch(() => []);
+          const targetAnchors = meta.candIndices.map((i) => anchors[i]).filter(Boolean);
+
+          let foundHref = '';
+          let foundTip = '';
+          let tries = 0;
+
+          // Hover candidate timestamp/permalink anchors to reveal hidden links AND exact date tooltips
+          for (const a of targetAnchors) {
+            if (tries >= 2) break;
+            if (foundHref && (foundTip || meta.domUtime)) break;
+            await a.scrollIntoViewIfNeeded({ timeout: 500 }).catch(() => {});
+            // Clear any previous tooltip so timestamps never bleed across neighboring posts
+            await page.mouse.move(2, 2).catch(() => {});
+            for (let w = 0; w < 5 && (await readTip()); w++) await page.waitForTimeout(70);
+            await a.hover({ timeout: 700 }).catch(() => {});
+            await page.waitForTimeout(120);
+
+            const revealed = await a.evaluate((el) => el.href).catch(() => '');
+            const validRevealed = revealed &&
+              HUNTER_POST_URL_PATTERNS.some((p) => p.test(revealed)) &&
+              isLinkOwnedByTarget(revealed, targetInfo);
+            if (!validRevealed) continue;
+
+            tries++;
+            if (!foundHref) foundHref = revealed;
+
+            if (!meta.domUtime) {
+              let tip = '';
+              for (let w = 0; w < 9; w++) {
+                tip = await readTip();
+                if (looksLikeDate(tip)) break;
+                await page.waitForTimeout(90);
+              }
+              if (looksLikeDate(tip)) {
+                foundTip = tip;
+                break;
+              }
+            }
+          }
+
+          // Fallback to a valid direct post link found inside this exact feed unit
+          if (!foundHref && Array.isArray(meta.directHrefs)) {
+            foundHref = meta.directHrefs.find(
+              (h) => HUNTER_POST_URL_PATTERNS.some((p) => p.test(h)) && isLinkOwnedByTarget(h, targetInfo)
+            ) || '';
+          }
+
+          if (!foundHref) continue;
+
+          const cleanUrl = cleanHunterPostUrl(foundHref);
+          const normalized = normalizeFbPostUrl(cleanUrl);
+          if (!normalized || /\/(posts|videos|reels)$/.test(normalized.split('?')[0])) continue;
+          if (discoveredMap.has(normalized)) continue;
+
+          const scanNow = Date.now();
+          let postedAt = null;
+          let postedTimeExact = false;
+          let postedTime = '';
+
+          if (meta.domUtime) {
+            postedAt = parseFbPostedTime(meta.domUtime, scanNow);
+            if (postedAt !== null) {
+              postedTimeExact = true;
+              postedTime = foundTip || meta.domTimeText || '';
+            }
+          }
+          if (postedAt === null && foundTip) {
+            postedAt = parseFbPostedTime(foundTip, scanNow);
+            if (postedAt !== null) {
+              postedTimeExact = true;
+              postedTime = foundTip;
+            }
+          }
+          if (postedAt === null && meta.domTimeText) {
+            postedAt = parseFbPostedTime(meta.domTimeText, scanNow);
+            postedTime = meta.domTimeText;
+          }
+          if (!postedTime) postedTime = foundTip || meta.domTimeText || '';
+
+          discoveredMap.set(normalized, {
+            url: cleanUrl,
+            normalizedUrl: normalized,
+            title: meta.title || 'Facebook post',
+            isPinned: Boolean(meta.isPinned),
+            postedAt,
+            publishedAt: postedAt !== null ? new Date(postedAt).toISOString() : null,
+            postedTime,
+            postedTimeExact,
+            feedIndex: feedIndexCounter++,
+            foundAt: new Date().toISOString(),
+          });
         }
 
-        if (seenUrls.has(normalized)) continue;
-        seenUrls.add(normalized);
+        if (countRegular() >= targetRegularCap) break;
 
-        discoveredPosts.push({
-          url: cleanUrl,
-          normalizedUrl: normalized,
-          title: item.text || 'Facebook post',
-          isPinned: Boolean(item.isPinned),
-          foundAt: new Date().toISOString(),
-        });
+        if (discoveredMap.size === beforeSize) {
+          stagnantPasses++;
+          if (stagnantPasses >= 2) break;
+        } else {
+          stagnantPasses = 0;
+        }
 
-        if (discoveredPosts.length >= maxPosts) break;
+        // Scroll gently down to mount the next few virtualized feed units without skipping posts
+        await page.evaluate(() => window.scrollBy(0, 750)).catch(() => {});
+        await page.waitForTimeout(1000);
       }
 
-      console.log(`[FB-Hunter] 🎯 Found ${discoveredPosts.length} valid posts from ${cleanTarget}`);
+      await page.mouse.move(5, 5).catch(() => {});
+      discoveredPosts = sortDiscoveredPostsNewestFirst(Array.from(discoveredMap.values()), maxPosts);
+
+      console.log(`[FB-Hunter] 🎯 Found ${discoveredPosts.length} newest posts from ${cleanTarget}`);
     } catch (err) {
       console.error(`[FB-Hunter] ❌ Error scanning target ${cleanTarget}:`, err.message);
       if (err.scanCode) throw err;
@@ -4455,6 +4866,10 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
     buffLikesWithPages,
     buffViews,
     scanTargetForPosts,
+    getScanTargetInfo,
+    isLinkOwnedByTarget,
+    sortDiscoveredPostsNewestFirst,
+    cleanHunterPostUrl,
     validateViaSession,
     capturePostScreenshot,
     parseProxy,

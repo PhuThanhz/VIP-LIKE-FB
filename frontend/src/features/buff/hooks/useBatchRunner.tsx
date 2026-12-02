@@ -393,7 +393,7 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
               delayMs,
               speedMode,
               enableLike: engagementMode !== 'COMMENT_ONLY',
-              enableComment: engagementMode !== 'LIKE_ONLY',
+              enableComment: engagementMode !== 'LIKE_ONLY' && commentLines.length > 0,
               enableShare,
               enableHumanBehavior,
               fastSwitch,

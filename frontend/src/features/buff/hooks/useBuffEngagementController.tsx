@@ -918,16 +918,17 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     return badWords.filter((w) => lower.includes(w));
   }, [engagementMode, commentListText]);
 
-  // Automatically switch to a safe delay when comments are on
+  // Automatically switch to a safe delay ONLY when comments are enabled AND actual comment lines are entered
   useEffect(() => {
-    if (engagementMode !== 'LIKE_ONLY') {
+    const hasActualComments = engagementMode !== 'LIKE_ONLY' && commentListText.trim().length > 0;
+    if (hasActualComments) {
       if (delayMs < 12000) {
         setDelayMs(12000); // 12 seconds is safe with comments
       }
     } else if (delayMs >= 12000) {
       setDelayMs(SPEED_PRESETS.find((p) => p.key === speedMode)?.delayMs ?? 2200);
     }
-  }, [engagementMode, speedMode]);
+  }, [engagementMode, speedMode, commentListText]);
 
   // History & Anti-Duplicate States
   const [buffLogs, setBuffLogs] = useState<BuffLogEntry[]>([]);

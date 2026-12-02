@@ -573,12 +573,18 @@ export default function RunningTab({
                           );
 
                           const elapsedSec = Math.max(0, Math.round(((runTiming.end || clockNow) - (runTiming.start || clockNow)) / 1000));
-                          const avgSecPerNick = Math.max(8, Math.round(((delayMs || 6000) + 4000) / 1000));
+                          const completedForEta = isBatch ? batchDone : singleAchievedTop;
+                          const fallbackSecPerNick = Math.max(8, Math.round(((delayMs || 6000) + 4000) / 1000));
+                          const avgSecPerNick = completedForEta >= 2 && elapsedSec > 0
+                            ? Math.max(3, Math.round(elapsedSec / completedForEta))
+                            : fallbackSecPerNick;
                           const remainingItems = isBatch
                             ? Math.max(0, batchTotal - batchDone)
-                            : Math.max(0, autoBuffProgress.details.length > 0 ? (waitingCount + runningCount) : Math.max(0, autoBuffProgress.total - (autoBuffProgress.success + autoBuffProgress.alreadyLiked)));
+                            : singleTargetTop > 0
+                              ? Math.max(0, singleTargetTop - singleAchievedTop)
+                              : Math.max(0, waitingCount + runningCount);
                           const estimatedRemainingSec = isAnyRunning ? remainingItems * avgSecPerNick : 0;
-                          const totalEstimatedSec = Math.max(elapsedSec + estimatedRemainingSec, (isBatch ? batchTotal : (autoBuffProgress.total || 1)) * avgSecPerNick);
+                          const totalEstimatedSec = Math.max(elapsedSec + estimatedRemainingSec, (isBatch ? batchTotal : (singleTargetTop || 1)) * avgSecPerNick);
 
                           return (
                             <div className="flex flex-wrap items-center gap-3 shrink-0 text-xs">

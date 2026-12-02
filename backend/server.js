@@ -4443,7 +4443,7 @@ app.post('/api/buff-monitors', (req, res) => {
         const urlChanged = String(targetUrl).trim() !== data.monitors[idx].targetUrl;
         data.monitors[idx] = {
           ...data.monitors[idx],
-          ...(urlChanged ? { baselineDone: false, seenPostUrls: [], postLog: [] } : {}),
+          ...(urlChanged ? { baselineDone: false, baselineAt: null, newestBaselinePostedAt: null, newestSeenPostedAt: null, seenPostUrls: [], postLog: [] } : {}),
           targetName: targetName ? String(targetName).trim() : data.monitors[idx].targetName,
           targetUrl: String(targetUrl).trim(),
           customerTag: req.body.customerTag !== undefined ? String(req.body.customerTag || '').trim().slice(0, 60) : (data.monitors[idx].customerTag || ''),
@@ -4657,6 +4657,9 @@ function logMonitorPost(mon, post, status, extra = {}) {
     url: post.url,
     normalizedUrl: normUrl,
     title: String(post.title || prev?.title || '').split('\n')[0].slice(0, 200),
+    postedAt: typeof post.postedAt === 'number' && Number.isFinite(post.postedAt) ? post.postedAt : (prev?.postedAt ?? null),
+    publishedAt: post.publishedAt || prev?.publishedAt || null,
+    postedTime: post.postedTime || prev?.postedTime || '',
     firstSeenAt: prev?.firstSeenAt || nowIso,
     lastSeenAt: nowIso,
     status,
@@ -4664,6 +4667,50 @@ function logMonitorPost(mon, post, status, extra = {}) {
     note: extra.note || null,
   });
   if (mon.postLog.length > MONITOR_POST_LOG_LIMIT) mon.postLog.length = MONITOR_POST_LOG_LIMIT;
+}
+
+// Guard against old posts surfacing on later scans (e.g. post deletion, feed reshuffle, or unpausing after days)
+const HUNTER_MAX_NEW_POST_AGE_MS = 24 * 60 * 60 * 1000;
+function isSkippedLimitPost(mon, normUrl) {
+  return Array.isArray(mon?.postLog) &&
+    mon.postLog.some((e) => e.normalizedUrl === normUrl && e.status === 'SKIPPED_LIMIT');
+}
+
+function isOldPostForMonitor(post, mon, nowMs = Date.now()) {
+  if (typeof post?.postedAt !== 'number' || !Number.isFinite(post.postedAt)) {
+    return { isOld: false, reason: null };
+  }
+  const normUrl = post.normalizedUrl || normalizeFbPostUrl(post.url);
+  if (isSkippedLimitPost(mon, normUrl)) {
+    return { isOld: false, reason: null };
+  }
+
+  const refIso = mon?.baselineAt || mon?.createdAt || null;
+  if (refIso) {
+    const refMs = Date.parse(refIso);
+    if (Number.isFinite(refMs)) {
+      const toleranceMs = post.postedTimeExact ? 10 * 60 * 1000 : 2 * 60 * 60 * 1000;
+      if (post.postedAt < refMs - toleranceMs) {
+        return { isOld: true, reason: 'Bài cũ (đăng trước khi theo dõi), bỏ qua' };
+      }
+    }
+  }
+
+  const highWaterIso = mon?.newestSeenPostedAt || mon?.newestBaselinePostedAt || null;
+  if (highWaterIso) {
+    const highWaterMs = Date.parse(highWaterIso);
+    if (Number.isFinite(highWaterMs)) {
+      const toleranceMs = post.postedTimeExact ? 15 * 60 * 1000 : 2 * 60 * 60 * 1000;
+      if (post.postedAt < highWaterMs - toleranceMs) {
+        return { isOld: true, reason: 'Bài cũ hơn bài mới nhất đã quét, bỏ qua' };
+      }
+    }
+  }
+
+  if (post.postedAt < nowMs - HUNTER_MAX_NEW_POST_AGE_MS) {
+    return { isOld: true, reason: 'Bài cũ hơn 24 giờ, bỏ qua' };
+  }
+  return { isOld: false, reason: null };
 }
 
 // Scan the target and queue new posts
@@ -4738,9 +4785,34 @@ async function scanMonitorTarget(monitorId, options = {}) {
   }
 
   if (!mon.baselineDone) {
+    // Only mark baseline done once we actually saw posts; if the first scan returned 0 posts,
+    // keep baselineDone=false so the next successful scan baselines instead of buffing old posts.
+    if (postsFound === 0) {
+      saveBuffMonitors(data);
+      return {
+        baseline: false,
+        baselinePending: true,
+        postsFound: 0,
+        newPostsEnqueued: 0,
+        posts: [],
+      };
+    }
     mon.baselineDone = true;
+    mon.baselineAt = new Date().toISOString();
+    const knownRegularTimes = posts
+      .filter((p) => !p.isPinned && typeof p.postedAt === 'number' && Number.isFinite(p.postedAt))
+      .map((p) => p.postedAt);
+    if (knownRegularTimes.length > 0) {
+      const newestIso = new Date(Math.max(...knownRegularTimes)).toISOString();
+      mon.newestBaselinePostedAt = newestIso;
+      mon.newestSeenPostedAt = newestIso;
+    }
     mon.seenPostUrls = Array.from(new Set([...mon.seenPostUrls, ...posts.map((p) => p.normalizedUrl || normalizeFbPostUrl(p.url))]));
-    for (const p of [...posts].reverse()) logMonitorPost(mon, p, 'BASELINE', { note: 'Existing post at first scan' });
+    for (const p of [...posts].reverse()) {
+      logMonitorPost(mon, p, p.isPinned ? 'PINNED' : 'BASELINE', {
+        note: p.isPinned ? 'Bài ghim, bỏ qua' : 'Existing post at first scan',
+      });
+    }
     saveBuffMonitors(data);
     return {
       baseline: true,
@@ -4750,32 +4822,72 @@ async function scanMonitorTarget(monitorId, options = {}) {
     };
   }
 
+  const nowMs = Date.now();
   const newPosts = [];
+  // Posts are ordered newest-first (regular posts before pinned posts). Once we reach an already-seen
+  // regular post, any unseen post appearing below it (unless previously SKIPPED_LIMIT) is an older post
+  // that shifted up into the scan window — never buff it.
+  let hitSeenWatermark = false;
   for (const post of posts) {
     const normUrl = post.normalizedUrl || normalizeFbPostUrl(post.url);
-    if (mon.seenPostUrls.includes(normUrl)) continue;
     if (post.isPinned) {
-      // Old pinned post: remember it in seenPostUrls so it's never buffed by mistake
-      mon.seenPostUrls.push(normUrl);
-      logMonitorPost(mon, post, 'PINNED', { note: 'Pinned post, not buffed' });
+      if (!mon.seenPostUrls.includes(normUrl)) {
+        // Old pinned post: remember it in seenPostUrls so it's never buffed by mistake
+        mon.seenPostUrls.push(normUrl);
+        logMonitorPost(mon, post, 'PINNED', { note: 'Bài ghim, bỏ qua' });
+      }
+      continue;
+    }
+    if (mon.seenPostUrls.includes(normUrl)) {
+      hitSeenWatermark = true;
       continue;
     }
     if (history[normUrl]) {
       mon.seenPostUrls.push(normUrl);
-      logMonitorPost(mon, post, 'ALREADY_BUFFED', { taskId: history[normUrl].lastTaskId || null, note: 'Already buffed before' });
+      logMonitorPost(mon, post, 'ALREADY_BUFFED', { taskId: history[normUrl].lastTaskId || null, note: 'Đã buff trước đó' });
+      hitSeenWatermark = true;
+      continue;
+    }
+    if (hitSeenWatermark && !isSkippedLimitPost(mon, normUrl)) {
+      mon.seenPostUrls.push(normUrl);
+      logMonitorPost(mon, post, 'OLD_POST', { note: 'Bài cũ (nằm dưới bài đã quét trước đó), bỏ qua' });
+      console.log(`[PostHunter] ⏭️ Monitor ${mon.targetName}: skipped post below seen watermark ${post.url}`);
+      continue;
+    }
+    const oldCheck = isOldPostForMonitor(post, mon, nowMs);
+    if (oldCheck.isOld) {
+      mon.seenPostUrls.push(normUrl);
+      logMonitorPost(mon, post, 'OLD_POST', { note: oldCheck.reason });
+      console.log(`[PostHunter] ⏭️ Monitor ${mon.targetName}: skipped old post ${post.url} (${oldCheck.reason})`);
       continue;
     }
     newPosts.push(post);
   }
 
+  // Advance high-water mark to the newest regular post timestamp seen on this target
+  const regularTimes = posts
+    .filter((p) => !p.isPinned && typeof p.postedAt === 'number' && Number.isFinite(p.postedAt))
+    .map((p) => p.postedAt);
+  if (regularTimes.length > 0) {
+    const maxFoundMs = Math.max(...regularTimes);
+    const prevHighMs = mon.newestSeenPostedAt ? Date.parse(mon.newestSeenPostedAt) : 0;
+    if (!Number.isFinite(prevHighMs) || maxFoundMs > prevHighMs) {
+      mon.newestSeenPostedAt = new Date(maxFoundMs).toISOString();
+    }
+  }
+
   let newPostsEnqueued = 0;
   let skippedByLimit = 0;
+  let newestEnqueuedUrl = null;
+  const pendingLogs = [];
+
+  // newPosts is ordered newest-first so the newest posts always win the daily quota
   for (const newPost of newPosts) {
     const normUrl = newPost.normalizedUrl || normalizeFbPostUrl(newPost.url);
     if ((mon.dailyPostsCount || 0) >= maxDaily) {
       // Do NOT mark as seen: it is retried on the next scan once the daily counter resets
       skippedByLimit++;
-      logMonitorPost(mon, newPost, 'SKIPPED_LIMIT', { note: `Daily limit ${maxDaily} posts reached` });
+      pendingLogs.push({ post: newPost, status: 'SKIPPED_LIMIT', extra: { note: `Đã đạt giới hạn ${maxDaily} bài/ngày` } });
       continue;
     }
 
@@ -4811,22 +4923,22 @@ async function scanMonitorTarget(monitorId, options = {}) {
     const addRes = addBuffQueueTask(queuePayload);
     if (addRes.skipped) {
       mon.seenPostUrls.push(normUrl);
-      logMonitorPost(mon, newPost, 'ALREADY_BUFFED', { note: 'Already buffed before' });
+      pendingLogs.push({ post: newPost, status: 'ALREADY_BUFFED', extra: { note: 'Đã buff trước đó' } });
       continue;
     }
     if (!addRes.task) continue;
 
     mon.seenPostUrls.push(normUrl);
     if (addRes.alreadyQueued) {
-      logMonitorPost(mon, newPost, 'QUEUED', { taskId: addRes.task.id, note: 'Already in the queue' });
+      pendingLogs.push({ post: newPost, status: 'QUEUED', extra: { taskId: addRes.task.id, note: 'Đã có trong hàng đợi' } });
       continue;
     }
 
     newPostsEnqueued++;
     mon.dailyPostsCount = (mon.dailyPostsCount || 0) + 1;
     mon.totalDetected = (mon.totalDetected || 0) + 1;
-    mon.lastFoundPostUrl = newPost.url;
-    logMonitorPost(mon, newPost, 'QUEUED', { taskId: addRes.task.id });
+    if (!newestEnqueuedUrl) newestEnqueuedUrl = newPost.url;
+    pendingLogs.push({ post: newPost, status: 'QUEUED', extra: { taskId: addRes.task.id } });
 
     notifyPostHunted({
       targetName: mon.targetName,
@@ -4836,6 +4948,15 @@ async function scanMonitorTarget(monitorId, options = {}) {
       targetLikes: queuePayload.targetLikes,
     }).catch(() => {});
   }
+
+  // Insert in reverse order so logMonitorPost's unshift leaves the newest post at index 0
+  for (const item of pendingLogs.reverse()) {
+    logMonitorPost(mon, item.post, item.status, item.extra);
+  }
+  if (newestEnqueuedUrl) {
+    mon.lastFoundPostUrl = newestEnqueuedUrl;
+  }
+
   if (skippedByLimit > 0) {
     console.log(`[PostHunter] ⚠️ Monitor ${mon.targetName} hit its limit of ${maxDaily} posts/day. ${skippedByLimit} new post(s) will be retried after the daily reset.`);
   }

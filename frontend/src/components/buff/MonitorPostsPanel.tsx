@@ -8,9 +8,12 @@ export interface MonitorPostEntry {
   url: string;
   normalizedUrl: string;
   title: string;
+  postedAt?: number | null;
+  publishedAt?: string | null;
+  postedTime?: string;
   firstSeenAt: string;
   lastSeenAt: string;
-  status: 'BASELINE' | 'PINNED' | 'ALREADY_BUFFED' | 'SKIPPED_LIMIT' | 'QUEUED';
+  status: 'BASELINE' | 'PINNED' | 'OLD_POST' | 'ALREADY_BUFFED' | 'SKIPPED_LIMIT' | 'QUEUED';
   taskId: string | null;
   note: string | null;
   task: {
@@ -63,6 +66,8 @@ function describe(entry: MonitorPostEntry): { badge: 'default' | 'processing' | 
       return { badge: 'default', text: 'Bài cũ (mốc ban đầu)', detail: 'Đã có trước khi bắt đầu theo dõi' };
     case 'PINNED':
       return { badge: 'default', text: 'Bài ghim, bỏ qua' };
+    case 'OLD_POST':
+      return { badge: 'default', text: 'Bài cũ, bỏ qua', detail: entry.note || 'Đăng trước khi theo dõi' };
     case 'SKIPPED_LIMIT':
       return { badge: 'warning', text: 'Bị giữ do giới hạn ngày', detail: 'Tự thử lại khi qua ngày mới' };
     case 'ALREADY_BUFFED':
@@ -78,7 +83,7 @@ function matchesFilter(entry: MonitorPostEntry, filter: PostFilter): boolean {
   if (filter === 'ALL') return true;
   if (filter === 'CAUGHT') return entry.status === 'QUEUED';
   if (filter === 'SKIPPED') return entry.status === 'SKIPPED_LIMIT';
-  return entry.status === 'BASELINE' || entry.status === 'PINNED' || entry.status === 'ALREADY_BUFFED';
+  return entry.status === 'BASELINE' || entry.status === 'PINNED' || entry.status === 'OLD_POST' || entry.status === 'ALREADY_BUFFED';
 }
 
 export default function MonitorPostsPanel({ workerBaseUrl, monitorId, onQueueUrl }: Props) {
@@ -168,11 +173,16 @@ export default function MonitorPostsPanel({ workerBaseUrl, monitorId, onQueueUrl
           {visible.map((entry) => {
             const d = describe(entry);
             const canBuff = !entry.task || ['FAILED', 'CANCELLED', 'STOPPED'].includes(entry.task.status);
-            const showBuff = canBuff && !entry.buffed && (entry.status === 'SKIPPED_LIMIT' || entry.status === 'BASELINE' || entry.task);
+            const showBuff = canBuff && !entry.buffed && (entry.status === 'SKIPPED_LIMIT' || entry.status === 'BASELINE' || entry.status === 'OLD_POST' || entry.task);
+            const postedLabel = entry.publishedAt ? formatTime(entry.publishedAt) : (entry.postedTime || '');
             return (
               <div key={entry.normalizedUrl} className="px-3 py-2 flex items-center gap-3 text-xs">
-                <div className="w-24 shrink-0 text-slate-500" title={`Thấy lần cuối ${formatTime(entry.lastSeenAt)}`}>
-                  {formatTime(entry.firstSeenAt)}
+                <div
+                  className="w-28 shrink-0 text-slate-500 tabular-nums"
+                  title={postedLabel ? `Đăng lúc ${postedLabel} · Bắt lúc ${formatTime(entry.firstSeenAt)}` : `Thấy lần cuối ${formatTime(entry.lastSeenAt)}`}
+                >
+                  <div>{postedLabel || formatTime(entry.firstSeenAt)}</div>
+                  {postedLabel && <div className="text-[10px] text-slate-600">bắt {formatTime(entry.firstSeenAt)}</div>}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-slate-200 truncate">{entry.title || 'Bài viết Facebook'}</div>
