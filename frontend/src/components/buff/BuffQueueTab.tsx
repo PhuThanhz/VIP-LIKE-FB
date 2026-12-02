@@ -806,30 +806,30 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     <div className="space-y-4">
       {/* 1. Header Banner & Queue Control */}
       <div className="app-surface p-4 sm:p-5 rounded-2xl border border-slate-800/80 bg-slate-900/60">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-3 flex-wrap">
-              <h2 className="text-base sm:text-lg font-semibold text-slate-100 m-0">Hàng đợi tự động</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="shrink-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h2 className="text-base sm:text-lg font-semibold text-slate-100 m-0 whitespace-nowrap">Hàng đợi tự động</h2>
               <span
-                className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                className={`inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap ${
                   isEmergencyStopped ? 'text-rose-300' : 'text-emerald-300'
                 }`}
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${isEmergencyStopped ? 'bg-rose-400' : 'bg-emerald-400'}`} />
                 {isEmergencyStopped ? 'Tạm dừng' : 'Đang hoạt động'}
               </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-blue-500/10 text-blue-400 border border-blue-500/25">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap bg-blue-500/10 text-blue-400 border border-blue-500/25">
                 {maxParallelTasks} bài song song
               </span>
               {quietHoursStatus?.active && (
-                <Tag color="purple" className="m-0 text-[11px] border-purple-500/40">
+                <Tag color="purple" className="m-0 text-[11px] border-purple-500/40 whitespace-nowrap">
                   🌙 Giờ nghỉ đêm ({quietHoursStatus.start} – {quietHoursStatus.end}) · chạy tiếp {quietHoursStatus.resumeAt ? new Date(quietHoursStatus.resumeAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : ''}
                 </Tag>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <div className="flex items-center gap-2 flex-wrap">
             {partialItems.length > 0 && (
               <Button
                 size="small"
