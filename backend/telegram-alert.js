@@ -68,7 +68,7 @@ const DEFAULT_SETTINGS = {
   // Large scale (1000+ pages): max pages per post in "rotate" mode, number of vias running in parallel
   maxPagesPerPost: 250,
   buffParallelVias: 2,
-  maxParallelTasks: 2, // Number of posts running in parallel in the queue
+  maxParallelTasks: 1, // Run 1 post at a time sequentially by default so each post finishes before the next starts
   isEmergencyStopped: false,
   emergencyReason: '',
   emergencyStoppedAt: null,

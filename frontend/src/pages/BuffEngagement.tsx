@@ -459,7 +459,7 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                   isEmergencyStopped={Boolean(bmOverview?.system?.isEmergencyStopped)}
                   quietHoursStatus={bmOverview?.system?.quietHoursStatus}
                   totalAvailablePages={scannedPages.length || 50}
-                  maxParallelTasks={systemSettings?.maxParallelTasks || 2}
+                  maxParallelTasks={systemSettings?.maxParallelTasks || 1}
                   onCreateNew={() => {
                     setRunMode('QUEUE');
                     setActiveTabKey('buff-like');

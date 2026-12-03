@@ -598,14 +598,14 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
               <span className="block text-sm text-slate-200">Số bài chạy cùng lúc</span>
             </div>
             <Select
-              value={Number(systemSettings.maxParallelTasks || 2)}
+              value={Number(systemSettings.maxParallelTasks || 1)}
               onChange={(v) => set({ maxParallelTasks: v })}
               className="w-52 text-xs"
               options={[
-                { value: 1, label: '1 bài' },
-                { value: 2, label: '2 bài (khuyên dùng)' },
-                { value: 3, label: '3 bài' },
-                { value: 4, label: '4 bài' },
+                { value: 1, label: '1 bài (tuần tự · khuyên dùng)' },
+                { value: 2, label: '2 bài song song' },
+                { value: 3, label: '3 bài song song' },
+                { value: 4, label: '4 bài song song' },
               ]}
             />
           </div>

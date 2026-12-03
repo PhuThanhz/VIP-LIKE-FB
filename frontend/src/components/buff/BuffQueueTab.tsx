@@ -188,7 +188,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
   isEmergencyStopped = false,
   quietHoursStatus,
   totalAvailablePages = 50,
-  maxParallelTasks = 2,
+  maxParallelTasks = 1,
   onViewHistory,
 }) => {
   const { message } = App.useApp();
@@ -334,7 +334,11 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     () =>
       queueItems
         .filter((i) => i.status === 'QUEUED')
-        .sort((a, b) => new Date(a.runAfter || 0).getTime() - new Date(b.runAfter || 0).getTime()),
+        .sort((a, b) => {
+          const runDiff = new Date(a.runAfter || a.addedAt || 0).getTime() - new Date(b.runAfter || b.addedAt || 0).getTime();
+          if (runDiff !== 0) return runDiff;
+          return new Date(a.addedAt || 0).getTime() - new Date(b.addedAt || 0).getTime();
+        }),
     [queueItems]
   );
   const completedItems = useMemo(() => queueItems.filter((i) => i.status === 'COMPLETED' || i.status === 'PARTIAL'), [queueItems]);
@@ -819,7 +823,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                 {isEmergencyStopped ? 'Tạm dừng' : 'Đang hoạt động'}
               </span>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap bg-blue-500/10 text-blue-400 border border-blue-500/25">
-                {maxParallelTasks} bài song song
+                {maxParallelTasks <= 1 ? 'Tuần tự 1 bài/lượt' : `${maxParallelTasks} bài song song`}
               </span>
               {quietHoursStatus?.active && (
                 <Tag color="purple" className="m-0 text-[11px] border-purple-500/40 whitespace-nowrap">

@@ -453,7 +453,7 @@ const activeBuffTaskIds = new Set();
 const activeBuffVias = new Set();
 function getMaxParallelBuff() {
   const n = parseInt(loadBuffSettings().maxParallelTasks, 10);
-  return Number.isFinite(n) && n > 0 ? Math.min(n, 4) : 2;
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 4) : 1;
 }
 const busyBuffLanes = new Set();
 const buffLaneWaiters = [];
@@ -2185,7 +2185,7 @@ telemetry.setContext({
       status: 'ACTIVE',
       consecutiveFailures: typeof consecutiveQueueFailures !== 'undefined' ? consecutiveQueueFailures : 0,
       maxParallelVias: typeof getBuffParallelVias === 'function' ? getBuffParallelVias() : 2,
-      maxParallelTasks: typeof getMaxParallelBuff === 'function' ? getMaxParallelBuff() : 2,
+      maxParallelTasks: typeof getMaxParallelBuff === 'function' ? getMaxParallelBuff() : 1,
     };
   },
 });
@@ -2526,6 +2526,7 @@ app.post('/api/buff-live/clear', (req, res) => {
       activeLiveBuffSession = null;
       activeLiveBuffSessions.clear();
     }
+    setImmediate(() => runQueueWorker());
     return res.json({ success: true, message: 'Live buff session info cleared' });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
@@ -2986,6 +2987,8 @@ app.post('/api/buff-like-stream', async (req, res) => {
     sendEvent('done', { result });
     clearInterval(heartbeatTimer);
     res.end();
+    // Kick the queue immediately now that the direct Form buff finished
+    setImmediate(() => runQueueWorker());
   } catch (err) {
     clearInterval(heartbeatTimer);
     console.error('[BuffStream] ❌ Stream error:', err.message);
@@ -2998,6 +3001,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
     }
     sendEvent('error', { error: err.message });
     res.end();
+    setImmediate(() => runQueueWorker());
   }
 });
 
@@ -4170,9 +4174,25 @@ let consecutiveQueueFailures = 0;
 let queueCompletedSinceIdle = 0;
 let isQueueDispatching = false;
 
+// Check if any direct Form buff (/api/buff-like-stream) is actively running (with a 10m stale guard)
+const LIVE_SESSION_STALE_MS = 10 * 60 * 1000;
+function hasRunningLiveBuffSession(nowMs = Date.now()) {
+  const isFreshRunning = (sess) => {
+    if (!sess || sess.status !== 'RUNNING') return false;
+    const lastMs = Date.parse(sess.updatedAt || sess.startedAt || '');
+    return !Number.isFinite(lastMs) || (nowMs - lastMs) < LIVE_SESSION_STALE_MS;
+  };
+  for (const sess of activeLiveBuffSessions.values()) {
+    if (isFreshRunning(sess)) return true;
+  }
+  return isFreshRunning(activeLiveBuffSession);
+}
+
 async function runQueueWorker() {
   if (!store.isReady() || isQueueDispatching) return;
   if (isEmergencyStopped()) return;
+  // Wait for any direct Form buff ("Tiến độ trực tiếp") to finish before starting queued posts
+  if (hasRunningLiveBuffSession()) return;
   const sysSettings = loadBuffSettings();
   if (sysSettings.autoQuietHoursEnabled && isInQuietHours(sysSettings.autoQuietStart, sysSettings.autoQuietEnd)) {
     return;
@@ -4209,7 +4229,11 @@ async function runQueueWorker() {
         const pA = priorityWeight[a.priority] || 2;
         const pB = priorityWeight[b.priority] || 2;
         if (pB !== pA) return pB - pA;
-        return new Date(a.createdAt || 0) - new Date(b.createdAt || 0);
+        // Strict FIFO: earliest scheduled runAfter first, then earliest addedAt
+        const runA = new Date(a.runAfter || a.addedAt || a.createdAt || 0).getTime();
+        const runB = new Date(b.runAfter || b.addedAt || b.createdAt || 0).getTime();
+        if (runA !== runB) return runA - runB;
+        return new Date(a.addedAt || a.createdAt || 0).getTime() - new Date(b.addedAt || b.createdAt || 0).getTime();
       });
 
     if (eligibleQueued.length === 0) return;
