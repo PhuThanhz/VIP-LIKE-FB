@@ -73,7 +73,7 @@ export default function MonitorFormModal({
       setMonCustomerTag(editing.customerTag || '');
       setMonTargetType(editing.targetType || 'PAGE');
       setMonInterval(editing.checkIntervalMinutes || 10);
-      setMonTargetLikes(editing.buffConfig?.targetLikes || 'ALL');
+      setMonTargetLikes(editing.buffConfig?.targetLikes ?? 'ALL');
       setMonReaction(editing.buffConfig?.reactionType || 'RANDOM_POSITIVE');
       setMonEnableComment(Boolean(editing.buffConfig?.enableComment));
       setMonCommentText(
@@ -81,9 +81,9 @@ export default function MonitorFormModal({
           ? editing.buffConfig.comments.join('\n')
           : '{Sản phẩm|Mẫu này} đẹp quá shop ơi! {Tư vấn|Inbox} em nhé! ❤️\nĐẹp xuất sắc luôn ạ! 🌟'
       );
-      setMonDelayMinutes(editing.buffConfig?.delayMinutes || 3);
+      setMonDelayMinutes(editing.buffConfig?.delayMinutes ?? 3);
       setMonViaMode(editing.buffConfig?.viaMode || 'ALL_VIAS');
-      setMonMaxPostsPerDay(editing.buffConfig?.maxPostsPerDay || 5);
+      setMonMaxPostsPerDay(editing.buffConfig?.maxPostsPerDay ?? 5);
       setMonVariancePercent(editing.buffConfig?.variancePercent ?? 10);
       setMonEnableDripFeed(Boolean(editing.buffConfig?.enableDripFeed));
       setMonDripDurationMinutes(editing.buffConfig?.dripDurationMinutes || 20);

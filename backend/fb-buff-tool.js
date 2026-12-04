@@ -2585,9 +2585,18 @@ async function executePageInteraction({
           }
         }
 
-        const currentAria = (await likeBtn.getAttribute('aria-label')) || '';
-        const beforeText = (await likeBtn.innerText().catch(() => '')) || '';
-        const likeHandle = typeof likeBtn.elementHandle === 'function' ? await likeBtn.elementHandle().catch(() => null) : likeBtn;
+        let currentAria = '';
+        try {
+          currentAria = (await likeBtn.getAttribute('aria-label', { timeout: 2500 })) || '';
+        } catch (_) {
+          const refoundBtn = await findLikeButtonOnTab(tab);
+          if (refoundBtn) {
+            likeBtn = refoundBtn;
+            currentAria = (await likeBtn.getAttribute('aria-label', { timeout: 2500 }).catch(() => '')) || '';
+          }
+        }
+        const beforeText = (await likeBtn.innerText({ timeout: 2000 }).catch(() => '')) || '';
+        const likeHandle = typeof likeBtn.elementHandle === 'function' ? await likeBtn.elementHandle({ timeout: 2000 }).catch(() => null) : likeBtn;
 
         if (
           currentAria.includes('Gỡ') ||

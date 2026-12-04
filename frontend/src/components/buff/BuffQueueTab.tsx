@@ -209,6 +209,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
   const [quickCustomerTag, setQuickCustomerTag] = useState('');
   const [isSubmittingQuickAdd, setIsSubmittingQuickAdd] = useState(false);
   const [toppingUpPartial, setToppingUpPartial] = useState(false);
+  const [resolvingReviewId, setResolvingReviewId] = useState<string | null>(null);
 
   // Post detail modal
   const [detailModalTask, setDetailModalTask] = useState<QueueTask | null>(null);
@@ -368,9 +369,33 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     }
   };
   const failedItems = useMemo(
-    () => queueItems.filter((i) => i.status === 'FAILED' || i.status === 'DEAD_LETTER' || i.status === 'STOPPED'),
+    () => queueItems.filter((i) => i.status === 'FAILED' || i.status === 'DEAD_LETTER' || i.status === 'STOPPED' || i.status === 'NEEDS_REVIEW'),
     [queueItems]
   );
+
+  const handleReviewResolve = async (id: string, action: 'RESUME' | 'COMPLETE' | 'CANCEL') => {
+    setResolvingReviewId(id);
+    try {
+      const res = await axios.post(`${workerBaseUrl}/api/buff-queue/review-resolve/${id}`, { action });
+      if (res.data?.success) {
+        message.success(
+          action === 'RESUME'
+            ? 'Đã xếp hàng chạy bù phần còn thiếu!'
+            : action === 'COMPLETE'
+            ? 'Đã xác nhận hoàn tất đơn.'
+            : 'Đã hủy đơn.'
+        );
+        setDetailModalTask((prev) => (prev?.id === id ? null : prev));
+        onRefresh();
+      } else {
+        message.error(res.data?.error || 'Không xử lý được đơn');
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.error || err.message || 'Lỗi kết nối server');
+    } finally {
+      setResolvingReviewId(null);
+    }
+  };
 
   // Extract a timestamp to sort the newest queue tasks first
   const getTaskTimestamp = (t: QueueTask): number => {
@@ -401,7 +426,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
         if (filterStatus === 'RUNNING' && item.status !== 'RUNNING') return false;
         if (filterStatus === 'QUEUED' && item.status !== 'QUEUED') return false;
         if (filterStatus === 'COMPLETED' && item.status !== 'COMPLETED' && item.status !== 'PARTIAL') return false;
-        if (filterStatus === 'FAILED' && item.status !== 'FAILED' && item.status !== 'DEAD_LETTER' && item.status !== 'STOPPED') return false;
+        if (filterStatus === 'FAILED' && item.status !== 'FAILED' && item.status !== 'DEAD_LETTER' && item.status !== 'STOPPED' && item.status !== 'NEEDS_REVIEW') return false;
 
         if (searchKeyword.trim()) {
           const kw = searchKeyword.trim().toLowerCase();
@@ -717,6 +742,18 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
           );
         }
 
+        if (task.status === 'NEEDS_REVIEW') {
+          const doneLikes = task.progress?.success ?? 0;
+          const target = task.targetLikes === 'ALL' ? 'ALL' : (task.targetLikes || 30);
+          return (
+            <Tooltip title={task.error || 'Bị gián đoạn khi app tắt/khởi động lại. Chọn Bù tiếp hoặc Hoàn tất.'}>
+              <div className="text-purple-300 text-xs truncate max-w-[180px] bg-purple-950/30 p-1.5 rounded border border-purple-700/40 cursor-pointer">
+                Đã làm {doneLikes}/{target} · Cần xem lại
+              </div>
+            </Tooltip>
+          );
+        }
+
         if (task.status === 'STOPPED') {
           return <span className="text-slate-400 text-xs">Task đã dừng</span>;
         }
@@ -761,6 +798,32 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                 Chạy ngay
               </Button>
             </Tooltip>
+          )}
+
+          {task.status === 'NEEDS_REVIEW' && (
+            <>
+              <Tooltip title="Xếp hàng chạy tiếp phần like còn thiếu">
+                <Button
+                  size="small"
+                  type="primary"
+                  loading={resolvingReviewId === task.id}
+                  onClick={() => handleReviewResolve(task.id, 'RESUME')}
+                  className="text-xs px-2.5 bg-purple-600 hover:bg-purple-500 border-none"
+                >
+                  Chạy bù
+                </Button>
+              </Tooltip>
+              <Tooltip title="Đánh dấu đơn này đã xong">
+                <Button
+                  size="small"
+                  loading={resolvingReviewId === task.id}
+                  onClick={() => handleReviewResolve(task.id, 'COMPLETE')}
+                  className="text-xs px-2 text-emerald-300 border-emerald-800/60 bg-emerald-950/30 hover:bg-emerald-900/50"
+                >
+                  Xong
+                </Button>
+              </Tooltip>
+            </>
           )}
 
           {(task.status === 'FAILED' || task.status === 'DEAD_LETTER' || task.status === 'STOPPED' || task.status === 'PARTIAL') && (
@@ -1227,6 +1290,10 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                       <Tag color="warning">Đã xếp hàng</Tag>
                     ) : detailModalTask.status === 'COMPLETED' ? (
                       <Tag color="success">Hoàn tất</Tag>
+                    ) : detailModalTask.status === 'PARTIAL' ? (
+                      <Tag color="warning">Xong một phần</Tag>
+                    ) : detailModalTask.status === 'NEEDS_REVIEW' ? (
+                      <Tag color="purple">Cần xem lại</Tag>
                     ) : (
                       <Tag color="error">Thất bại</Tag>
                     )}
@@ -1318,6 +1385,10 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                             {item.status === 'SUCCESS' ? (
                               <Tag color="success" className="text-[10px] m-0 border-0">
                                 ✅ Thành công
+                              </Tag>
+                            ) : item.status === 'ALREADY_LIKED' ? (
+                              <Tag color="blue" className="text-[10px] m-0 border-0">
+                                ℹ️ Đã like trước
                               </Tag>
                             ) : (
                               <Tag color="error" className="text-[10px] m-0 border-0">
