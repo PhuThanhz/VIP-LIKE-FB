@@ -484,25 +484,15 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
           <div className="h-2" />
         </Section>
 
-        {/* Automation */}
-        <Section title="Tự buff bài do app đăng">
-          <ToggleRow
-            title="Bật"
-            checked={Boolean(systemSettings.autoBuffOwnPosts)}
-            onChange={(checked) => set({ autoBuffOwnPosts: checked })}
-          />
-          <ToggleRow
-            title="Bài Fanpage"
-            disabled={!systemSettings.autoBuffOwnPosts}
-            checked={systemSettings.autoBuffOwnFanpage !== false}
-            onChange={(checked) => set({ autoBuffOwnFanpage: checked })}
-          />
-          <ToggleRow
-            title="Bài Group"
-            disabled={!systemSettings.autoBuffOwnPosts}
-            checked={systemSettings.autoBuffOwnGroup !== false}
-            onChange={(checked) => set({ autoBuffOwnGroup: checked })}
-          />
+        {/* Automation note */}
+        <Section
+          title="Tự động săn & buff bài mới"
+          description="App hiện chỉ hỗ trợ Săn bài & VIP Like tự động qua Monitor (không có module tự đăng bài lên Facebook)."
+        >
+          <div className="px-5 py-3.5 border-t border-slate-800/80 text-xs text-slate-400">
+            Muốn tự động buff mỗi khi Fanpage / Group của bạn có bài mới, hãy thêm link Fanpage / Group đó vào mục{' '}
+            <span className="text-slate-200 font-medium">Like &amp; Bình luận → Săn bài</span>.
+          </div>
           <div className="h-2" />
         </Section>
 

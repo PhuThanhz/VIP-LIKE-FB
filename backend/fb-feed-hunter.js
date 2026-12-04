@@ -32,14 +32,15 @@ function detectPageTarget(rawUrl) {
 
 // Bài thuộc chính Fanpage đang quét (bỏ bài của trang khác được chia sẻ lại / gợi ý)
 function isOwnedByPage(href, target) {
+  if (!href || /(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(href)) return false;
   let u;
   try { u = new URL(href); } catch (_) { return false; }
   const segs = u.pathname.split('/').filter(Boolean);
   const first = (segs[0] || '').toLowerCase();
-  if (first === 'reel' || first === 'watch') return true;
+  if (first === 'reel' || first === 'watch' || first === 'share') return true;
   const ownerId = u.searchParams.get('id');
   if (ownerId) return !target.pageId || ownerId === target.pageId;
-  return first === target.slug || (target.pageId && first === target.pageId);
+  return Boolean((target.slug && first === target.slug) || (target.pageId && first === target.pageId));
 }
 
 // Fanpage giấu link bài trong mốc thời gian (href "#" / "?__cft__"), chỉ hiện link thật khi rê chuột —
@@ -176,7 +177,7 @@ async function revealPagePermalinks(page, target, onUnitDone) {
       await a.hover({ timeout: 500 }).catch(() => { });
       await page.waitForTimeout(100);
       const revealed = await a.evaluate((el) => el.href).catch(() => '');
-      if (!revealed || !postHref.test(revealed) || revealed.includes('comment_id=') || (!isGroup && !isOwnedByPage(revealed, target))) continue;
+      if (!revealed || !postHref.test(revealed) || /(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(revealed) || (!isGroup && !isOwnedByPage(revealed, target))) continue;
       tries++;
       if (!foundHref) foundHref = revealed;
       let tip = '';
@@ -559,6 +560,15 @@ async function huntFacebookFeed(params, deps = {}) {
       }
     }
 
+    // Cập nhật slug/pageId thật nếu Facebook redirect profile.php?id=... → /PageSlug
+    if (isPage && pageTarget) {
+      const landedTarget = detectPageTarget(page.url());
+      if (landedTarget) {
+        if (!pageTarget.slug && landedTarget.slug) pageTarget.slug = landedTarget.slug;
+        if (!pageTarget.pageId && landedTarget.pageId) pageTarget.pageId = landedTarget.pageId;
+      }
+    }
+
     // Tự động tắt popups / overlays
     await removeFacebookLoginOverlays(page);
 
@@ -735,14 +745,15 @@ async function huntFacebookFeed(params, deps = {}) {
           const results = [];
           const pagePostRe = new RegExp(pagePostSource, 'i');
           const ownedByPage = (href) => {
+            if (!href || /(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(href)) return false;
             let u;
             try { u = new URL(href); } catch (e) { return false; }
             const segs = u.pathname.split('/').filter(Boolean);
             const first = (segs[0] || '').toLowerCase();
-            if (first === 'reel' || first === 'watch') return true;
+            if (first === 'reel' || first === 'watch' || first === 'share') return true;
             const ownerId = u.searchParams.get('id');
             if (ownerId) return !pageId || ownerId === pageId;
-            return first === pageSlug || (pageId && first === pageId);
+            return Boolean((pageSlug && first === pageSlug) || (pageId && first === pageId));
           };
           // Bỏ tham số theo dõi, giữ tham số định danh bài (story_fbid, id, v)
           const cleanPagePostUrl = (href) => {
@@ -1108,8 +1119,6 @@ async function huntFacebookFeed(params, deps = {}) {
             const hasPhoto = imgs.length > 0 || !!art.querySelector('a[href*="/photo"] img, a[href*="set=a."] img, a[href*="set=pcb."] img, a[href*="set=gm."] img, div[data-visualcompletion="media-vc-image"] img');
             // Bắt buộc bài viết phải có Ảnh/Video HOẶC có nội dung Text dài có ý nghĩa (bài viết thảo luận)
             if (!hasVideo && !hasPhoto && (!caption || caption.trim().length < 25)) continue;
-            // Không lấy bài rỗng không có chữ / caption quá ngắn dưới 5 ký tự
-            if (!caption || caption.trim().length < 5) continue;
             // Lớp phủ "+N" chỉ nằm trên ô ảnh cuối của lưới ảnh — không dò trong caption ("+84…", "+18")
             let extraCount = 0;
             for (const el of art.querySelectorAll('a[href*="/photo"], a[href*="set="], div[data-visualcompletion="media-vc-image"]')) {

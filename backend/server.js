@@ -478,7 +478,7 @@ function getNextFencingToken() {
 
 const LANE_INACTIVITY_TIMEOUT_MS = 6 * 60 * 1000; // 6 minutes without progress/heartbeat is treated as a deadlock
 const LANE_MAX_TIMEOUT_MS = 120 * 60 * 1000; // 120 minutes max for a whole large campaign (200-500 likes)
-const WAITER_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes max waiting in the queue (for other posts to finish)
+const WAITER_TIMEOUT_MS = 90 * 60 * 1000; // 90 minutes max waiting in the lane queue for another Via campaign to finish
 
 function getBuffParallelVias() {
   const n = parseInt(loadBuffSettings().buffParallelVias, 10);
@@ -3782,11 +3782,12 @@ async function executeQueueTask(task) {
       round++;
     }
 
-    // Prepare the Page list: with a specific KPI target, take extra backups (+50% or at least +40 Pages) to auto-replace failed Pages
+    // Prepare the Page list: with a specific KPI target, keep the full balanced backup pool (capped at max(5x KPI, 500))
+    // so if many Pages turn out to be ALREADY_LIKED or fail, it never stops prematurely at PARTIAL while unused Pages remain.
     const reserveCount =
       task.targetLikes === 'ALL'
         ? remainingDesired
-        : Math.min(balancedPages.length, Math.max(Math.ceil(remainingDesired * 1.5), remainingDesired + 40));
+        : Math.min(balancedPages.length, Math.max(remainingDesired * 5, 500));
     const pagesToBuff = balancedPages.slice(0, reserveCount);
 
     const viaGroupsMap = new Map();
@@ -3819,7 +3820,7 @@ async function executeQueueTask(task) {
 
     notifyBuffStarted({
       targetUrl: task.targetUrl,
-      total: pagesToBuff.length,
+      total: desiredLikes,
       reactionType: task.reactionType || 'RANDOM_POSITIVE',
       speedMode: task.speedMode || sysSettings.defaultSpeedMode || 'NORMAL',
       concurrency: maxViaParallel,

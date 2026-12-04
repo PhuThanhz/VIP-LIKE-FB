@@ -83,6 +83,31 @@ function isFacebookShareUrl(rawUrl) {
   return /^https?:\/\/([^/]+\.)?(facebook|fb)\.com\/share\//i.test(String(rawUrl || '').trim());
 }
 
+// Extracts an immutable canonical post/reel/video identifier when a URL already points to a specific
+// canonical object (so two unrelated Reels auto-played in the feed can NEVER be aliased together).
+function extractCanonicalObjectKey(rawUrl) {
+  const norm = normalizeFbPostUrl(rawUrl);
+  if (!norm) return '';
+  let m = norm.match(/\/reel\/(\d+)/i);
+  if (m) return `reel:${m[1]}`;
+  m = norm.match(/\/videos\/(\d+)/i);
+  if (m) return `video:${m[1]}`;
+  m = norm.match(/\/watch\/?\?(?:.*&)?v=(\d+)/i);
+  if (m) return `video:${m[1]}`;
+  m = norm.match(/\/groups\/[^/]+\/(?:posts|permalink)\/([A-Za-z0-9_-]+)/i);
+  if (m) return `group_post:${m[1]}`;
+  m = norm.match(/\/posts\/([A-Za-z0-9_-]+)/i);
+  if (m) return `post:${m[1]}`;
+  return '';
+}
+
+function areIncompatibleCanonicalUrls(rawUrlA, rawUrlB) {
+  if (isFacebookShareUrl(rawUrlA) || isFacebookShareUrl(rawUrlB)) return false;
+  const keyA = extractCanonicalObjectKey(rawUrlA);
+  const keyB = extractCanonicalObjectKey(rawUrlB);
+  return Boolean(keyA && keyB && keyA !== keyB);
+}
+
 function isValidCanonicalFbPostUrl(rawUrl) {
   const norm = normalizeFbPostUrl(rawUrl);
   if (!norm) return false;
@@ -99,10 +124,37 @@ function isValidCanonicalFbPostUrl(rawUrl) {
   }
 }
 
+let aliasesPruned = false;
+function pruneCorruptedAliases(aliases) {
+  if (!aliases || typeof aliases !== 'object') return 0;
+  let removed = 0;
+  for (const [k, v] of Object.entries(aliases)) {
+    if (typeof v !== 'string' || !v) {
+      delete aliases[k];
+      removed++;
+      continue;
+    }
+    if (areIncompatibleCanonicalUrls(k, v)) {
+      delete aliases[k];
+      removed++;
+    }
+  }
+  if (removed > 0) {
+    console.log(`[PagePostRegistry] 🧹 Cleaned ${removed} corrupted cross-post/reel alias(es) from post_url_aliases.`);
+  }
+  return removed;
+}
+
 function loadAliases() {
   let aliases = store.read('post_url_aliases');
   if (!aliases || typeof aliases !== 'object' || Array.isArray(aliases)) {
     aliases = store.write('post_url_aliases', {});
+  }
+  if (!aliasesPruned && store.isReady()) {
+    aliasesPruned = true;
+    if (pruneCorruptedAliases(aliases) > 0) {
+      store.write('post_url_aliases', aliases);
+    }
   }
   return aliases;
 }
@@ -118,6 +170,11 @@ function registerPostUrlAlias(rawUrlA, rawUrlB) {
   const normA = normalizeFbPostUrl(rawUrlA);
   const normB = normalizeFbPostUrl(rawUrlB);
   if (!normA || !normB || normA === normB) return normA || normB || '';
+
+  // Never merge two distinct canonical posts/reels (e.g. when Reels player auto-advances to the next Reel)
+  if (areIncompatibleCanonicalUrls(normA, normB)) {
+    return normA;
+  }
 
   const aliases = loadAliases();
   const mappedA = aliases[normA];
@@ -136,16 +193,22 @@ function registerPostUrlAlias(rawUrlA, rawUrlB) {
 
   if (!canonical) return normA;
 
+  // Also ensure we don't chain an unrelated canonical URL into a share alias target
+  if ((mappedA && areIncompatibleCanonicalUrls(mappedA, canonical)) ||
+      (mappedB && areIncompatibleCanonicalUrls(mappedB, canonical))) {
+    return normA;
+  }
+
   let changed = false;
   for (const key of [normA, normB, mappedA, mappedB]) {
-    if (key && key !== canonical && aliases[key] !== canonical) {
+    if (key && key !== canonical && !areIncompatibleCanonicalUrls(key, canonical) && aliases[key] !== canonical) {
       aliases[key] = canonical;
       changed = true;
     }
   }
   // Update old keys pointing to normA/normB if any
   for (const [k, v] of Object.entries(aliases)) {
-    if ((v === normA || v === normB) && v !== canonical) {
+    if ((v === normA || v === normB) && v !== canonical && !areIncompatibleCanonicalUrls(k, canonical)) {
       aliases[k] = canonical;
       changed = true;
     }
@@ -398,6 +461,9 @@ module.exports = {
   countPostSuccessSince,
   normalizeFbPostUrl,
   isFacebookShareUrl,
+  extractCanonicalObjectKey,
+  areIncompatibleCanonicalUrls,
+  pruneCorruptedAliases,
   isValidCanonicalFbPostUrl,
   registerPostUrlAlias,
   getEquivalentPostUrls,

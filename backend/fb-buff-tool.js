@@ -15,6 +15,8 @@ const {
   getGlobalRegistryStats,
   getPostInteractedPageIds,
   normalizeFbPostUrl,
+  isFacebookShareUrl,
+  areIncompatibleCanonicalUrls,
   registerPostUrlAlias,
   isValidCanonicalFbPostUrl,
   resolvePostUrlCanonical,
@@ -2363,12 +2365,22 @@ async function executePageInteraction({
       }
     }
 
+    const matchesTargetUrl = (u) => {
+      if (!u || u.includes('forced_account_switch')) return false;
+      const isHome = u === 'https://www.facebook.com/' || u === 'https://www.facebook.com' || u.startsWith('https://www.facebook.com/?') || u.includes('facebook.com/home.php');
+      if (isHome) return false;
+      const isPost = u.includes('/posts/') || u.includes('/permalink') || u.includes('/share/') || u.includes('/reel/') || u.includes('/videos/') || u.includes('/photo/') || u.includes('/groups/') || u.includes('story_fbid=') || u.includes('fbid=') || (targetUrl && u.includes(targetUrl));
+      if (!isPost) return false;
+      // Guard against Reels feed auto-advancing/scrolling onto a DIFFERENT Reel ID
+      if (targetUrl && !isFacebookShareUrl(targetUrl) && areIncompatibleCanonicalUrls(targetUrl, u)) return false;
+      return true;
+    };
+
     if (fastSwitched) {
       // SPEED OPTIMIZATION: if the identity was switched right on the post and the tab is still on the target post,
       // NO FULL PAGE RELOAD NEEDED (saves 6 - 8 seconds per Like)!
       const u = tab.url() || '';
-      const isStillOnPost = !u.includes('forced_account_switch') &&
-        (u.includes('/posts/') || u.includes('/permalink') || u.includes('/share/') || u.includes('/reel/') || u.includes('/videos/') || u.includes('/photo/') || (targetUrl && u.includes(targetUrl)));
+      const isStillOnPost = matchesTargetUrl(u);
 
       if (!isStillOnPost) {
         console.log(`[FB-Buff]${workerTag} 🌐 Tab drifted off the post (${u}), bringing it back to the target post: ${targetUrl}...`);
@@ -2403,8 +2415,7 @@ async function executePageInteraction({
       // SPEED OPTIMIZATION: if the tab is still on the target post after switching identity (URL unchanged),
       // NO FULL PAGE RELOAD NEEDED (saves 4 - 6 seconds per Like)!
       const curU = tab.url() || '';
-      const isStillOnPost = !curU.includes('forced_account_switch') &&
-        (curU.includes('/posts/') || curU.includes('/permalink') || curU.includes('/share/') || curU.includes('/reel/') || curU.includes('/videos/') || curU.includes('/photo/') || (targetUrl && curU.includes(targetUrl)));
+      const isStillOnPost = matchesTargetUrl(curU);
 
       if (!isStillOnPost) {
         console.log(`[FB-Buff]${workerTag} 🌐 Opening the target post: ${targetUrl}...`);
@@ -2424,13 +2435,7 @@ async function executePageInteraction({
     }
 
     // MAKE SURE THE TAB IS ON THE TARGET POST (GUARD AGAINST FACEBOOK PUSHING IT TO THE HOME PAGE / FEED)
-    const checkIsOnPostUrl = () => {
-      const u = tab.url() || '';
-      const isHome = u === 'https://www.facebook.com/' || u === 'https://www.facebook.com' || u.startsWith('https://www.facebook.com/?') || u.includes('facebook.com/home.php');
-      const isForcedSwitch = u.includes('forced_account_switch');
-      const isPost = u.includes('/posts/') || u.includes('/permalink') || u.includes('/share/') || u.includes('/reel/') || u.includes('/videos/') || u.includes('/photo/') || u.includes('/groups/') || u.includes('story_fbid=') || u.includes('fbid=') || (targetUrl && u.includes(targetUrl));
-      return !isHome && !isForcedSwitch && isPost;
-    };
+    const checkIsOnPostUrl = () => matchesTargetUrl(tab.url() || '');
 
     if (!checkIsOnPostUrl()) {
       if (tab.url().includes('forced_account_switch')) {
@@ -2454,13 +2459,16 @@ async function executePageInteraction({
     }
 
     // STEP 2: NATURAL SCROLLING & DWELL TIME (SIMULATING A REAL PERSON READING THE POST)
+    const isReelTarget = /\/reel\//i.test(targetUrl || '') || /\/reel\//i.test(currentUrl || '');
     if (enableHumanBehavior) {
-      // Natural reading scroll (120 - 300px)
-      await tab.evaluate(() => {
-        const dlg = document.querySelector('div[role="dialog"]');
-        if (dlg) dlg.scrollBy({ top: 120 + Math.floor(Math.random() * 180), behavior: 'smooth' });
-        else window.scrollBy({ top: 120 + Math.floor(Math.random() * 180), behavior: 'smooth' });
-      }).catch(() => { });
+      // Never scroll window vertically on Reels: scrolling on a Reel advances to the next suggested Reel
+      if (!isReelTarget) {
+        await tab.evaluate(() => {
+          const dlg = document.querySelector('div[role="dialog"]');
+          if (dlg) dlg.scrollBy({ top: 120 + Math.floor(Math.random() * 180), behavior: 'smooth' });
+          else window.scrollBy({ top: 120 + Math.floor(Math.random() * 180), behavior: 'smooth' });
+        }).catch(() => { });
+      }
 
       // Human-like Dwell Time reading the post: tuned per speedMode
       let dwellBase = 350;
@@ -2472,7 +2480,7 @@ async function executePageInteraction({
       await tab.waitForTimeout(dwellBase + Math.floor(Math.random() * dwellVar));
 
       // Occasionally scroll back up a little (15% chance) like someone pondering the post
-      if (Math.random() < 0.15 && currentSpeed !== 'TURBO') {
+      if (!isReelTarget && Math.random() < 0.15 && currentSpeed !== 'TURBO') {
         await tab.evaluate(() => {
           const dlg = document.querySelector('div[role="dialog"]');
           if (dlg) dlg.scrollBy({ top: -(20 + Math.floor(Math.random() * 40)), behavior: 'smooth' });
@@ -2881,11 +2889,12 @@ async function executePageInteraction({
 
     if (finalStatus === 'SUCCESS' || finalStatus === 'ALREADY_LIKED' || finalStatus === 'UNVERIFIED') {
       const currentTabUrl = tab.url();
-      const canonicalUrl = isValidCanonicalFbPostUrl(currentTabUrl)
-        ? currentTabUrl
-        : isValidCanonicalFbPostUrl(targetUrl)
-          ? targetUrl
-          : '';
+      const canonicalUrl =
+        isValidCanonicalFbPostUrl(currentTabUrl) && !areIncompatibleCanonicalUrls(normalizedPostUrl, currentTabUrl)
+          ? currentTabUrl
+          : isValidCanonicalFbPostUrl(targetUrl) && !areIncompatibleCanonicalUrls(normalizedPostUrl, targetUrl)
+            ? targetUrl
+            : '';
       recordPageSwitchOutcome(uid, pageInfo.id, true);
       recordPageAction(pageInfo.id);
       recordPagePostInteraction(normalizedPostUrl, pageInfo.id, {
@@ -3243,9 +3252,14 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           await workerTab.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
           await workerTab.waitForTimeout(1000);
           const redirected = workerTab.url();
-          if (redirected && redirected.includes('facebook.com') && !redirected.includes('/share/')) {
+          if (
+            redirected &&
+            redirected.includes('facebook.com') &&
+            !redirected.includes('/share/') &&
+            !areIncompatibleCanonicalUrls(normalizedPostUrl, redirected)
+          ) {
             workerTargetUrl = redirected;
-            if (isValidCanonicalFbPostUrl(redirected)) {
+            if (isValidCanonicalFbPostUrl(redirected) && isFacebookShareUrl(normalizedPostUrl)) {
               registerPostUrlAlias(normalizedPostUrl, redirected);
             }
           }
@@ -3626,10 +3640,15 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
         await tab.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
         await tab.waitForTimeout(1000);
         const redirected = tab.url();
-        if (redirected && redirected.includes('facebook.com') && !redirected.includes('/share/')) {
+        if (
+          redirected &&
+          redirected.includes('facebook.com') &&
+          !redirected.includes('/share/') &&
+          !areIncompatibleCanonicalUrls(normalizedPostUrl, redirected)
+        ) {
           effectiveTargetUrl = redirected;
           console.log(`[FB-Buff] 🔗 Detected the original post link: ${effectiveTargetUrl}`);
-          if (isValidCanonicalFbPostUrl(redirected)) {
+          if (isValidCanonicalFbPostUrl(redirected) && isFacebookShareUrl(normalizedPostUrl)) {
             registerPostUrlAlias(normalizedPostUrl, redirected);
           }
         }

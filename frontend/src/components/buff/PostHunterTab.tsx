@@ -491,13 +491,6 @@ export default function PostHunterTab({
                   { key: 'refresh', icon: <ReloadOutlined />, label: 'Làm mới', onClick: onRefresh },
                   { key: 'test', icon: <SearchOutlined />, label: 'Quét thử một link', onClick: () => setTestOpen(true) },
                   { key: 'report', icon: <SendOutlined />, label: 'Gửi báo cáo 24h về Telegram', disabled: sendingReport, onClick: handleSendDailyReport },
-                  { type: 'divider' },
-                  {
-                    key: 'own',
-                    icon: <SettingOutlined />,
-                    label: `Tự buff bài do app đăng: ${autoBuffOwnPosts ? 'Bật' : 'Tắt'}`,
-                    onClick: onOpenSettings,
-                  },
                 ],
               }}
             >
