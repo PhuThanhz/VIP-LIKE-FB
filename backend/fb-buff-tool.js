@@ -2549,11 +2549,13 @@ async function executePageInteraction({
         const waitDeadline = Date.now() + 3500;
         let scrollStep = 1;
         while (!likeBtn && Date.now() < waitDeadline) {
-          await tab.evaluate((step) => {
-            const dlg = document.querySelector('div[role="dialog"]');
-            if (dlg) dlg.scrollBy({ top: 300, behavior: 'smooth' });
-            else window.scrollBy({ top: 300, behavior: 'smooth' });
-          }, scrollStep).catch(() => { });
+          if (!isReelTarget) {
+            await tab.evaluate((step) => {
+              const dlg = document.querySelector('div[role="dialog"]');
+              if (dlg) dlg.scrollBy({ top: 300, behavior: 'smooth' });
+              else window.scrollBy({ top: 300, behavior: 'smooth' });
+            }, scrollStep).catch(() => { });
+          }
           scrollStep++;
 
           await tab.waitForTimeout(600);
