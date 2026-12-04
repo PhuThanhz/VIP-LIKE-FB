@@ -1218,7 +1218,7 @@ function cancellableSleep(ms, signal) {
 }
 
 // Computes the optimal delay between pages per Safe Human Pacing (anti-spam, anti-checkpoint)
-function calculatePageDelay(delayMs, enableComment, dripFeedMode, dripDurationMinutes, totalPages, concurrency, speedMode = 'NORMAL') {
+function calculatePageDelay(delayMs, enableComment, dripFeedMode, dripDurationMinutes, totalPages, concurrency, speedMode = 'NORMAL', turnElapsedMs = 0) {
   if (dripFeedMode && dripDurationMinutes > 0) {
     const totalDurationMs = dripDurationMinutes * 60 * 1000;
     const dripBaseWait = Math.max(delayMs || 3000, Math.floor((totalDurationMs / Math.max(1, totalPages)) * concurrency));
@@ -1236,9 +1236,9 @@ function calculatePageDelay(delayMs, enableComment, dripFeedMode, dripDurationMi
   } else if (speedMode === 'FAST') {
     minModeBase = 1500;
   } else if (speedMode === 'SMART') {
-    if (totalPages <= 30) minModeBase = 2200;
-    else if (totalPages <= 80) minModeBase = 2600;
-    else minModeBase = 3000;
+    if (totalPages <= 30) minModeBase = 2000;
+    else if (totalPages <= 80) minModeBase = 2400;
+    else minModeBase = 2800;
   } else if (speedMode === 'SAFE') {
     minModeBase = 4500;
   } else {
@@ -1248,7 +1248,15 @@ function calculatePageDelay(delayMs, enableComment, dripFeedMode, dripDurationMi
 
   const baseWait = userFloor > 0 ? Math.max(Math.round(minModeBase * 0.7), userFloor) : minModeBase;
   const jitter = Math.floor(baseWait * 0.12 * (Math.random() * 2 - 1));
-  return Math.max(Math.round(minModeBase * 0.7), baseWait + jitter);
+  const rawWait = Math.max(Math.round(minModeBase * 0.7), baseWait + jitter);
+
+  // If switching identity & reloading the post already took several seconds, Facebook already saw
+  // a natural gap between Likes — no need to sleep another full 2.2s on top of an 8–12s turn.
+  if (!enableComment && speedMode !== 'SAFE' && turnElapsedMs > 2500) {
+    const minPauseAfterNav = speedMode === 'TURBO' ? 300 : speedMode === 'FAST' ? 450 : 650;
+    return Math.max(minPauseAfterNav, rawWait - (turnElapsedMs - 2500));
+  }
+  return rawWait;
 }
 
 /**
@@ -1759,7 +1767,7 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
 
   // Close leftover modals if any
   await tab.keyboard.press('Escape').catch(() => { });
-  await tab.waitForTimeout(200);
+  await tab.waitForTimeout(80);
 
   // Step 1: open the Avatar menu at the top right of the banner or header navigation
   // (Skipped if the Voice Switcher is already open and the Page isn't found, going straight via profile.php?id=..., saving 5-6s/page)
@@ -1910,7 +1918,6 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
   if (!switched) {
     // Remove i_user before opening profile.php: while carrying the previous Page's i_user, Facebook hides the "Switch Now" button
     await context.clearCookies({ name: 'i_user' }).catch(() => { });
-    await tab.waitForTimeout(250);
 
     const openProfileUrl = async (profileId) => {
       const profileUrl = `https://www.facebook.com/profile.php?id=${profileId}`;
@@ -1959,17 +1966,17 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
         await switchBtn.click().catch(async () => {
           await switchBtn.click({ force: true }).catch(() => {});
         });
-        await tab.waitForTimeout(500);
+        await tab.waitForTimeout(250);
 
         // Check whether Facebook asks to switch to another Via (not owned by the current Via)
         const mismatchDlg = tab.locator('div[role="dialog"]').filter({
           hasText: /Bạn cần chuyển sang|Chuyển tài khoản|You need to switch to/i
         }).first();
-        if (await waitVisible(mismatchDlg, 800)) {
+        if (await waitVisible(mismatchDlg, 250)) {
           console.warn(`[FB-Buff]${workerTag} ⚠️ Page "${pageInfo.name}" (${pageInfo.id}) is managed by another Via. Skipping automatically.`);
           pageInfo._switchErrorType = 'WRONG_VIA';
           await tab.keyboard.press('Escape').catch(() => { });
-          await tab.waitForTimeout(300);
+          await tab.waitForTimeout(150);
           return false;
         }
 
@@ -1998,29 +2005,29 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
   if (switched) {
     // Wait for Facebook's GraphQL request that changes the i_user cookie server-side before navigating (don't cut it off!)
     const wantsPageCookie = Boolean(pageInfo.id && pageInfo.id !== uid && !pageInfo.isProfile);
-    const cookieDeadline = Date.now() + 5000;
+    const cookieDeadline = Date.now() + 4500;
     while (Date.now() < cookieDeadline) {
       const ctxCookies = await context.cookies('https://www.facebook.com').catch(() => []);
       const iUser = ctxCookies.find((c) => c.name === 'i_user')?.value || '';
       if (wantsPageCookie && iUser === targetId) break;
       if (!wantsPageCookie && !iUser) break;
-      await tab.waitForTimeout(300);
+      await tab.waitForTimeout(100);
     }
 
     // Wait for Facebook to finish navigating into the new account session
     await tab.waitForFunction(() => {
       const text = document.body ? document.body.innerText : '';
       return !text.includes('Đang chuyển sang') && !text.includes('Switching to');
-    }, { timeout: 10000 }).catch(() => {});
+    }, { timeout: 8000 }).catch(() => {});
     await Promise.race([
-      tab.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 2500 }),
-      tab.waitForTimeout(350),
+      tab.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 1500 }),
+      tab.waitForTimeout(150),
     ]).catch(() => { });
 
     const usePageBtn = tab.locator('div[role="button"]:has-text("Dùng Trang"), div[role="button"]:has-text("Use Page")').first();
-    if (await waitVisible(usePageBtn, 350)) {
+    if (await waitVisible(usePageBtn, 150)) {
       await usePageBtn.click({ force: true }).catch(() => { });
-      await tab.waitForTimeout(100);
+      await tab.waitForTimeout(80);
     }
 
     // Update the i_user cookie in the Playwright context after a successful switch
@@ -2170,6 +2177,7 @@ async function executePageInteraction({
   enableShare = false,
   enableHumanBehavior,
   fastSwitch,
+  skipAvatarModal = false,
   reactionType,
   comments = [],
   usedCommentsHistory,
@@ -2406,7 +2414,7 @@ async function executePageInteraction({
     }
 
     if (!fastSwitched) {
-      const switchOk = await switchTabIdentity(tab, context, pageInfo, uid, workerTag, { skipAvatarModal: voiceSwitchMissed });
+      const switchOk = await switchTabIdentity(tab, context, pageInfo, uid, workerTag, { skipAvatarModal: Boolean(skipAvatarModal || voiceSwitchMissed) });
       if (!switchOk) {
         recordPageSwitchOutcome(uid, pageInfo.id, false, pageInfo._switchErrorType || 'SWITCH_FAILED');
         throw new Error(`Could not switch to Fanpage identity "${pageInfo.name}" (${pageInfo.id}) on Facebook`);
@@ -2423,10 +2431,10 @@ async function executePageInteraction({
           console.warn(`[FB-Buff]${workerTag} ⚠️ Retrying to open the target post: ${navErr.message}`);
           await tab.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => { });
         });
-        await tab.waitForTimeout(400);
+        await tab.waitForTimeout(250);
       } else {
         console.log(`[FB-Buff]${workerTag} ⚡ Tab is already on the target post (${curU}), skipping the reload to speed up.`);
-        await tab.waitForTimeout(400);
+        await tab.waitForTimeout(250);
       }
 
       if (tab.url().includes('forced_account_switch')) {
@@ -3351,6 +3359,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
             });
           }
 
+          const turnStartedAt = Date.now();
           const { actionBlocked, automatedWarning, voiceSwitchMissed, browserDead, tabCrashed, cookieDead, isCheckpoint, isExpired, deadReason, item: resultItem } = await executePageInteraction({
             tab: workerTab,
             context: workerContext,
@@ -3363,6 +3372,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
             enableShare,
             enableHumanBehavior,
             fastSwitch: fastSwitch && consecutiveVoiceMisses < 3,
+            skipAvatarModal: consecutiveVoiceMisses >= 3,
             reactionType,
             comments,
             usedCommentsHistory,
@@ -3558,7 +3568,8 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
 
           // Optimal delay between pages
           if (i < workerPages.length - 1) {
-            const waitTime = calculatePageDelay(delayMs, effectiveEnableComment, dripFeedMode, dripDurationMinutes, pages.length, actualConcurrency, speedMode);
+            const turnElapsedMs = Date.now() - turnStartedAt;
+            const waitTime = calculatePageDelay(delayMs, effectiveEnableComment, dripFeedMode, dripDurationMinutes, pages.length, actualConcurrency, speedMode, turnElapsedMs);
             await cancellableSleep(waitTime, signal);
           }
         }
@@ -3735,6 +3746,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           });
         }
 
+        const turnStartedAt = Date.now();
         const { actionBlocked, automatedWarning, voiceSwitchMissed, browserDead, tabCrashed, cookieDead, isCheckpoint, isExpired, deadReason, item: resultItem } = await executePageInteraction({
           tab,
           context,
@@ -3747,6 +3759,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           enableShare,
           enableHumanBehavior,
           fastSwitch: fastSwitch && consecutiveVoiceMisses < 3,
+          skipAvatarModal: consecutiveVoiceMisses >= 3,
           reactionType,
           comments,
           usedCommentsHistory,
@@ -3940,7 +3953,8 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
 
           // Optimal delay between pages
           if (i < pages.length - 1) {
-            const waitTime = calculatePageDelay(delayMs, effectiveEnableComment, dripFeedMode, dripDurationMinutes, pages.length, 1, speedMode);
+            const turnElapsedMs = Date.now() - turnStartedAt;
+            const waitTime = calculatePageDelay(delayMs, effectiveEnableComment, dripFeedMode, dripDurationMinutes, pages.length, 1, speedMode, turnElapsedMs);
             await cancellableSleep(waitTime, signal);
           }
         }
