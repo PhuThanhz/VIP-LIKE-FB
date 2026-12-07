@@ -90,6 +90,10 @@ export interface BuffMonitor {
     targetLikes: number | 'ALL';
     variancePercent?: number;
     maxPostsPerDay?: number;
+    maxExistingReactions?: number;
+    smartTarget?: boolean;
+    includeKeywords?: string[];
+    excludeKeywords?: string[];
     enableDripFeed?: boolean;
     dripDurationMinutes?: number;
     reactionType: string;

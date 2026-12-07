@@ -481,6 +481,12 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
             checked={Boolean(systemSettings.autoTopUpOnCookieUpdate)}
             onChange={(checked) => set({ autoTopUpOnCookieUpdate: checked })}
           />
+          <ToggleRow
+            title="Tự động chạy bù đơn PARTIAL sau 10 phút"
+            description="Nếu đơn hoàn thành thiếu KPI nhưng hệ thống vẫn còn Page chưa like bài đó, tự động xếp lại vào hàng chờ 1 lần."
+            checked={Boolean(systemSettings.autoTopUpPartial)}
+            onChange={(checked) => set({ autoTopUpPartial: checked })}
+          />
           <div className="h-2" />
         </Section>
 

@@ -3549,6 +3549,67 @@ app.post('/api/buff-queue/run-now/:id', (req, res) => {
   }
 });
 
+app.post('/api/buff-queue/update/:id', (req, res) => {
+  try {
+    const { id } = req.params;
+    const { targetLikes, reactionType, delayMinutes } = req.body || {};
+    const queueData = loadBuffQueue();
+    const task = queueData.items.find((it) => it.id === id);
+    if (!task) return res.status(404).json({ success: false, error: 'Không tìm thấy đơn trong hàng đợi' });
+    if (task.status !== 'QUEUED') {
+      return res.status(400).json({ success: false, error: 'Chỉ có thể sửa nhanh đơn đang ở trạng thái Chờ (QUEUED).' });
+    }
+
+    if (targetLikes !== undefined) {
+      task.targetLikes = parseTargetLikes(targetLikes, task.targetLikes || 30);
+    }
+    if (reactionType && typeof reactionType === 'string') {
+      task.reactionType = reactionType;
+    }
+    if (delayMinutes !== undefined) {
+      const dm = parseDelayMinutes(delayMinutes);
+      task.delayMinutes = dm;
+      task.runAfter = new Date(Date.now() + dm * 60000).toISOString();
+    }
+    saveBuffQueue(queueData);
+    setImmediate(runQueueWorker);
+    return res.json({ success: true, task });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/buff-queue/move-top/:id', (req, res) => {
+  try {
+    const { id } = req.params;
+    const queueData = loadBuffQueue();
+    const task = queueData.items.find((it) => it.id === id);
+    if (!task) return res.status(404).json({ success: false, error: 'Không tìm thấy đơn trong hàng đợi' });
+    if (task.status !== 'QUEUED') {
+      return res.status(400).json({ success: false, error: 'Chỉ có thể đưa đơn đang Chờ (QUEUED) lên ưu tiên #1.' });
+    }
+
+    const otherRunAfterMs = queueData.items
+      .filter((it) => it.status === 'QUEUED' && it.id !== id && it.runAfter)
+      .map((it) => Date.parse(it.runAfter))
+      .filter((ms) => Number.isFinite(ms));
+    const minRunAfterMs = otherRunAfterMs.length > 0 ? Math.min(...otherRunAfterMs) : Date.now();
+    const targetMs = Math.min(Date.now(), minRunAfterMs) - 1000;
+
+    cancelledTaskIds.delete(id);
+    delete task.stopReason;
+    delete task.stopRequested;
+    task.priority = 'HIGH';
+    task.runAfter = new Date(targetMs).toISOString();
+    saveBuffQueue(queueData);
+    setImmediate(runQueueWorker);
+
+    return res.json({ success: true, message: 'Đã đưa đơn lên vị trí ưu tiên #1!', task });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 app.post('/api/buff-queue/retry/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -4267,6 +4328,69 @@ async function runQueueWorker() {
 // Run the queue check loop every 6 seconds
 setInterval(runQueueWorker, 6000);
 
+// Auto-topup recent PARTIAL tasks (>10m old, once per task) when enabled in settings
+let isAutoTopUpRunning = false;
+async function runAutoTopUpPartialTick() {
+  if (isAutoTopUpRunning) return;
+  const sysSettings = loadBuffSettings();
+  if (!sysSettings.autoTopUpPartial || sysSettings.isEmergencyStopped) return;
+  isAutoTopUpRunning = true;
+  try {
+    const queueData = loadBuffQueue();
+    const nowMs = Date.now();
+    const minAgeMs = 10 * 60 * 1000;
+    const maxAgeMs = 24 * 3600 * 1000;
+
+    const candidates = (queueData.items || []).filter((it) => {
+      if (it.status !== 'PARTIAL') return false;
+      if ((it.autoTopUpCount || 0) >= 1) return false;
+      const finishedMs = Date.parse(it.finishedAt || it.addedAt || '');
+      if (!Number.isFinite(finishedMs)) return false;
+      const age = nowMs - finishedMs;
+      if (age < minAgeMs || age > maxAgeMs) return false;
+      const target = it.targetLikes === 'ALL' ? 0 : Number(it.targetLikes) || 30;
+      const got = Number(it.result?.success ?? it.progress?.success ?? 0);
+      return target === 0 || got < target;
+    });
+    if (candidates.length === 0) return;
+
+    const liveVias = await db.getLiveVias().catch(() => []);
+    if (liveVias.length === 0) return;
+
+    for (const candidate of candidates) {
+      const normUrl = candidate.normalizedUrl || normalizeFbPostUrl(candidate.targetUrl);
+      const availPages = await countAvailablePagesForPost(normUrl, liveVias).catch(() => 0);
+      if (availPages <= 0) {
+        candidate.autoTopUpCount = (candidate.autoTopUpCount || 0) + 1;
+        continue;
+      }
+      cancelledTaskIds.delete(candidate.id);
+      delete candidate.stopReason;
+      delete candidate.stopRequested;
+      candidate.autoTopUpCount = (candidate.autoTopUpCount || 0) + 1;
+      candidate.status = 'QUEUED';
+      candidate.executionStage = 'INITIALIZED';
+      candidate.error = null;
+      candidate.attempts = 0;
+      candidate.runAfter = new Date().toISOString();
+      console.log(`[AutoTopUp] 🔁 Re-queued PARTIAL task ${candidate.id} (${availPages} available Pages left)`);
+      break; // enqueue 1 per tick to keep queue paced cleanly
+    }
+    saveBuffQueue(queueData);
+    setImmediate(runQueueWorker);
+  } catch (err) {
+    console.warn('[AutoTopUp] ⚠️ Error during auto-topup check:', err.message);
+  } finally {
+    isAutoTopUpRunning = false;
+  }
+}
+const autoTopUpInitTimer = setTimeout(() => {
+  runAutoTopUpPartialTick();
+  const autoTopUpInterval = setInterval(runAutoTopUpPartialTick, 3 * 60 * 1000);
+  autoTopUpInterval.unref?.();
+}, 60 * 1000);
+autoTopUpInitTimer.unref?.();
+
 app.post('/api/buff-queue/clear-completed', async (req, res) => {
   try {
     await syncCompletedQueueTasksToBuffLogs().catch(() => {});
@@ -4370,6 +4494,79 @@ function getMonitorDedupeKey(rawUrl) {
   return normalized.replace(/\/+$/, '').toLowerCase();
 }
 
+function parseKeywordList(raw) {
+  if (Array.isArray(raw)) {
+    return raw.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+  }
+  return String(raw || '')
+    .split(/[,\r\n;]+/)
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function evaluateMonitorSmartFilter(post, buffConfig = {}) {
+  const haystack = String(post?.textPreview || post?.title || '').toLowerCase();
+  const excludeKeywords = parseKeywordList(buffConfig.excludeKeywords);
+  const includeKeywords = parseKeywordList(buffConfig.includeKeywords);
+
+  if (excludeKeywords.length > 0) {
+    const matchedEx = excludeKeywords.find((kw) => haystack.includes(kw));
+    if (matchedEx) {
+      return {
+        allowed: false,
+        status: 'SKIPPED_FILTER',
+        note: `Loại trừ theo từ khóa "${matchedEx}"`,
+      };
+    }
+  }
+
+  if (includeKeywords.length > 0) {
+    const hasInc = includeKeywords.some((kw) => haystack.includes(kw));
+    if (!hasInc) {
+      return {
+        allowed: false,
+        status: 'SKIPPED_FILTER',
+        note: `Không chứa từ khóa bắt buộc (${includeKeywords.slice(0, 3).join(', ')})`,
+      };
+    }
+  }
+
+  const curReactions = Number.isFinite(post?.reactions) ? post.reactions : 0;
+  const maxExisting = Math.max(0, parseInt(buffConfig.maxExistingReactions, 10) || 0);
+  if (maxExisting > 0 && curReactions >= maxExisting) {
+    return {
+      allowed: false,
+      status: 'SKIPPED_ENOUGH_LIKES',
+      note: `Đã có ${curReactions} cảm xúc (≥ ngưỡng ${maxExisting})`,
+    };
+  }
+
+  let finalTargetLikes = buffConfig.targetLikes || 30;
+  if (typeof finalTargetLikes === 'number' && buffConfig.variancePercent) {
+    const vPct = Math.min(30, Math.max(5, parseInt(buffConfig.variancePercent, 10)));
+    const delta = Math.round(finalTargetLikes * (vPct / 100));
+    const jitter = Math.floor(Math.random() * (delta * 2 + 1)) - delta;
+    finalTargetLikes = Math.max(10, finalTargetLikes + jitter);
+  }
+
+  if (buffConfig.smartTarget && typeof finalTargetLikes === 'number') {
+    if (curReactions >= finalTargetLikes) {
+      return {
+        allowed: false,
+        status: 'SKIPPED_ENOUGH_LIKES',
+        note: `Đã có ${curReactions} cảm xúc (đạt mục tiêu ${finalTargetLikes})`,
+      };
+    }
+    finalTargetLikes = Math.max(5, finalTargetLikes - curReactions);
+  }
+
+  return {
+    allowed: true,
+    targetLikes: finalTargetLikes,
+    existingReactions: curReactions,
+  };
+}
+
 function createMonitorRecord({
   targetName,
   targetUrl,
@@ -4393,6 +4590,10 @@ function createMonitorRecord({
       targetLikes: parseTargetLikes(buffConfig.targetLikes, 'ALL'),
       variancePercent: parseInt(buffConfig.variancePercent, 10) || 0,
       maxPostsPerDay: parseInt(buffConfig.maxPostsPerDay, 10) || 5,
+      maxExistingReactions: Math.max(0, parseInt(buffConfig.maxExistingReactions, 10) || 0),
+      smartTarget: Boolean(buffConfig.smartTarget),
+      includeKeywords: parseKeywordList(buffConfig.includeKeywords),
+      excludeKeywords: parseKeywordList(buffConfig.excludeKeywords),
       enableDripFeed: Boolean(buffConfig.enableDripFeed),
       dripDurationMinutes: parseInt(buffConfig.dripDurationMinutes, 10) || 20,
       reactionType: buffConfig.reactionType || 'RANDOM_POSITIVE',
@@ -4478,6 +4679,18 @@ app.post('/api/buff-monitors', (req, res) => {
           buffConfig: {
             ...data.monitors[idx].buffConfig,
             ...buffConfig,
+            ...(buffConfig.maxExistingReactions !== undefined
+              ? { maxExistingReactions: Math.max(0, parseInt(buffConfig.maxExistingReactions, 10) || 0) }
+              : {}),
+            ...(buffConfig.smartTarget !== undefined
+              ? { smartTarget: Boolean(buffConfig.smartTarget) }
+              : {}),
+            ...(buffConfig.includeKeywords !== undefined
+              ? { includeKeywords: parseKeywordList(buffConfig.includeKeywords) }
+              : {}),
+            ...(buffConfig.excludeKeywords !== undefined
+              ? { excludeKeywords: parseKeywordList(buffConfig.excludeKeywords) }
+              : {}),
           },
           status,
           updatedAt: new Date().toISOString(),
@@ -4685,6 +4898,7 @@ function logMonitorPost(mon, post, status, extra = {}) {
     postedAt: typeof post.postedAt === 'number' && Number.isFinite(post.postedAt) ? post.postedAt : (prev?.postedAt ?? null),
     publishedAt: post.publishedAt || prev?.publishedAt || null,
     postedTime: post.postedTime || prev?.postedTime || '',
+    reactions: Number.isFinite(post.reactions) ? post.reactions : (prev?.reactions ?? null),
     firstSeenAt: prev?.firstSeenAt || nowIso,
     lastSeenAt: nowIso,
     status,
@@ -4909,6 +5123,14 @@ async function scanMonitorTarget(monitorId, options = {}) {
   // newPosts is ordered newest-first so the newest posts always win the daily quota
   for (const newPost of newPosts) {
     const normUrl = newPost.normalizedUrl || normalizeFbPostUrl(newPost.url);
+    const filterCheck = evaluateMonitorSmartFilter(newPost, mon.buffConfig);
+    if (!filterCheck.allowed) {
+      mon.seenPostUrls.push(normUrl);
+      pendingLogs.push({ post: newPost, status: filterCheck.status, extra: { note: filterCheck.note } });
+      console.log(`[PostHunter] ⏭️ Monitor ${mon.targetName}: ${filterCheck.status} ${newPost.url} (${filterCheck.note})`);
+      continue;
+    }
+
     if ((mon.dailyPostsCount || 0) >= maxDaily) {
       // Do NOT mark as seen: it is retried on the next scan once the daily counter resets
       skippedByLimit++;
@@ -4916,14 +5138,7 @@ async function scanMonitorTarget(monitorId, options = {}) {
       continue;
     }
 
-    // Compute a naturally randomized like count (Random Likes Variance)
-    let finalTargetLikes = mon.buffConfig?.targetLikes || 30;
-    if (typeof finalTargetLikes === 'number' && mon.buffConfig?.variancePercent) {
-      const vPct = Math.min(30, Math.max(5, parseInt(mon.buffConfig.variancePercent, 10)));
-      const delta = Math.round(finalTargetLikes * (vPct / 100));
-      const jitter = Math.floor(Math.random() * (delta * 2 + 1)) - delta;
-      finalTargetLikes = Math.max(10, finalTargetLikes + jitter);
-    }
+    const finalTargetLikes = filterCheck.targetLikes;
 
     const queuePayload = {
       source: `POST_HUNTER:${mon.targetName || mon.id}`,
@@ -4971,6 +5186,8 @@ async function scanMonitorTarget(monitorId, options = {}) {
       postUrl: newPost.url,
       delayMinutes: queuePayload.delayMinutes,
       targetLikes: queuePayload.targetLikes,
+      existingReactions: filterCheck.existingReactions,
+      taskId: addRes.task.id,
     }).catch(() => {});
   }
 
@@ -5786,12 +6003,76 @@ function cleanOldScreenshots(maxAgeDays = 3) {
 cleanOldScreenshots(3);
 setInterval(() => cleanOldScreenshots(3), 6 * 3600 * 1000);
 
+async function handleHunterSkipFromTelegram(taskId) {
+  try {
+    const queueData = loadBuffQueue();
+    const idx = queueData.items.findIndex((it) => it.id === taskId);
+    if (idx === -1) {
+      return sendTelegramMessage('ℹ️ Bài này không còn trong hàng đợi.');
+    }
+    const task = queueData.items[idx];
+    if (task.status === 'QUEUED') {
+      cancelledTaskIds.add(taskId);
+      queueData.items.splice(idx, 1);
+      saveBuffQueue(queueData);
+      if (task.monitorId) {
+        const monData = loadBuffMonitors();
+        const mon = (monData.monitors || []).find((m) => m.id === task.monitorId);
+        const norm = task.normalizedUrl || normalizeFbPostUrl(task.targetUrl);
+        const logEntry = Array.isArray(mon?.postLog) ? mon.postLog.find((e) => e.normalizedUrl === norm) : null;
+        if (logEntry) {
+          logEntry.status = 'SKIPPED_FILTER';
+          logEntry.note = 'Đã bỏ qua từ Telegram';
+          saveBuffMonitors(monData);
+        }
+      }
+      return sendTelegramMessage(`⏭️ Đã bỏ qua & xóa khỏi hàng đợi:\n<a href="${task.targetUrl}">${task.targetUrl}</a>`);
+    }
+    if (task.status === 'RUNNING') {
+      cancelledTaskIds.add(taskId);
+      task.stopRequested = true;
+      task.stopReason = 'Bỏ qua từ Telegram';
+      saveBuffQueue(queueData);
+      return sendTelegramMessage(`🛑 Đã gửi lệnh dừng bài đang chạy:\n<a href="${task.targetUrl}">${task.targetUrl}</a>`);
+    }
+    return sendTelegramMessage(`ℹ️ Bài này đã ở trạng thái <b>${task.status}</b>.`);
+  } catch (err) {
+    return sendTelegramMessage(`⚠️ Không thể bỏ qua bài: ${err.message}`);
+  }
+}
+
+async function handleHunterRunNowFromTelegram(taskId) {
+  try {
+    const queueData = loadBuffQueue();
+    const task = queueData.items.find((it) => it.id === taskId);
+    if (!task) {
+      return sendTelegramMessage('⚠️ Không tìm thấy bài này trong hàng đợi.');
+    }
+    if (task.status === 'RUNNING') {
+      return sendTelegramMessage('⚡ Bài này đang chạy rồi!');
+    }
+    cancelledTaskIds.delete(taskId);
+    delete task.stopReason;
+    delete task.stopRequested;
+    task.status = 'QUEUED';
+    task.priority = 'HIGH';
+    task.runAfter = new Date(Date.now() - 1000).toISOString();
+    saveBuffQueue(queueData);
+    setImmediate(runQueueWorker);
+    return sendTelegramMessage(`⚡ Đã ưu tiên lên #1 & chạy ngay:\n<a href="${task.targetUrl}">${task.targetUrl}</a>`);
+  } catch (err) {
+    return sendTelegramMessage(`⚠️ Không thể kích hoạt chạy ngay: ${err.message}`);
+  }
+}
+
 // Handle /status /queue /pages /stop /resume commands and two-way control from Telegram
 startCommandListener({
   getStatusText: buildStatusText,
   onBuffRequested: handleBuffRequestedFromTelegram,
   getPagesStats: getPagesStatsForTelegram,
   getQueueText: buildQueueText,
+  onHunterSkip: handleHunterSkipFromTelegram,
+  onHunterRunNow: handleHunterRunNowFromTelegram,
 });
 
 // Get the built-in Seeding Comment script library (Smart Seeding Presets)
@@ -5927,6 +6208,11 @@ app.get('/api/buff-vias/overview', async (req, res) => {
       console.warn(`[BuffOverview] DB warning: ${dbErr.message}`);
     }
 
+    const sysSettings = loadBuffSettings();
+    const dailyLimitPerPage = parseInt(sysSettings.maxDailyPageActions, 10) || 25;
+    const todayUsage = fbBuffTool.loadPageUsage()[fbBuffTool.usageDateKey()] || {};
+    const livePageIds = new Set();
+
     const pagesCache = fbBuffTool.loadPagesCache();
     let totalCachedPages = 0;
     for (const uid in pagesCache) {
@@ -5935,29 +6221,68 @@ app.get('/api/buff-vias/overview', async (req, res) => {
       }
     }
     // Capacity per Via: usable Pages (quarantined Pages already removed from the list) / quarantined / verified,
-    // plus the real 7-day success rate to estimate actual likes (the Page list can be bigger than the real capacity)
+    // plus daily action governor stats and the real 7-day success rate
     const successRates = await getViaSuccessRates();
+    let totalQuarantinedPages = 0;
     viaRows = viaRows.map((v) => {
       const entry = pagesCache[v.uid] || {};
       const pages = Array.isArray(entry.pages) ? entry.pages : [];
       const displayName = entry.viaName || v.viaName;
       const rate = successRates[displayName];
+      const quarantinedMap = entry.quarantined && typeof entry.quarantined === 'object' ? entry.quarantined : {};
+      const quarantinedDetails = Object.entries(quarantinedMap).slice(0, 30).map(([pid, info]) => ({
+        pageId: pid,
+        pageName: info?.pageName || pid,
+        reason: info?.reason || 'Lỗi chuyển danh tính',
+        quarantinedAt: info?.quarantinedAt || null,
+      }));
+      totalQuarantinedPages += Object.keys(quarantinedMap).length;
+
+      const isViaLive = v.tokenStatus !== 'EXPIRED' && v.tokenStatus !== 'CHECKPOINT';
+      let usedActionsToday = 0;
+      let exhaustedPages = 0;
+      for (const p of pages) {
+        if (!p?.id) continue;
+        const pid = String(p.id);
+        const used = Math.min(dailyLimitPerPage, Number(todayUsage[pid]) || 0);
+        usedActionsToday += used;
+        if ((Number(todayUsage[pid]) || 0) >= dailyLimitPerPage) exhaustedPages++;
+        if (isViaLive) livePageIds.add(pid);
+      }
+      const dailyCapacity = pages.length * dailyLimitPerPage;
+      const remainingActionsToday = Math.max(0, dailyCapacity - usedActionsToday);
+
       return {
         ...v,
         displayName,
         usablePages: pages.length,
         verifiedPages: pages.filter((p) => p && p.verified).length,
-        quarantinedPages: Object.keys(entry.quarantined || {}).length,
+        quarantinedPages: Object.keys(quarantinedMap).length,
+        quarantinedDetails,
+        dailyCapacity,
+        usedActionsToday,
+        remainingActionsToday,
+        exhaustedPages,
         recentTried: rate?.tried || 0,
         recentSuccess: rate?.success || 0,
       };
     });
 
+    let usedDailyActions = 0;
+    let exhaustedPagesCount = 0;
+    for (const pid of livePageIds) {
+      const used = Number(todayUsage[pid]) || 0;
+      usedDailyActions += Math.min(dailyLimitPerPage, used);
+      if (used >= dailyLimitPerPage) exhaustedPagesCount++;
+    }
+    const liveUniquePagesCount = livePageIds.size;
+    const totalDailyCapacity = liveUniquePagesCount * dailyLimitPerPage;
+    const remainingDailyActions = Math.max(0, totalDailyCapacity - usedDailyActions);
+
     const queueData = loadBuffQueue();
     const history = loadBuffHistory();
     const monitorsData = loadBuffMonitors();
     const registryStats = getGlobalRegistryStats();
-    const sysSettings = loadBuffSettings();
 
     return res.json({
       success: true,
@@ -5967,8 +6292,14 @@ app.get('/api/buff-vias/overview', async (req, res) => {
         deadVias: totalVias - liveVias,
         vias: viaRows,
         totalCachedPages,
-        safeDailyCapacity: liveVias * 200,
-        dailyGovernorLimitPerPage: sysSettings.maxDailyPageActions || 25,
+        liveUniquePagesCount,
+        totalDailyCapacity,
+        usedDailyActions,
+        remainingDailyActions,
+        exhaustedPagesCount,
+        totalQuarantinedPages,
+        safeDailyCapacity: totalDailyCapacity || (liveVias * 200),
+        dailyGovernorLimitPerPage: dailyLimitPerPage,
       },
       stats: {
         queueCount: (queueData.items || []).filter((it) => it.status === 'QUEUED').length,

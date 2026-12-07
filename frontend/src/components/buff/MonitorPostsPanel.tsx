@@ -13,7 +13,8 @@ export interface MonitorPostEntry {
   postedTime?: string;
   firstSeenAt: string;
   lastSeenAt: string;
-  status: 'BASELINE' | 'PINNED' | 'OLD_POST' | 'ALREADY_BUFFED' | 'SKIPPED_LIMIT' | 'QUEUED';
+  status: 'BASELINE' | 'PINNED' | 'OLD_POST' | 'ALREADY_BUFFED' | 'SKIPPED_LIMIT' | 'SKIPPED_ENOUGH_LIKES' | 'SKIPPED_FILTER' | 'QUEUED';
+  reactions?: number | null;
   taskId: string | null;
   note: string | null;
   task: {
@@ -70,6 +71,10 @@ function describe(entry: MonitorPostEntry): { badge: 'default' | 'processing' | 
       return { badge: 'default', text: 'Bài cũ, bỏ qua', detail: entry.note || 'Đăng trước khi theo dõi' };
     case 'SKIPPED_LIMIT':
       return { badge: 'warning', text: 'Bị giữ do giới hạn ngày', detail: 'Tự thử lại khi qua ngày mới' };
+    case 'SKIPPED_ENOUGH_LIKES':
+      return { badge: 'default', text: 'Đủ like, bỏ qua', detail: entry.note || 'Vượt ngưỡng like sẵn có' };
+    case 'SKIPPED_FILTER':
+      return { badge: 'default', text: 'Bỏ qua theo lọc', detail: entry.note || 'Không khớp từ khóa hoặc bỏ từ Telegram' };
     case 'ALREADY_BUFFED':
       return { badge: 'success', text: 'Đã buff trước đó' };
     case 'QUEUED':
@@ -82,7 +87,7 @@ function describe(entry: MonitorPostEntry): { badge: 'default' | 'processing' | 
 function matchesFilter(entry: MonitorPostEntry, filter: PostFilter): boolean {
   if (filter === 'ALL') return true;
   if (filter === 'CAUGHT') return entry.status === 'QUEUED';
-  if (filter === 'SKIPPED') return entry.status === 'SKIPPED_LIMIT';
+  if (filter === 'SKIPPED') return entry.status === 'SKIPPED_LIMIT' || entry.status === 'SKIPPED_ENOUGH_LIKES' || entry.status === 'SKIPPED_FILTER';
   return entry.status === 'BASELINE' || entry.status === 'PINNED' || entry.status === 'OLD_POST' || entry.status === 'ALREADY_BUFFED';
 }
 
@@ -131,7 +136,7 @@ export default function MonitorPostsPanel({ workerBaseUrl, monitorId, onQueueUrl
     let ignored = 0;
     for (const p of list) {
       if (p.status === 'QUEUED') caught++;
-      else if (p.status === 'SKIPPED_LIMIT') skipped++;
+      else if (p.status === 'SKIPPED_LIMIT' || p.status === 'SKIPPED_ENOUGH_LIKES' || p.status === 'SKIPPED_FILTER') skipped++;
       else ignored++;
     }
     return { ALL: list.length, CAUGHT: caught, SKIPPED: skipped, IGNORED: ignored };
@@ -173,7 +178,7 @@ export default function MonitorPostsPanel({ workerBaseUrl, monitorId, onQueueUrl
           {visible.map((entry) => {
             const d = describe(entry);
             const canBuff = !entry.task || ['FAILED', 'CANCELLED', 'STOPPED'].includes(entry.task.status);
-            const showBuff = canBuff && !entry.buffed && (entry.status === 'SKIPPED_LIMIT' || entry.status === 'BASELINE' || entry.status === 'OLD_POST' || entry.task);
+            const showBuff = canBuff && !entry.buffed && (entry.status === 'SKIPPED_LIMIT' || entry.status === 'SKIPPED_ENOUGH_LIKES' || entry.status === 'SKIPPED_FILTER' || entry.status === 'BASELINE' || entry.status === 'OLD_POST' || entry.task);
             const postedLabel = entry.publishedAt ? formatTime(entry.publishedAt) : (entry.postedTime || '');
             return (
               <div key={entry.normalizedUrl} className="px-3 py-2 flex items-center gap-3 text-xs">
@@ -185,7 +190,14 @@ export default function MonitorPostsPanel({ workerBaseUrl, monitorId, onQueueUrl
                   {postedLabel && <div className="text-[10px] text-slate-600">bắt {formatTime(entry.firstSeenAt)}</div>}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="text-slate-200 truncate">{entry.title || 'Bài viết Facebook'}</div>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="text-slate-200 truncate">{entry.title || 'Bài viết Facebook'}</div>
+                    {typeof entry.reactions === 'number' && entry.reactions > 0 && (
+                      <span className="shrink-0 text-[10px] px-1.5 py-px rounded bg-slate-800 text-slate-300 tabular-nums">
+                        👍 {entry.reactions}
+                      </span>
+                    )}
+                  </div>
                   <a href={entry.url} target="_blank" rel="noopener noreferrer" className="block truncate text-[11px] text-blue-400 hover:underline">
                     {shortUrl(entry.url)}
                   </a>

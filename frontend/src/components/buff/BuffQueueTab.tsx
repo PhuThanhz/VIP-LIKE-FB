@@ -44,6 +44,8 @@ import {
   SmileOutlined,
   UnorderedListOutlined,
   HistoryOutlined,
+  EditOutlined,
+  VerticalAlignTopOutlined,
 } from '@ant-design/icons';
 
 const { TextArea } = Input;
@@ -210,6 +212,12 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
   const [isSubmittingQuickAdd, setIsSubmittingQuickAdd] = useState(false);
   const [toppingUpPartial, setToppingUpPartial] = useState(false);
   const [resolvingReviewId, setResolvingReviewId] = useState<string | null>(null);
+  const [movingTopId, setMovingTopId] = useState<string | null>(null);
+  const [editingTask, setEditingTask] = useState<QueueTask | null>(null);
+  const [editTargetLikes, setEditTargetLikes] = useState<number | 'ALL'>(30);
+  const [editReactionType, setEditReactionType] = useState<string>('RANDOM_POSITIVE');
+  const [editDelayMinutes, setEditDelayMinutes] = useState<number>(0);
+  const [savingEditTask, setSavingEditTask] = useState(false);
 
   // Post detail modal
   const [detailModalTask, setDetailModalTask] = useState<QueueTask | null>(null);
@@ -394,6 +402,54 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
       message.error(err.response?.data?.error || err.message || 'Lỗi kết nối server');
     } finally {
       setResolvingReviewId(null);
+    }
+  };
+
+  const openQuickEditTask = (task: QueueTask) => {
+    setEditingTask(task);
+    setEditTargetLikes(task.targetLikes ?? 30);
+    setEditReactionType(task.reactionType || 'RANDOM_POSITIVE');
+    const remainMin = task.runAfter ? Math.max(0, Math.round((new Date(task.runAfter).getTime() - Date.now()) / 60000)) : 0;
+    setEditDelayMinutes(remainMin);
+  };
+
+  const handleSaveQuickEdit = async () => {
+    if (!editingTask) return;
+    setSavingEditTask(true);
+    try {
+      const res = await axios.post(`${workerBaseUrl}/api/buff-queue/update/${editingTask.id}`, {
+        targetLikes: editTargetLikes,
+        reactionType: editReactionType,
+        delayMinutes: editDelayMinutes,
+      });
+      if (res.data?.success) {
+        message.success('Đã cập nhật đơn trong hàng đợi!');
+        setEditingTask(null);
+        onRefresh();
+      } else {
+        message.error(res.data?.error || 'Không cập nhật được đơn');
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.error || err.message || 'Lỗi kết nối server');
+    } finally {
+      setSavingEditTask(false);
+    }
+  };
+
+  const handleMoveTop = async (id: string) => {
+    setMovingTopId(id);
+    try {
+      const res = await axios.post(`${workerBaseUrl}/api/buff-queue/move-top/${id}`);
+      if (res.data?.success) {
+        message.success('Đã đưa bài lên vị trí ưu tiên #1!');
+        onRefresh();
+      } else {
+        message.error(res.data?.error || 'Không đưa được lên đầu hàng');
+      }
+    } catch (err: any) {
+      message.error(err.response?.data?.error || err.message || 'Lỗi kết nối server');
+    } finally {
+      setMovingTopId(null);
     }
   };
 
@@ -787,17 +843,40 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
           )}
 
           {task.status === 'QUEUED' && (
-            <Tooltip title="Đưa lên đầu và chạy ngay">
-              <Button
-                size="small"
-                type="primary"
-                icon={<ThunderboltOutlined />}
-                onClick={() => onRunNow(task.id)}
-                className="text-xs px-2.5 bg-amber-600 hover:bg-amber-500 border-none font-semibold text-white shadow-sm flex items-center gap-1"
-              >
-                Chạy ngay
-              </Button>
-            </Tooltip>
+            <>
+              <Tooltip title="Đưa lên ưu tiên #1">
+                <Button
+                  size="small"
+                  loading={movingTopId === task.id}
+                  icon={<VerticalAlignTopOutlined />}
+                  onClick={() => handleMoveTop(task.id)}
+                  className="text-xs px-2 text-cyan-300 border-cyan-800/60 bg-cyan-950/30 hover:bg-cyan-900/50"
+                >
+                  #1
+                </Button>
+              </Tooltip>
+              <Tooltip title="Sửa nhanh số like, cảm xúc hoặc thời gian chờ">
+                <Button
+                  size="small"
+                  icon={<EditOutlined />}
+                  onClick={() => openQuickEditTask(task)}
+                  className="text-xs px-2 text-slate-300 border-slate-700 bg-slate-900/60 hover:bg-slate-800"
+                >
+                  Sửa
+                </Button>
+              </Tooltip>
+              <Tooltip title="Đưa lên đầu và chạy ngay">
+                <Button
+                  size="small"
+                  type="primary"
+                  icon={<ThunderboltOutlined />}
+                  onClick={() => onRunNow(task.id)}
+                  className="text-xs px-2.5 bg-amber-600 hover:bg-amber-500 border-none font-semibold text-white shadow-sm flex items-center gap-1"
+                >
+                  Chạy ngay
+                </Button>
+              </Tooltip>
+            </>
           )}
 
           {task.status === 'NEEDS_REVIEW' && (
@@ -1697,6 +1776,72 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             </span>
           </div>
         </div>
+      </Modal>
+
+      {/* Quick edit QUEUED task modal */}
+      <Modal
+        title={<span className="text-slate-100">Sửa nhanh đơn hàng chờ</span>}
+        open={Boolean(editingTask)}
+        onCancel={() => setEditingTask(null)}
+        onOk={handleSaveQuickEdit}
+        confirmLoading={savingEditTask}
+        okText="Lưu thay đổi"
+        cancelText="Hủy"
+        width={440}
+        className="dark-modal"
+      >
+        {editingTask && (
+          <div className="space-y-4 pt-2 text-slate-200">
+            <div className="text-[11px] text-slate-400 truncate bg-slate-900/70 px-3 py-2 rounded-lg border border-slate-800">
+              {editingTask.targetUrl}
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 mb-1.5 block">Số lượng Like / Tương tác</label>
+              <Select
+                value={editTargetLikes}
+                onChange={(v) => setEditTargetLikes(v)}
+                className="w-full"
+                options={[
+                  { value: 15, label: '15 likes' },
+                  { value: 30, label: '30 likes' },
+                  { value: 50, label: '50 likes' },
+                  { value: 80, label: '80 likes' },
+                  { value: 100, label: '100 likes' },
+                  { value: 150, label: '150 likes' },
+                  { value: 200, label: '200 likes' },
+                  { value: 'ALL', label: 'Tất cả Page' },
+                ]}
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 mb-1.5 block">Cảm xúc</label>
+              <Select
+                value={editReactionType}
+                onChange={(v) => setEditReactionType(v)}
+                className="w-full"
+                options={[
+                  { value: 'RANDOM_POSITIVE', label: 'Ngẫu nhiên (Like / Love / Care)' },
+                  { value: 'LIKE', label: 'Thích (Like)' },
+                  { value: 'LOVE', label: 'Yêu thích (Love)' },
+                  { value: 'CARE', label: 'Thương thương (Care)' },
+                  { value: 'HAHA', label: 'Haha' },
+                  { value: 'WOW', label: 'Wow' },
+                ]}
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 mb-1.5 block">Chờ thêm (phút, đặt 0 để sẵn sàng chạy ngay)</label>
+              <InputNumber
+                min={0}
+                max={240}
+                value={editDelayMinutes}
+                onChange={(v) => setEditDelayMinutes(Number(v) || 0)}
+                addonAfter="phút"
+                className="w-full"
+              />
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

@@ -56,6 +56,8 @@ const DEFAULT_SETTINGS = {
   lastDailyReportDate: '',
   // Allow /status /stop /resume commands to the bot (only from the configured Chat ID)
   telegramCommands: true,
+  // Auto-topup PARTIAL tasks ~10 minutes after completion (once per task) if eligible
+  autoTopUpPartial: false,
   maxDailyPageActions: 25,
   // Auto-buff posts the app just published (Fanpage / Group), rotating pages across every via
   autoBuffOwnPosts: false,
@@ -313,7 +315,7 @@ async function flushDigest() {
   const items = pendingDigest;
   pendingDigest = [];
   if (items.length === 1) {
-    await sendTelegramMessage(items[0].text);
+    await sendTelegramMessage(items[0].text, 'HTML', items[0].replyMarkup || null);
     return;
   }
 
@@ -358,24 +360,42 @@ async function notifyViaDead(viaInfo = {}, error = '') {
 }
 
 // 2. HUNTER NEW POST NOTIFICATION
-async function notifyPostHunted({ targetName, targetUrl, postUrl, delayMinutes, targetLikes }) {
+async function notifyPostHunted({ targetName, targetUrl, postUrl, delayMinutes, targetLikes, existingReactions = null, taskId = null }) {
   const settings = loadSettings();
   if (!settings.notifyOnHunter) return;
 
   const now = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
   const msg = [
-    `🎯 <b>[HUNTER: NEW POST DETECTED]</b>`,
+    `🎯 <b>[HUNTER: BÀI MỚI PHÁT HIỆN]</b>`,
     `━━━━━━━━━━━━━━━━━━`,
-    `📌 <b>Target:</b> ${targetName || 'Fanpage/Group'}`,
-    `🔗 <b>Post link:</b> <a href="${postUrl}">${postUrl}</a>`,
-    `⚡ <b>Buff target:</b> ${targetLikes === 'ALL' ? 'rotating pages (per-post limit)' : `${targetLikes || 30} likes & engagements`}`,
-    `⏳ <b>Natural wait:</b> ${delayMinutes || 3} minutes before starting`,
-    `⏰ <b>Detected at:</b> ${now}`,
+    `📌 <b>Nguồn:</b> ${targetName || 'Fanpage/Group'}`,
+    `🔗 <b>Link bài:</b> <a href="${postUrl}">${postUrl}</a>`,
+    Number.isFinite(existingReactions) && existingReactions > 0
+      ? `👍 <b>Like hiện có trên bài:</b> ${existingReactions}`
+      : '',
+    `⚡ <b>Mục tiêu buff:</b> ${targetLikes === 'ALL' ? 'xoay vòng toàn bộ Page' : `${targetLikes || 30} like & tương tác`}`,
+    `⏳ <b>Chờ tự nhiên:</b> ${Number(delayMinutes) || 0} phút trước khi chạy`,
+    `⏰ <b>Phát hiện lúc:</b> ${now}`,
     `━━━━━━━━━━━━━━━━━━`,
-    `🤖 <i>Added to the Auto Buff Queue automatically!</i>`,
-  ].join('\n');
+    `🤖 <i>Đã tự động đưa vào Hàng chờ! Bấm nút bên dưới nếu muốn bỏ qua hoặc chạy ngay:</i>`,
+  ].filter(Boolean).join('\n');
 
-  return sendAlert(msg);
+  const safeTaskId = taskId ? String(taskId).slice(0, 56) : '';
+  const replyMarkup = safeTaskId
+    ? {
+        inline_keyboard: [
+          [
+            { text: '⏭️ Bỏ qua bài này', callback_data: `hskip:${safeTaskId}` },
+            { text: '⚡ Buff ngay', callback_data: `hrun:${safeTaskId}` },
+          ],
+        ],
+      }
+    : null;
+
+  if (!isQuietNow(settings)) {
+    return sendTelegramMessage(msg, 'HTML', replyMarkup);
+  }
+  return sendAlert(msg, { replyMarkup });
 }
 
 // 3. CAMPAIGN COMPLETE NOTIFICATION
@@ -607,7 +627,7 @@ async function notifyQueueTrouble({ consecutiveFailures = 0, lastError = '', las
 // ---------------------------------------------------------------------------
 let commandListenerStarted = false;
 
-function startCommandListener({ getStatusText, onBuffRequested, getPagesStats } = {}) {
+function startCommandListener({ getStatusText, onBuffRequested, getPagesStats, onHunterSkip, onHunterRunNow } = {}) {
   if (commandListenerStarted) return;
   commandListenerStarted = true;
 
@@ -650,7 +670,7 @@ function startCommandListener({ getStatusText, onBuffRequested, getPagesStats } 
             if (u.callback_query) {
               const cq = u.callback_query;
               if (String(cq.from?.id) === String(st.telegramChatId)) {
-                await handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPagesStats });
+                await handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPagesStats, onHunterSkip, onHunterRunNow });
               }
             }
           }
@@ -813,7 +833,7 @@ async function handleIncomingMessage(text, { getStatusText, onBuffRequested, get
   }
 }
 
-async function handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPagesStats }) {
+async function handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPagesStats, onHunterSkip, onHunterRunNow }) {
   const data = String(cq.data || '');
   await answerCallbackQuery(cq.id, 'Command received!');
 
@@ -890,6 +910,22 @@ async function handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPage
         allowRebuff: true,
       });
     }
+  }
+
+  if (data.startsWith('hskip:')) {
+    const taskId = data.slice('hskip:'.length).trim();
+    if (typeof onHunterSkip === 'function' && taskId) {
+      return onHunterSkip(taskId);
+    }
+    return sendTelegramMessage('⚠️ Chưa hỗ trợ bỏ qua nhanh bài này.');
+  }
+
+  if (data.startsWith('hrun:')) {
+    const taskId = data.slice('hrun:'.length).trim();
+    if (typeof onHunterRunNow === 'function' && taskId) {
+      return onHunterRunNow(taskId);
+    }
+    return sendTelegramMessage('⚠️ Chưa hỗ trợ chạy ngay bài này.');
   }
 
   if (data === 'cancel_buff') {

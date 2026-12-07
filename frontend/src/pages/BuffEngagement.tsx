@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import {
   Button,
   Tabs,
@@ -58,6 +58,7 @@ export interface BuffEngagementProps {
 }
 
 export default function BuffEngagement(props: BuffEngagementProps = {}) {
+  const [capacityModalOpen, setCapacityModalOpen] = useState(false);
   const controller = useBuffEngagementController(props);
   const {
     message,
@@ -355,6 +356,24 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                 <span className="text-slate-300 tabular-nums">{scannedPages.length} Page</span>
               </button>
             </Tooltip>
+            {bmOverview?.bmHealth && typeof bmOverview.bmHealth.remainingDailyActions === 'number' && (
+              <Tooltip title="Xem công suất lượt like còn lại hôm nay & danh sách Page cách ly/lỗi">
+                <button
+                  type="button"
+                  onClick={() => setCapacityModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] hover:border-white/[0.16] text-xs font-medium transition-all cursor-pointer"
+                >
+                  <span className="text-cyan-300 tabular-nums">
+                    Còn {bmOverview.bmHealth.remainingDailyActions.toLocaleString('vi-VN')} lượt
+                  </span>
+                  {(bmOverview.bmHealth.totalQuarantinedPages || 0) > 0 && (
+                    <span className="text-amber-400 tabular-nums">
+                      · {bmOverview.bmHealth.totalQuarantinedPages} cách ly
+                    </span>
+                  )}
+                </button>
+              </Tooltip>
+            )}
             {isAnyBuffRunning && !bmOverview?.system?.isEmergencyStopped && emergencyStopButton}
           </div>
         </div>
@@ -520,6 +539,7 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                   onTogglePostHunterPaused={handleTogglePostHunterPaused}
                   autoBuffOwnPosts={Boolean(bmOverview?.system?.autoBuffOwnPosts)}
                   maxPagesPerPost={Number(bmOverview?.system?.maxPagesPerPost) || 60}
+                  bmOverview={bmOverview}
                   onRefresh={fetchBuffMonitors}
                   onAdd={(url) => handleOpenAddMonitorModal(undefined, url)}
                   onEdit={(m) => handleOpenAddMonitorModal(m as any)}
@@ -699,6 +719,98 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
           />
         )}
       </Suspense>
+
+      <Modal
+        open={capacityModalOpen}
+        onCancel={() => setCapacityModalOpen(false)}
+        title={<span className="text-slate-100">Công suất Page hôm nay &amp; Page lỗi / cách ly</span>}
+        footer={[
+          <Button key="via" onClick={() => { setCapacityModalOpen(false); setActiveTabKey('via-management'); }}>
+            Mở quản lý Via &amp; Fanpage
+          </Button>,
+          <Button key="close" type="primary" onClick={() => setCapacityModalOpen(false)}>
+            Đóng
+          </Button>,
+        ]}
+        width={680}
+        className="dark-modal"
+      >
+        {bmOverview?.bmHealth ? (
+          <div className="space-y-4 pt-1 text-slate-200 text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
+                <div className="text-[11px] text-slate-400">Lượt còn lại hôm nay</div>
+                <div className="text-lg font-semibold text-cyan-300 tabular-nums mt-0.5">
+                  {(bmOverview.bmHealth.remainingDailyActions ?? 0).toLocaleString('vi-VN')}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  / {(bmOverview.bmHealth.totalDailyCapacity ?? 0).toLocaleString('vi-VN')} tổng lượt
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
+                <div className="text-[11px] text-slate-400">Đã dùng hôm nay</div>
+                <div className="text-lg font-semibold text-slate-100 tabular-nums mt-0.5">
+                  {(bmOverview.bmHealth.usedDailyActions ?? 0).toLocaleString('vi-VN')}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Tối đa {bmOverview.bmHealth.dailyGovernorLimitPerPage || 25} lượt / Page
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
+                <div className="text-[11px] text-slate-400">Page đã chạm trần ngày</div>
+                <div className="text-lg font-semibold text-amber-300 tabular-nums mt-0.5">
+                  {bmOverview.bmHealth.exhaustedPagesCount ?? 0}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  Trên tổng {bmOverview.bmHealth.liveUniquePagesCount ?? 0} Page live
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
+                <div className="text-[11px] text-slate-400">Page đang cách ly</div>
+                <div className="text-lg font-semibold text-rose-300 tabular-nums mt-0.5">
+                  {bmOverview.bmHealth.totalQuarantinedPages ?? 0}
+                </div>
+                <div className="text-[10px] text-slate-500">Tự loại khỏi lượt buff</div>
+              </div>
+            </div>
+
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {(bmOverview.bmHealth.vias || []).map((v: any) => (
+                <div key={v.uid} className="p-3 rounded-lg bg-slate-900/50 border border-slate-800 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="font-semibold text-slate-100">
+                      {v.displayName || v.viaName || v.uid}{' '}
+                      <span className="text-[11px] font-normal text-slate-500">({v.tokenStatus || 'OK'})</span>
+                    </div>
+                    <div className="flex items-center gap-3 text-[11px] tabular-nums">
+                      <span className="text-slate-300">{v.usablePages ?? 0} Page</span>
+                      <span className="text-cyan-300">Còn {(v.remainingActionsToday ?? 0).toLocaleString('vi-VN')} lượt</span>
+                      {(v.quarantinedPages || 0) > 0 && (
+                        <span className="text-amber-400">{v.quarantinedPages} cách ly</span>
+                      )}
+                    </div>
+                  </div>
+                  {Array.isArray(v.quarantinedDetails) && v.quarantinedDetails.length > 0 && (
+                    <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
+                      <div className="text-[11px] text-amber-300/90">Page lỗi / bị cách ly gần đây:</div>
+                      <div className="max-h-24 overflow-y-auto space-y-0.5">
+                        {v.quarantinedDetails.map((qp: any) => (
+                          <div key={qp.pageId} className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                            <span className="truncate">{qp.pageName} ({qp.pageId})</span>
+                            <span className="text-slate-500 shrink-0 truncate max-w-[220px]">{qp.reason}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="py-6 text-center text-xs text-slate-400">Chưa có dữ liệu công suất Via.</div>
+        )}
+      </Modal>
 
 
     </div>

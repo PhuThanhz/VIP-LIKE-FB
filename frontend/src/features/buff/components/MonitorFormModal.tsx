@@ -55,6 +55,10 @@ export default function MonitorFormModal({
   const [monExpiryDays, setMonExpiryDays] = useState<number>(30);
   const [spintaxSampleOutputs, setSpintaxSampleOutputs] = useState<string[]>([]);
   const [monShowAdvanced, setMonShowAdvanced] = useState<boolean>(false);
+  const [monMaxExistingReactions, setMonMaxExistingReactions] = useState<number>(0);
+  const [monSmartTarget, setMonSmartTarget] = useState<boolean>(false);
+  const [monIncludeKeywords, setMonIncludeKeywords] = useState<string>('');
+  const [monExcludeKeywords, setMonExcludeKeywords] = useState<string>('');
   const [savedCommentTemplates, setSavedCommentTemplates] = useState<Array<{ id: string; name: string; lines: string[] }>>([]);
 
   useEffect(() => {
@@ -87,6 +91,18 @@ export default function MonitorFormModal({
       setMonVariancePercent(editing.buffConfig?.variancePercent ?? 10);
       setMonEnableDripFeed(Boolean(editing.buffConfig?.enableDripFeed));
       setMonDripDurationMinutes(editing.buffConfig?.dripDurationMinutes || 20);
+      setMonMaxExistingReactions(Number(editing.buffConfig?.maxExistingReactions) || 0);
+      setMonSmartTarget(Boolean(editing.buffConfig?.smartTarget));
+      setMonIncludeKeywords(
+        Array.isArray(editing.buffConfig?.includeKeywords)
+          ? editing.buffConfig.includeKeywords.join(', ')
+          : String((editing.buffConfig as any)?.includeKeywords || '')
+      );
+      setMonExcludeKeywords(
+        Array.isArray(editing.buffConfig?.excludeKeywords)
+          ? editing.buffConfig.excludeKeywords.join(', ')
+          : String((editing.buffConfig as any)?.excludeKeywords || '')
+      );
       const remainingDays = (editing as any).expiresAt
         ? Math.max(1, Math.round((new Date((editing as any).expiresAt).getTime() - Date.now()) / (24 * 3600 * 1000)))
         : 30;
@@ -109,6 +125,10 @@ export default function MonitorFormModal({
       setMonVariancePercent(10);
       setMonEnableDripFeed(false);
       setMonDripDurationMinutes(20);
+      setMonMaxExistingReactions(0);
+      setMonSmartTarget(false);
+      setMonIncludeKeywords('');
+      setMonExcludeKeywords('');
       setMonExpiryDays(30);
     }
     setSpintaxSampleOutputs([]);
@@ -139,6 +159,10 @@ export default function MonitorFormModal({
         targetLikes: monTargetLikes,
         variancePercent: monVariancePercent,
         maxPostsPerDay: monMaxPostsPerDay,
+        maxExistingReactions: monMaxExistingReactions || 0,
+        smartTarget: monSmartTarget,
+        includeKeywords: monIncludeKeywords.split(/[,\r\n;]+/).map((s) => s.trim()).filter(Boolean),
+        excludeKeywords: monExcludeKeywords.split(/[,\r\n;]+/).map((s) => s.trim()).filter(Boolean),
         enableDripFeed: monEnableDripFeed,
         dripDurationMinutes: monDripDurationMinutes,
         reactionType: monReaction,
@@ -423,6 +447,30 @@ export default function MonitorFormModal({
         <section className="divide-y divide-slate-800 border-y border-slate-800">
           <div className="flex items-center justify-between gap-3 py-3">
             <div>
+              <div className="text-sm text-slate-200">Mục tiêu thông minh (Smart Target)</div>
+              <div className="text-[11px] text-slate-500">Chỉ buff phần like còn thiếu để đủ KPI (bỏ qua nếu bài đã đủ like)</div>
+            </div>
+            <Switch checked={monSmartTarget} onChange={setMonSmartTarget} />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 py-3">
+            <div>
+              <div className="text-sm text-slate-200">Bỏ qua bài đã đủ like</div>
+              <div className="text-[11px] text-slate-500">Để 0 nếu không giới hạn; VD nhập 50 sẽ bỏ qua bài đã có ≥ 50 like</div>
+            </div>
+            <InputNumber
+              size="small"
+              min={0}
+              max={100000}
+              value={monMaxExistingReactions}
+              onChange={(v) => setMonMaxExistingReactions(Number(v) || 0)}
+              addonAfter="like"
+              className="w-28"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-3 py-3">
+            <div>
               <div className="text-sm text-slate-200">Nhỏ giọt like</div>
               <div className="text-[11px] text-slate-500">Like tăng dần như người thật</div>
             </div>
@@ -530,42 +578,64 @@ export default function MonitorFormModal({
             )}
           </button>
           {monShowAdvanced && (
-            <div className="grid grid-cols-3 gap-3 mt-3">
-              <div>
-                <label className="text-xs text-slate-400 mb-1 block">Quét mỗi</label>
-                <Select
-                  value={monInterval}
-                  onChange={(val) => setMonInterval(val)}
-                  className="w-full"
-                  options={[5, 10, 15, 30, 60].map((m) => ({ value: m, label: `${m} phút` }))}
-                />
+            <div className="space-y-3 mt-3">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400 mb-1 block">Quét mỗi</label>
+                  <Select
+                    value={monInterval}
+                    onChange={(val) => setMonInterval(val)}
+                    className="w-full"
+                    options={[5, 10, 15, 30, 60].map((m) => ({ value: m, label: `${m} phút` }))}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 mb-1 block">Dao động số like</label>
+                  <Select
+                    value={monVariancePercent}
+                    onChange={(v) => setMonVariancePercent(v)}
+                    className="w-full"
+                    options={[
+                      { value: 0, label: 'Không' },
+                      { value: 5, label: '±5%' },
+                      { value: 10, label: '±10%' },
+                      { value: 15, label: '±15%' },
+                      { value: 20, label: '±20%' },
+                    ]}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 mb-1 block">Via thực hiện</label>
+                  <Select
+                    value={monViaMode}
+                    onChange={(val) => setMonViaMode(val)}
+                    className="w-full"
+                    options={[
+                      { value: 'ALL_VIAS', label: 'Tất cả via live' },
+                      { value: 'CUSTOM', label: 'Via đầu tiên' },
+                    ]}
+                  />
+                </div>
               </div>
-              <div>
-                <label className="text-xs text-slate-400 mb-1 block">Dao động số like</label>
-                <Select
-                  value={monVariancePercent}
-                  onChange={(v) => setMonVariancePercent(v)}
-                  className="w-full"
-                  options={[
-                    { value: 0, label: 'Không' },
-                    { value: 5, label: '±5%' },
-                    { value: 10, label: '±10%' },
-                    { value: 15, label: '±15%' },
-                    { value: 20, label: '±20%' },
-                  ]}
-                />
-              </div>
-              <div>
-                <label className="text-xs text-slate-400 mb-1 block">Via thực hiện</label>
-                <Select
-                  value={monViaMode}
-                  onChange={(val) => setMonViaMode(val)}
-                  className="w-full"
-                  options={[
-                    { value: 'ALL_VIAS', label: 'Tất cả via live' },
-                    { value: 'CUSTOM', label: 'Via đầu tiên' },
-                  ]}
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs text-slate-400 mb-1 block">Chỉ buff bài chứa từ khóa</label>
+                  <Input
+                    size="small"
+                    placeholder="VD: khai trương, ưu đãi (cách bởi dấu phẩy)"
+                    value={monIncludeKeywords}
+                    onChange={(e) => setMonIncludeKeywords(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs text-slate-400 mb-1 block">Loại trừ bài chứa từ khóa</label>
+                  <Input
+                    size="small"
+                    placeholder="VD: livestream, tuyển dụng, minigame"
+                    value={monExcludeKeywords}
+                    onChange={(e) => setMonExcludeKeywords(e.target.value)}
+                  />
+                </div>
               </div>
             </div>
           )}

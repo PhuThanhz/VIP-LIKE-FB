@@ -29,6 +29,10 @@ export interface HunterMonitor {
     targetLikes: number | 'ALL';
     variancePercent?: number;
     maxPostsPerDay?: number;
+    maxExistingReactions?: number;
+    smartTarget?: boolean;
+    includeKeywords?: string[];
+    excludeKeywords?: string[];
     enableDripFeed?: boolean;
     dripDurationMinutes?: number;
     reactionType: string;
@@ -56,6 +60,7 @@ interface PostHunterTabProps {
   onTogglePostHunterPaused?: (paused: boolean) => Promise<void> | void;
   autoBuffOwnPosts: boolean;
   maxPagesPerPost: number;
+  bmOverview?: any;
   onRefresh: () => void;
   onAdd: (prefillUrl?: string) => void;
   onEdit: (monitor: HunterMonitor) => void;
@@ -151,6 +156,7 @@ export default function PostHunterTab({
   onTogglePostHunterPaused,
   autoBuffOwnPosts,
   maxPagesPerPost,
+  bmOverview,
   onRefresh,
   onAdd,
   onEdit,
@@ -313,6 +319,20 @@ export default function PostHunterTab({
                 <span className="text-[10px] font-medium px-1.5 py-px rounded bg-sky-500/10 text-sky-300 border border-sky-500/20">
                   {mon.customerTag}
                 </span>
+              )}
+              {(mon.buffConfig?.smartTarget || Number(mon.buffConfig?.maxExistingReactions) > 0 || (mon.buffConfig?.includeKeywords?.length || 0) > 0 || (mon.buffConfig?.excludeKeywords?.length || 0) > 0) && (
+                <Tooltip
+                  title={[
+                    mon.buffConfig?.smartTarget ? 'Tự bù cho đủ mục tiêu like' : null,
+                    Number(mon.buffConfig?.maxExistingReactions) > 0 ? `Bỏ qua nếu bài ≥ ${mon.buffConfig.maxExistingReactions} like` : null,
+                    mon.buffConfig?.includeKeywords?.length ? `Chỉ bắt: ${mon.buffConfig.includeKeywords.join(', ')}` : null,
+                    mon.buffConfig?.excludeKeywords?.length ? `Loại trừ: ${mon.buffConfig.excludeKeywords.join(', ')}` : null,
+                  ].filter(Boolean).join(' · ')}
+                >
+                  <span className="text-[10px] font-medium px-1.5 py-px rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                    Lọc thông minh
+                  </span>
+                </Tooltip>
               )}
             </div>
             {mon.lastScanError && (
@@ -544,6 +564,31 @@ export default function PostHunterTab({
             Đang tạm dừng: không quét bài mới. Đơn thủ công trong Hàng đợi vẫn chạy.
           </div>
         )}
+
+        {(() => {
+          const remainingCap = bmOverview?.bmHealth?.remainingDailyActions;
+          const totalCap = bmOverview?.bmHealth?.totalDailyCapacity;
+          if (typeof remainingCap !== 'number' || typeof totalCap !== 'number' || totalCap <= 0) return null;
+          const estimatedDemand = monitors
+            .filter((m) => m.status === 'ACTIVE')
+            .reduce((sum, m) => {
+              const target = m.buffConfig?.targetLikes === 'ALL' ? maxPagesPerPost : (Number(m.buffConfig?.targetLikes) || 30);
+              const maxPosts = Number(m.buffConfig?.maxPostsPerDay) || 5;
+              const remainingPostsToday = Math.max(0, maxPosts - (m.dailyPostsCount || 0));
+              return sum + target * remainingPostsToday;
+            }, 0);
+          if (estimatedDemand <= remainingCap) return null;
+          return (
+            <div className="px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center justify-between gap-2 flex-wrap">
+              <span>
+                ⚠️ <b>Cảnh báo công suất hôm nay:</b> các monitor đang bật có thể cần tối đa{' '}
+                <b className="tabular-nums">{estimatedDemand.toLocaleString('vi-VN')}</b> lượt like, trong khi toàn bộ Page còn{' '}
+                <b className="tabular-nums">{remainingCap.toLocaleString('vi-VN')}</b> / {totalCap.toLocaleString('vi-VN')} lượt hôm nay.
+              </span>
+              <span className="text-[11px] text-amber-300/80">Nên thêm Via hoặc giảm số bài/ngày nếu cần đủ KPI.</span>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Monitor list */}

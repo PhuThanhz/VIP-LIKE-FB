@@ -144,7 +144,7 @@ function parseCookieString(cookieStr, domain = '.facebook.com') {
           })
           .filter((c) => c.name && c.value);
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   // 2. Regular cookie string format
@@ -321,8 +321,8 @@ function recordPageSwitchOutcome(uid, pageId, success, errorCode = '') {
           'VERIFIED',
           1,
           'Identity switch verified successfully'
-        ).catch(() => {});
-      } catch (_) {}
+        ).catch(() => { });
+      } catch (_) { }
     }
     return { quarantined: false };
   }
@@ -356,8 +356,8 @@ function recordPageSwitchOutcome(uid, pageId, success, errorCode = '') {
         'UNSWITCHABLE',
         0,
         reason
-      ).catch(() => {});
-    } catch (_) {}
+      ).catch(() => { });
+    } catch (_) { }
     return { quarantined: true, reason };
   }
 
@@ -820,7 +820,7 @@ async function mergeCachedAndDbPages(uid, viaName = '') {
     } else if (cached.length !== beforeJunkLen) {
       setCachedPages(uidKey, cached, viaName, true);
     }
-  } catch (_) {}
+  } catch (_) { }
   return cached;
 }
 
@@ -1627,8 +1627,8 @@ function registerLightweightTabRoutes(tab) {
   // Skip redundant per-tab route hooks when parent context already blocks images/media/trackers globally
   const hasContextRoutes = Boolean(typeof tab.context === 'function' && tab.context()?._hasResourceOptimization);
   if (hasContextRoutes) return;
-  tab.route('**/*.{png,jpg,jpeg,webp,gif,avif,ico,mp4,mov,m4v,avi,webm,m3u8,ts,woff,woff2,ttf,otf}', (route) => route.abort()).catch(() => {});
-  tab.route('**/*{google-analytics,doubleclick}*', (route) => route.abort()).catch(() => {});
+  tab.route('**/*.{png,jpg,jpeg,webp,gif,avif,ico,mp4,mov,m4v,avi,webm,m3u8,ts,woff,woff2,ttf,otf}', (route) => route.abort()).catch(() => { });
+  tab.route('**/*{google-analytics,doubleclick}*', (route) => route.abort()).catch(() => { });
 }
 
 /** Keeps the Tab open and healthy, automatically closing crashed/hung tabs and opening a new one */
@@ -1662,7 +1662,7 @@ async function ensureTabHealthy(context, currentTab, trackedTabs = null) {
   if (currentTab) {
     if (trackedTabs) trackedTabs.delete(currentTab);
     if (!currentTab.isClosed()) {
-      await currentTab.close().catch(() => {});
+      await currentTab.close().catch(() => { });
     }
   }
 
@@ -1695,7 +1695,7 @@ async function recycleHealthyTab(context, currentTab, trackedTabs = null) {
   if (currentTab) {
     if (trackedTabs) trackedTabs.delete(currentTab);
     if (!currentTab.isClosed()) {
-      await currentTab.close().catch(() => {});
+      await currentTab.close().catch(() => { });
     }
   }
   return ensureTabHealthy(context, null, trackedTabs);
@@ -1867,7 +1867,7 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
                 input.dispatchEvent(new Event('input', { bubbles: true }));
                 input.dispatchEvent(new Event('change', { bubbles: true }));
               }
-            }, targetName).catch(() => {});
+            }, targetName).catch(() => { });
             await tab.waitForTimeout(250);
 
             pageItem = activeDlg.locator('div[role="button"], div[role="listitem"]').filter({ hasText: targetName }).first();
@@ -1884,7 +1884,7 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
             await activeDlg.evaluate((dlg) => {
               const scrollable = dlg.querySelector('div[style*="overflow"], [role="list"]') || dlg;
               scrollable.scrollTop += 500;
-            }).catch(() => {});
+            }).catch(() => { });
             await tab.waitForTimeout(180);
 
             pageItem = activeDlg.locator('div[role="button"], div[role="listitem"]').filter({ hasText: targetName }).first();
@@ -1898,7 +1898,7 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
               'div[role="button"]:has-text("Xem thêm"), div[role="button"]:has-text("See more")'
             ).first();
             if (await waitVisible(seeMoreBtn, 200)) {
-              await seeMoreBtn.click({ force: true }).catch(() => {});
+              await seeMoreBtn.click({ force: true }).catch(() => { });
             }
           }
         }
@@ -1907,7 +1907,7 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
           await tab.waitForFunction(() => {
             const text = document.body ? document.body.innerText : '';
             return !text.includes('Đang chuyển sang') && !text.includes('Switching to');
-          }, { timeout: 8000 }).catch(() => {});
+          }, { timeout: 8000 }).catch(() => { });
           await tab.waitForTimeout(250);
         }
       }
@@ -1964,7 +1964,7 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
 
       if (switchBtn) {
         await switchBtn.click().catch(async () => {
-          await switchBtn.click({ force: true }).catch(() => {});
+          await switchBtn.click({ force: true }).catch(() => { });
         });
         await tab.waitForTimeout(250);
 
@@ -1990,7 +1990,7 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
           ).last();
           if (await waitVisible(modalConfirm, 2000)) {
             await modalConfirm.click().catch(async () => {
-              await modalConfirm.click({ force: true }).catch(() => {});
+              await modalConfirm.click({ force: true }).catch(() => { });
             });
           }
         }
@@ -2018,7 +2018,7 @@ async function switchTabIdentity(tab, context, pageInfo, uid, workerTag = '', op
     await tab.waitForFunction(() => {
       const text = document.body ? document.body.innerText : '';
       return !text.includes('Đang chuyển sang') && !text.includes('Switching to');
-    }, { timeout: 8000 }).catch(() => {});
+    }, { timeout: 8000 }).catch(() => { });
     await Promise.race([
       tab.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 1500 }),
       tab.waitForTimeout(150),
@@ -2200,9 +2200,9 @@ async function executePageInteraction({
         commentStatus: 'SKIPPED',
         shareStatus: 'SKIPPED',
         message: 'Skipped because the KPI target was reached',
-    },
-  };
-}
+      },
+    };
+  }
 
   // STEP 0: CHECK FOR LOGOUT / EXPIRED COOKIE ON THE TAB
   const isLoginPageOnTab = await tab.evaluate(() => {
@@ -2345,13 +2345,13 @@ async function executePageInteraction({
               'div[role="dialog"] div[role="button"]:has-text("See more pages")'
             ).first();
             if (await waitVisible(seeMoreVoice, 350)) {
-              await seeMoreVoice.click({ force: true }).catch(() => {});
+              await seeMoreVoice.click({ force: true }).catch(() => { });
               await tab.waitForTimeout(450);
             } else {
               await tab.evaluate(() => {
                 const scrollable = document.querySelector('div[role="dialog"] [role="list"], div[role="dialog"] div[style*="overflow"]');
                 if (scrollable) scrollable.scrollBy(0, 600);
-              }).catch(() => {});
+              }).catch(() => { });
             }
 
             const retryOpt = tab.locator(voiceItemSel).first();
@@ -2575,7 +2575,7 @@ async function executePageInteraction({
             const iUserCookie = ctxCookies.find((c) => c.name === 'i_user')?.value || '';
             if (iUserCookie === String(pageInfo.id)) {
               console.log(`[FB-Buff]${workerTag} 🔄 Cookie is on Page "${pageInfo.name}" (${pageInfo.id}) but the stale DOM still says "${currentActor.name}", reloading the post to sync...`);
-              await tab.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+              await tab.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => { });
               await tab.waitForTimeout(800);
               currentActor = await getCurrentActor(tab);
               isMatched = Boolean(currentActor && (
@@ -3179,10 +3179,10 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
     results.stopped = true;
     globalStopTriggered = true;
     for (const t of trackedTabs) {
-      try { t.close().catch(() => {}); } catch (_) {}
+      try { t.close().catch(() => { }); } catch (_) { }
     }
     for (const c of trackedContexts) {
-      try { c.close().catch(() => {}); } catch (_) {}
+      try { c.close().catch(() => { }); } catch (_) { }
     }
   };
   if (signal) {
@@ -3346,7 +3346,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           }
           try {
             options.touch?.() || options.fence?.touch?.() || options.fence?.heartbeat?.();
-          } catch (_) {}
+          } catch (_) { }
           console.log(`[FB-Buff]${workerTag} [${i + 1}/${workerPages.length}] ⚡ Engaging as Page: "${pageInfo.name}" (ID: ${pageInfo.id})...`);
 
           if (typeof onProgress === 'function') {
@@ -3565,7 +3565,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           if (i > 0 && i % 20 === 0 && i < workerPages.length - 1) {
             try {
               workerTab = await recycleHealthyTab(workerContext, workerTab, trackedTabs);
-            } catch (_) {}
+            } catch (_) { }
           }
 
           // Optimal delay between pages
@@ -3578,7 +3578,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
       } finally {
         if (workerContext) {
           trackedContexts.delete(workerContext);
-          await workerContext.close().catch(() => {});
+          await workerContext.close().catch(() => { });
         }
       }
     };
@@ -3586,7 +3586,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
     try {
       await Promise.all(chunks.map((chunk) => runWorker(chunk)));
     } finally {
-      if (browser) await browser.close().catch(() => {});
+      if (browser) await browser.close().catch(() => { });
     }
   } else {
     // ========================================================
@@ -3638,7 +3638,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           proxy: baseProxy ? { server: baseProxy.server, username: baseProxy.username, password: baseProxy.password } : undefined,
         });
       } catch (e) {
-        await browser.close().catch(() => {});
+        await browser.close().catch(() => { });
         throw e;
       }
     }
@@ -3772,1218 +3772,1276 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
           shouldStop: () => isStopRequested() || (effectiveKpi > 0 && results.success >= effectiveKpi),
           reserveKpiSlot,
         });
-          if (voiceSwitchMissed) {
-            consecutiveVoiceMisses++;
-            if (consecutiveVoiceMisses === 3) {
-              console.log('[FB-Buff] ⚡ Fast-Switch missed 3 times in a row (large Page list) — switching directly via profile.php for faster turns.');
-            }
-          } else {
-            consecutiveVoiceMisses = 0;
+        if (voiceSwitchMissed) {
+          consecutiveVoiceMisses++;
+          if (consecutiveVoiceMisses === 3) {
+            console.log('[FB-Buff] ⚡ Fast-Switch missed 3 times in a row (large Page list) — switching directly via profile.php for faster turns.');
           }
+        } else {
+          consecutiveVoiceMisses = 0;
+        }
 
-          if (tabCrashed) {
-            try {
-              tab = await recycleHealthyTab(context, tab, trackedTabs);
-            } catch (tErr) {
-              results.stopped = true;
-              results.failed++;
-              results.details.push(resultItem);
-              console.error(`[FB-Buff] 🛑 Could not recover the tab after a crash: ${tErr.message}`);
-              break;
-            }
-          }
-
-          if (browserDead) {
+        if (tabCrashed) {
+          try {
+            tab = await recycleHealthyTab(context, tab, trackedTabs);
+          } catch (tErr) {
             results.stopped = true;
             results.failed++;
             results.details.push(resultItem);
-            console.error('[FB-Buff] 🛑 The Chromium browser was closed or lost its connection! Stopping the task now.');
+            console.error(`[FB-Buff] 🛑 Could not recover the tab after a crash: ${tErr.message}`);
             break;
           }
+        }
 
-          if (cookieDead) {
-            results.stopped = true;
-            results.cookieDead = true;
-            results.deadViaUid = uid;
-            results.isCheckpoint = isCheckpoint;
-            results.isExpired = isExpired;
-            results.deadReason = deadReason;
-            results.failed++;
-            results.details.push(resultItem);
-            console.error(`[FB-Buff] 🚨 VIA COOKIE EXPIRED / CHECKPOINT DETECTED (${deadReason})! Stopping the task now.`);
-            if (typeof onProgress === 'function') {
-              onProgress({
-                type: 'COOKIE_EXPIRED',
-                uid,
-                isCheckpoint,
-                isExpired,
-                message: deadReason,
-                pageId: pageInfo.id,
-                pageName: pageInfo.name,
-              });
-              onProgress({
-                type: 'PAGE_FINISH',
-                index: i,
-                total: pages.length,
-                ...resultItem,
-                percent: Math.round((completedCount / pages.length) * 100),
-                workerId: 1,
-              });
-            }
-            break;
-          }
-
-          if (actionBlocked || automatedWarning) {
-            // Don't stop everything — just skip this page and continue with the next
-            // But if blocked >= 3 times in a row (or an automated warning appears), stop to protect the Via
-            results.consecutiveBlocks = (results.consecutiveBlocks || 0) + 1;
-            results.failed++;
-            results.details.push(resultItem);
-            console.warn(`[FB-Buff] ⚠️ Page "${pageInfo.name}" hit ${automatedWarning ? 'an AUTOMATED BEHAVIOR WARNING' : 'Action Blocked'} (${results.consecutiveBlocks} in a row). Skipping to the next page...`);
-            if (typeof onProgress === 'function') {
-              onProgress({
-                type: 'PAGE_FINISH',
-                index: i,
-                total: pages.length,
-                ...resultItem,
-                percent: Math.round((completedCount / pages.length) * 100),
-                workerId: 1,
-              });
-            }
-            if (automatedWarning || results.consecutiveBlocks >= 3) {
-              results.stopped = true;
-              if (automatedWarning) {
-                results.cookieDead = true;
-                results.isCheckpoint = true;
-                results.deadViaUid = uid;
-                results.deadReason = 'Facebook warned about suspected automated behavior';
-              }
-              console.error(`[FB-Buff] 🛑 ${automatedWarning ? 'Stopping immediately because Facebook suspects automated behavior!' : `Action Blocked ${results.consecutiveBlocks} times in a row! Stopping the task to protect the Via.`}`);
-              break;
-            }
-            // Rest another 15s before trying the next page
-            await cancellableSleep(15000, signal);
-            completedCount++;
-            continue;
-          }
-
-          // Reset the consecutive block counter when a page succeeds
-          results.consecutiveBlocks = 0;
-
-          completedCount++;
-          if (resultItem.status === 'SUCCESS') {
-            results.success++;
-          } else if (resultItem.status === 'ALREADY_LIKED') {
-            results.alreadyLiked++;
-          } else if (resultItem.status === 'UNVERIFIED') {
-            results.unverified++;
-          } else {
-            results.failed++;
-          }
+        if (browserDead) {
+          results.stopped = true;
+          results.failed++;
           results.details.push(resultItem);
+          console.error('[FB-Buff] 🛑 The Chromium browser was closed or lost its connection! Stopping the task now.');
+          break;
+        }
 
-          const currentPercent = effectiveKpi > 0
-            ? Math.min(100, Math.round((results.success / effectiveKpi) * 100))
-            : Math.round((completedCount / pages.length) * 100);
+        if (cookieDead) {
+          results.stopped = true;
+          results.cookieDead = true;
+          results.deadViaUid = uid;
+          results.isCheckpoint = isCheckpoint;
+          results.isExpired = isExpired;
+          results.deadReason = deadReason;
+          results.failed++;
+          results.details.push(resultItem);
+          console.error(`[FB-Buff] 🚨 VIA COOKIE EXPIRED / CHECKPOINT DETECTED (${deadReason})! Stopping the task now.`);
+          if (typeof onProgress === 'function') {
+            onProgress({
+              type: 'COOKIE_EXPIRED',
+              uid,
+              isCheckpoint,
+              isExpired,
+              message: deadReason,
+              pageId: pageInfo.id,
+              pageName: pageInfo.name,
+            });
+            onProgress({
+              type: 'PAGE_FINISH',
+              index: i,
+              total: pages.length,
+              ...resultItem,
+              percent: Math.round((completedCount / pages.length) * 100),
+              workerId: 1,
+            });
+          }
+          break;
+        }
 
+        if (actionBlocked || automatedWarning) {
+          // Don't stop everything — just skip this page and continue with the next
+          // But if blocked >= 3 times in a row (or an automated warning appears), stop to protect the Via
+          results.consecutiveBlocks = (results.consecutiveBlocks || 0) + 1;
+          results.failed++;
+          results.details.push(resultItem);
+          console.warn(`[FB-Buff] ⚠️ Page "${pageInfo.name}" hit ${automatedWarning ? 'an AUTOMATED BEHAVIOR WARNING' : 'Action Blocked'} (${results.consecutiveBlocks} in a row). Skipping to the next page...`);
           if (typeof onProgress === 'function') {
             onProgress({
               type: 'PAGE_FINISH',
               index: i,
-              total: effectiveKpi > 0 ? effectiveKpi : pages.length,
-              kpiTarget: effectiveKpi > 0 ? effectiveKpi : undefined,
+              total: pages.length,
               ...resultItem,
-              percent: currentPercent,
+              percent: Math.round((completedCount / pages.length) * 100),
               workerId: 1,
             });
           }
-
-          // SMART KPI AUTO-REFILL: once the KPI is reached, finish early and stop the task automatically
-          if (effectiveKpi > 0 && results.success >= effectiveKpi) {
-            console.log(`[FB-Buff] 🎯 [KPI REACHED] Reached KPI ${results.success}/${effectiveKpi} successful Likes! Stopping the task (after ${i + 1} attempts, auto-replaced ${results.failed} failed Pages).`);
-            results.kpiReached = true;
-            results.autoRefilled = results.failed;
-            if (typeof onProgress === 'function') {
-              onProgress({
-                type: 'KPI_REACHED',
-                kpiTarget: effectiveKpi,
-                success: results.success,
-                failed: results.failed,
-                autoRefilled: results.failed,
-                percent: 100,
-                message: `🎯 Reached KPI ${results.success}/${effectiveKpi} successful Likes! (auto-replaced ${results.failed} failed pages)`,
-              });
+          if (automatedWarning || results.consecutiveBlocks >= 3) {
+            results.stopped = true;
+            if (automatedWarning) {
+              results.cookieDead = true;
+              results.isCheckpoint = true;
+              results.deadViaUid = uid;
+              results.deadReason = 'Facebook warned about suspected automated behavior';
             }
+            console.error(`[FB-Buff] 🛑 ${automatedWarning ? 'Stopping immediately because Facebook suspects automated behavior!' : `Action Blocked ${results.consecutiveBlocks} times in a row! Stopping the task to protect the Via.`}`);
             break;
           }
+          // Rest another 15s before trying the next page
+          await cancellableSleep(15000, signal);
+          completedCount++;
+          continue;
+        }
 
-          // Anti-checkpoint: safe Batch Cooldown
-          if (cooldownEvery < 9999 && i > 0 && i % cooldownEvery === 0 && i < pages.length - 1) {
-            const isBigBatch = i % (cooldownEvery * 2) === 0;
-            const batchRest = computeBatchCooldownMs(cooldownDurationMs, speedMode, isBigBatch);
-            const restSec = Math.round(batchRest / 1000);
-            const restMsg = `🛡️ [Safe Human Pacing] Cooling down the Via (${restSec}s) to reset Facebook's rate counter...`;
-            console.log(`[FB-Buff] 🛡️ [ANTI-CHECKPOINT BM] Finished ${i} Pages. ${restMsg}`);
+        // Reset the consecutive block counter when a page succeeds
+        results.consecutiveBlocks = 0;
 
-            if (typeof onProgress === 'function') {
-              onProgress({
-                type: 'COOLDOWN_START',
-                workerId: 1,
-                pageIndex: i,
-                durationSec: restSec,
-                message: restMsg,
-              });
-            }
+        completedCount++;
+        if (resultItem.status === 'SUCCESS') {
+          results.success++;
+        } else if (resultItem.status === 'ALREADY_LIKED') {
+          results.alreadyLiked++;
+        } else if (resultItem.status === 'UNVERIFIED') {
+          results.unverified++;
+        } else {
+          results.failed++;
+        }
+        results.details.push(resultItem);
 
-            await cancellableSleep(batchRest, signal);
+        const currentPercent = effectiveKpi > 0
+          ? Math.min(100, Math.round((results.success / effectiveKpi) * 100))
+          : Math.round((completedCount / pages.length) * 100);
 
-            if (typeof onProgress === 'function') {
-              onProgress({
-                type: 'COOLDOWN_END',
-                workerId: 1,
-                pageIndex: i,
-              });
-            }
+        if (typeof onProgress === 'function') {
+          onProgress({
+            type: 'PAGE_FINISH',
+            index: i,
+            total: effectiveKpi > 0 ? effectiveKpi : pages.length,
+            kpiTarget: effectiveKpi > 0 ? effectiveKpi : undefined,
+            ...resultItem,
+            percent: currentPercent,
+            workerId: 1,
+          });
+        }
+
+        // SMART KPI AUTO-REFILL: once the KPI is reached, finish early and stop the task automatically
+        if (effectiveKpi > 0 && results.success >= effectiveKpi) {
+          console.log(`[FB-Buff] 🎯 [KPI REACHED] Reached KPI ${results.success}/${effectiveKpi} successful Likes! Stopping the task (after ${i + 1} attempts, auto-replaced ${results.failed} failed Pages).`);
+          results.kpiReached = true;
+          results.autoRefilled = results.failed;
+          if (typeof onProgress === 'function') {
+            onProgress({
+              type: 'KPI_REACHED',
+              kpiTarget: effectiveKpi,
+              success: results.success,
+              failed: results.failed,
+              autoRefilled: results.failed,
+              percent: 100,
+              message: `🎯 Reached KPI ${results.success}/${effectiveKpi} successful Likes! (auto-replaced ${results.failed} failed pages)`,
+            });
+          }
+          break;
+        }
+
+        // Anti-checkpoint: safe Batch Cooldown
+        if (cooldownEvery < 9999 && i > 0 && i % cooldownEvery === 0 && i < pages.length - 1) {
+          const isBigBatch = i % (cooldownEvery * 2) === 0;
+          const batchRest = computeBatchCooldownMs(cooldownDurationMs, speedMode, isBigBatch);
+          const restSec = Math.round(batchRest / 1000);
+          const restMsg = `🛡️ [Safe Human Pacing] Cooling down the Via (${restSec}s) to reset Facebook's rate counter...`;
+          console.log(`[FB-Buff] 🛡️ [ANTI-CHECKPOINT BM] Finished ${i} Pages. ${restMsg}`);
+
+          if (typeof onProgress === 'function') {
+            onProgress({
+              type: 'COOLDOWN_START',
+              workerId: 1,
+              pageIndex: i,
+              durationSec: restSec,
+              message: restMsg,
+            });
           }
 
-          // Reduce Chromium RAM on large batches: recreate a clean tab every 20 pages
-          if (i > 0 && i % 20 === 0 && i < pages.length - 1) {
-            try {
-              tab = await recycleHealthyTab(context, tab, trackedTabs);
-            } catch (_) {}
-          }
+          await cancellableSleep(batchRest, signal);
 
-          // Optimal delay between pages
-          if (i < pages.length - 1) {
-            const turnElapsedMs = Date.now() - turnStartedAt;
-            const waitTime = calculatePageDelay(delayMs, effectiveEnableComment, dripFeedMode, dripDurationMinutes, pages.length, 1, speedMode, turnElapsedMs);
-            await cancellableSleep(waitTime, signal);
+          if (typeof onProgress === 'function') {
+            onProgress({
+              type: 'COOLDOWN_END',
+              workerId: 1,
+              pageIndex: i,
+            });
           }
         }
-      } finally {
-        if (context) {
-          trackedContexts.delete(context);
-          await context.close().catch(() => { });
+
+        // Reduce Chromium RAM on large batches: recreate a clean tab every 20 pages
+        if (i > 0 && i % 20 === 0 && i < pages.length - 1) {
+          try {
+            tab = await recycleHealthyTab(context, tab, trackedTabs);
+          } catch (_) { }
         }
-        if (browser) await browser.close().catch(() => { });
-        if (signal) signal.removeEventListener('abort', abortCleanup);
+
+        // Optimal delay between pages
+        if (i < pages.length - 1) {
+          const turnElapsedMs = Date.now() - turnStartedAt;
+          const waitTime = calculatePageDelay(delayMs, effectiveEnableComment, dripFeedMode, dripDurationMinutes, pages.length, 1, speedMode, turnElapsedMs);
+          await cancellableSleep(waitTime, signal);
+        }
       }
+    } finally {
+      if (context) {
+        trackedContexts.delete(context);
+        await context.close().catch(() => { });
+      }
+      if (browser) await browser.close().catch(() => { });
+      if (signal) signal.removeEventListener('abort', abortCleanup);
     }
-
-    if (signal) signal.removeEventListener('abort', abortCleanup);
-    flushRegistry();
-
-    console.log(`[FB-Buff] 🏁 Like buff finished: ${results.success}/${effectiveKpi > 0 ? effectiveKpi : results.total} successful (already liked: ${results.alreadyLiked}, failed/replaced: ${results.failed}, threads: ${actualConcurrency})`);
-    return results;
   }
 
-  // ==========================================
-  // 4. RAM-OPTIMIZED MULTI-THREAD VIDEO / REELS VIEW BUFF
-  // ==========================================
+  if (signal) signal.removeEventListener('abort', abortCleanup);
+  flushRegistry();
 
-  /**
-   * Increases views for Facebook Videos / Reels (RAM and CPU optimized)
-   * @param {string} targetVideoUrl - Video / Reels link to buff views for
-   * @param {object} options - { targetViews, concurrency, watchTimeSeconds, cookieStr }
-   */
-  async function buffViews(targetVideoUrl, options = {}) {
-    const {
-      targetViews = 10,       // Number of views to buff
-      concurrency = 2,        // Number of parallel viewing threads
-      watchTimeSeconds = 6,   // Watch time per view (FB counts a view after 3-5s+)
-      cookieStr = null,       // Cookie (optional, public views don't need a login)
-      signal = null,
-    } = options;
+  console.log(`[FB-Buff] 🏁 Like buff finished: ${results.success}/${effectiveKpi > 0 ? effectiveKpi : results.total} successful (already liked: ${results.alreadyLiked}, failed/replaced: ${results.failed}, threads: ${actualConcurrency})`);
+  return results;
+}
 
-    if (signal?.aborted) {
-      return { totalTarget: targetViews, completed: 0, failed: 0, aborted: true };
-    }
+// ==========================================
+// 4. RAM-OPTIMIZED MULTI-THREAD VIDEO / REELS VIEW BUFF
+// ==========================================
 
-    console.log(`[FB-Buff] 🚀 Starting fast, RAM-saving view buff for video: ${targetVideoUrl}`);
-    console.log(`[FB-Buff] 🎯 Target: ${targetViews} Views | Threads: ${concurrency} | Watch time: ${watchTimeSeconds}s/view`);
+/**
+ * Increases views for Facebook Videos / Reels (RAM and CPU optimized)
+ * @param {string} targetVideoUrl - Video / Reels link to buff views for
+ * @param {object} options - { targetViews, concurrency, watchTimeSeconds, cookieStr }
+ */
+async function buffViews(targetVideoUrl, options = {}) {
+  const {
+    targetViews = 10,       // Number of views to buff
+    concurrency = 2,        // Number of parallel viewing threads
+    watchTimeSeconds = 6,   // Watch time per view (FB counts a view after 3-5s+)
+    cookieStr = null,       // Cookie (optional, public views don't need a login)
+    signal = null,
+  } = options;
 
-    const cookies = cookieStr ? parseCookieString(cookieStr) : [];
-    let completedViews = 0;
-    let failedViews = 0;
+  if (signal?.aborted) {
+    return { totalTarget: targetViews, completed: 0, failed: 0, aborted: true };
+  }
 
-    // Create ONE single Playwright browser instance (saves 90% RAM vs opening many browsers)
-    const browser = await chromium.launch({
-      headless: true,
-      args: OPTIMIZED_CHROMIUM_ARGS,
-    });
+  console.log(`[FB-Buff] 🚀 Starting fast, RAM-saving view buff for video: ${targetVideoUrl}`);
+  console.log(`[FB-Buff] 🎯 Target: ${targetViews} Views | Threads: ${concurrency} | Watch time: ${watchTimeSeconds}s/view`);
+
+  const cookies = cookieStr ? parseCookieString(cookieStr) : [];
+  let completedViews = 0;
+  let failedViews = 0;
+
+  // Create ONE single Playwright browser instance (saves 90% RAM vs opening many browsers)
+  const browser = await chromium.launch({
+    headless: true,
+    args: OPTIMIZED_CHROMIUM_ARGS,
+  });
 
 
-    try {
-      const runViewWorker = async (workerId) => {
-        while (completedViews + failedViews < targetViews && !signal?.aborted) {
-          const currentTaskNum = completedViews + failedViews + 1;
-          if (currentTaskNum > targetViews || signal?.aborted) break;
+  try {
+    const runViewWorker = async (workerId) => {
+      while (completedViews + failedViews < targetViews && !signal?.aborted) {
+        const currentTaskNum = completedViews + failedViews + 1;
+        if (currentTaskNum > targetViews || signal?.aborted) break;
 
-          let context = null;
-          try {
-            context = await browser.newContext({
-              userAgent:
-                'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-              viewport: { width: 1280, height: 720 },
-            });
+        let context = null;
+        try {
+          context = await browser.newContext({
+            userAgent:
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            viewport: { width: 1280, height: 720 },
+          });
 
-            if (cookies.length > 0) {
-              await context.addCookies(cookies);
-            }
-
-            const page = await context.newPage();
-            // Block heavy resources to save as much CPU and network bandwidth as possible
-            await page.route('**/*.{png,jpg,jpeg,gif,webp,svg,woff,woff2,ttf,eot,ico}', (route) => route.abort());
-
-            console.log(`[FB-Buff] [Thread ${workerId}] Watching video (View #${currentTaskNum}/${targetViews})...`);
-            await page.goto(targetVideoUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
-
-            // Auto-play the video if paused
-            await page.evaluate(() => {
-              const videos = document.querySelectorAll('video');
-              videos.forEach((v) => {
-                v.muted = true;
-                v.play().catch(() => { });
-              });
-            });
-
-            // Keep watching for watchTimeSeconds
-            await page.waitForTimeout(watchTimeSeconds * 1000);
-
-            completedViews++;
-            console.log(`[FB-Buff] [Thread ${workerId}] ✅ Finished 1 view (${completedViews}/${targetViews})`);
-          } catch (err) {
-            failedViews++;
-            console.warn(`[FB-Buff] [Thread ${workerId}] ⚠️ Error while watching the video: ${err.message}`);
-          } finally {
-            if (context) await context.close().catch(() => { });
+          if (cookies.length > 0) {
+            await context.addCookies(cookies);
           }
 
-          // Short delay between views
-          await new Promise((r) => setTimeout(r, 600));
+          const page = await context.newPage();
+          // Block heavy resources to save as much CPU and network bandwidth as possible
+          await page.route('**/*.{png,jpg,jpeg,gif,webp,svg,woff,woff2,ttf,eot,ico}', (route) => route.abort());
+
+          console.log(`[FB-Buff] [Thread ${workerId}] Watching video (View #${currentTaskNum}/${targetViews})...`);
+          await page.goto(targetVideoUrl, { waitUntil: 'domcontentloaded', timeout: 25000 });
+
+          // Auto-play the video if paused
+          await page.evaluate(() => {
+            const videos = document.querySelectorAll('video');
+            videos.forEach((v) => {
+              v.muted = true;
+              v.play().catch(() => { });
+            });
+          });
+
+          // Keep watching for watchTimeSeconds
+          await page.waitForTimeout(watchTimeSeconds * 1000);
+
+          completedViews++;
+          console.log(`[FB-Buff] [Thread ${workerId}] ✅ Finished 1 view (${completedViews}/${targetViews})`);
+        } catch (err) {
+          failedViews++;
+          console.warn(`[FB-Buff] [Thread ${workerId}] ⚠️ Error while watching the video: ${err.message}`);
+        } finally {
+          if (context) await context.close().catch(() => { });
         }
-      };
 
-      // Launch the parallel workers in the same browser
-      const workers = [];
-      const actualConcurrency = Math.min(concurrency, targetViews);
-      for (let i = 1; i <= actualConcurrency; i++) {
-        workers.push(runViewWorker(i));
+        // Short delay between views
+        await new Promise((r) => setTimeout(r, 600));
       }
+    };
 
-      await Promise.all(workers);
-    } finally {
-      await browser.close().catch(() => { });
+    // Launch the parallel workers in the same browser
+    const workers = [];
+    const actualConcurrency = Math.min(concurrency, targetViews);
+    for (let i = 1; i <= actualConcurrency; i++) {
+      workers.push(runViewWorker(i));
     }
 
-    console.log(`[FB-Buff] 🏁 View buff finished: ${completedViews}/${targetViews} successful`);
+    await Promise.all(workers);
+  } finally {
+    await browser.close().catch(() => { });
+  }
+
+  console.log(`[FB-Buff] 🏁 View buff finished: ${completedViews}/${targetViews} successful`);
+  return {
+    totalTarget: targetViews,
+    completed: completedViews,
+    failed: failedViews,
+    aborted: Boolean(signal?.aborted),
+  };
+}
+
+/**
+ * 6. FACEBOOK POST HUNTER — Scans and extracts the latest posts from a Fanpage / Group / Profile
+ * Ultra-light (blocks media/fonts), auto-finds new posts to feed into the Auto-Buff queue
+ * @param {string} targetUrl URL of the Fanpage, Group or Profile
+ * @param {object} options Options: cookieStr, maxPosts, timeoutMs
+ */
+const HUNTER_POST_URL_PATTERNS = [
+  /\/posts\/[a-zA-Z0-9_-]+/i,
+  /\/videos\/[0-9]+/i,
+  /\/reel\/[0-9]+/i,
+  /\/watch\/?\?v=[0-9]+/i,
+  /\/share\/(?:p|v|r)\/[a-zA-Z0-9_-]+/i,
+  /story\.php\?story_fbid=/i,
+  /permalink\.php\?story_fbid=/i,
+  /\/groups\/[^/]+\/permalink\/[0-9]+/i,
+  /\/groups\/[^/]+\/posts\/[0-9]+/i,
+  /multi_permalinks=[0-9]+/i,
+];
+
+// Determine the target type (Group / Page) to scan in the right order and filter the right post links
+function getScanTargetInfo(rawUrl) {
+  let url;
+  try {
+    const withHost = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://www.facebook.com/${rawUrl.replace(/^\/+/, '')}`;
+    const canonicalHost = withHost
+      .replace(/\/\/(?:m|mbasic|web|vi-vn)\.facebook\.com/i, '//www.facebook.com')
+      .replace(/\/\/(?:www\.)?fb\.com/i, '//www.facebook.com');
+    url = new URL(canonicalHost);
+  } catch (_) {
+    return { type: 'UNKNOWN', scanUrl: rawUrl };
+  }
+  ['mibextid', 'rdid', 'share_url', '__cft__', '__tn__', 'ref', 'fbclid'].forEach((k) => url.searchParams.delete(k));
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (segments[0] === 'groups' && segments[1]) {
+    // Group: view by "New posts" so the newest post is on top
+    const groupKey = segments[1];
     return {
-      totalTarget: targetViews,
-      completed: completedViews,
-      failed: failedViews,
-      aborted: Boolean(signal?.aborted),
+      type: 'GROUP',
+      groupKey: groupKey.toLowerCase(),
+      scanUrl: `https://www.facebook.com/groups/${groupKey}/?sorting_setting=CHRONOLOGICAL`,
     };
   }
-
-  /**
-   * 6. FACEBOOK POST HUNTER — Scans and extracts the latest posts from a Fanpage / Group / Profile
-   * Ultra-light (blocks media/fonts), auto-finds new posts to feed into the Auto-Buff queue
-   * @param {string} targetUrl URL of the Fanpage, Group or Profile
-   * @param {object} options Options: cookieStr, maxPosts, timeoutMs
-   */
-  const HUNTER_POST_URL_PATTERNS = [
-    /\/posts\/[a-zA-Z0-9_-]+/i,
-    /\/videos\/[0-9]+/i,
-    /\/reel\/[0-9]+/i,
-    /\/watch\/?\?v=[0-9]+/i,
-    /\/share\/(?:p|v|r)\/[a-zA-Z0-9_-]+/i,
-    /story\.php\?story_fbid=/i,
-    /permalink\.php\?story_fbid=/i,
-    /\/groups\/[^/]+\/permalink\/[0-9]+/i,
-    /\/groups\/[^/]+\/posts\/[0-9]+/i,
-    /multi_permalinks=[0-9]+/i,
-  ];
-
-  // Determine the target type (Group / Page) to scan in the right order and filter the right post links
-  function getScanTargetInfo(rawUrl) {
-    let url;
-    try {
-      const withHost = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://www.facebook.com/${rawUrl.replace(/^\/+/, '')}`;
-      const canonicalHost = withHost
-        .replace(/\/\/(?:m|mbasic|web|vi-vn)\.facebook\.com/i, '//www.facebook.com')
-        .replace(/\/\/(?:www\.)?fb\.com/i, '//www.facebook.com');
-      url = new URL(canonicalHost);
-    } catch (_) {
-      return { type: 'UNKNOWN', scanUrl: rawUrl };
-    }
-    ['mibextid', 'rdid', 'share_url', '__cft__', '__tn__', 'ref', 'fbclid'].forEach((k) => url.searchParams.delete(k));
-    const segments = url.pathname.split('/').filter(Boolean);
-    if (segments[0] === 'groups' && segments[1]) {
-      // Group: view by "New posts" so the newest post is on top
-      const groupKey = segments[1];
-      return {
-        type: 'GROUP',
-        groupKey: groupKey.toLowerCase(),
-        scanUrl: `https://www.facebook.com/groups/${groupKey}/?sorting_setting=CHRONOLOGICAL`,
-      };
-    }
-    if (segments[0] === 'profile.php' && url.searchParams.get('id')) {
-      const pageId = url.searchParams.get('id');
-      return {
-        type: 'PAGE',
-        pageId,
-        pageSlug: '',
-        scanUrl: `https://www.facebook.com/profile.php?id=${pageId}`,
-      };
-    }
-    if (segments[0] && !['watch', 'reel', 'story.php', 'permalink.php', 'share', 'photo', 'photo.php'].includes(segments[0])) {
-      return {
-        type: 'PAGE',
-        pageId: /^\d+$/.test(segments[0]) ? segments[0] : '',
-        pageSlug: segments[0].toLowerCase(),
-        scanUrl: `https://www.facebook.com/${segments[0]}`,
-      };
-    }
-    return { type: 'UNKNOWN', scanUrl: url.toString() };
+  if (segments[0] === 'profile.php' && url.searchParams.get('id')) {
+    const pageId = url.searchParams.get('id');
+    return {
+      type: 'PAGE',
+      pageId,
+      pageSlug: '',
+      scanUrl: `https://www.facebook.com/profile.php?id=${pageId}`,
+    };
   }
+  if (segments[0] && !['watch', 'reel', 'story.php', 'permalink.php', 'share', 'photo', 'photo.php'].includes(segments[0])) {
+    return {
+      type: 'PAGE',
+      pageId: /^\d+$/.test(segments[0]) ? segments[0] : '',
+      pageSlug: segments[0].toLowerCase(),
+      scanUrl: `https://www.facebook.com/${segments[0]}`,
+    };
+  }
+  return { type: 'UNKNOWN', scanUrl: url.toString() };
+}
 
-  function isLinkOwnedByTarget(href, info) {
-    if (!href || /(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(href)) return false;
-    let url;
-    try { url = new URL(href); } catch (_) { return false; }
-    const segments = url.pathname.split('/').filter(Boolean);
-    const first = (segments[0] || '').toLowerCase();
+function isLinkOwnedByTarget(href, info) {
+  if (!href || /(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(href)) return false;
+  let url;
+  try { url = new URL(href); } catch (_) { return false; }
+  const segments = url.pathname.split('/').filter(Boolean);
+  const first = (segments[0] || '').toLowerCase();
 
-    if (info.type === 'GROUP') {
-      // In a Group feed only accept Group post links (Page/Reel links are reshares)
-      if (first !== 'groups') return false;
-      const groupSeg = (segments[1] || '').toLowerCase();
-      const isDirectPost = /^(posts|permalink)$/.test(segments[2] || '') && Boolean(segments[3]);
-      const isMultiPermalink = Boolean(url.searchParams.get('multi_permalinks'));
-      if (!isDirectPost && !isMultiPermalink) return false;
-      if (info.groupKey && /^\d+$/.test(info.groupKey) && /^\d+$/.test(groupSeg) && groupSeg !== info.groupKey) {
-        return false;
-      }
-      return true;
-    }
-    if (info.type === 'PAGE') {
-      if (first === 'reel' || first === 'watch' || first === 'share') return true; // Reel/Video/Share links don't carry the owner's name
-      const ownerId = url.searchParams.get('id');
-      if (ownerId) return !info.pageId || ownerId === info.pageId;
-      if (info.pageSlug && first === info.pageSlug) return true;
-      if (info.pageId && first === info.pageId) return true;
+  if (info.type === 'GROUP') {
+    // In a Group feed only accept Group post links (Page/Reel links are reshares)
+    if (first !== 'groups') return false;
+    const groupSeg = (segments[1] || '').toLowerCase();
+    const isDirectPost = /^(posts|permalink)$/.test(segments[2] || '') && Boolean(segments[3]);
+    const isMultiPermalink = Boolean(url.searchParams.get('multi_permalinks'));
+    if (!isDirectPost && !isMultiPermalink) return false;
+    if (info.groupKey && /^\d+$/.test(info.groupKey) && /^\d+$/.test(groupSeg) && groupSeg !== info.groupKey) {
       return false;
     }
     return true;
   }
-
-  // Sort scanned posts so truly newest regular posts always come first (without losing top posts whose
-  // timestamp could not be read), and keep pinned posts tagged after regular posts so they never eat maxPosts slots.
-  function sortDiscoveredPostsNewestFirst(posts, maxPosts = 8) {
-    const list = Array.isArray(posts) ? posts : [];
-    const regular = list
-      .filter((p) => !p.isPinned)
-      .sort((a, b) => (a.feedIndex ?? 0) - (b.feedIndex ?? 0));
-    const pinned = list
-      .filter((p) => p.isPinned)
-      .sort((a, b) => (a.feedIndex ?? 0) - (b.feedIndex ?? 0));
-
-    const hasTs = (p) => typeof p.postedAt === 'number' && Number.isFinite(p.postedAt);
-    const withSortKey = regular.map((p, idx) => {
-      if (hasTs(p)) return { post: p, sortTs: p.postedAt, hasKey: true };
-      let prevTs = null;
-      for (let i = idx - 1; i >= 0; i--) {
-        if (hasTs(regular[i])) { prevTs = regular[i].postedAt; break; }
-      }
-      let nextTs = null;
-      for (let i = idx + 1; i < regular.length; i++) {
-        if (hasTs(regular[i])) { nextTs = regular[i].postedAt; break; }
-      }
-      if (prevTs !== null && nextTs !== null) return { post: p, sortTs: (prevTs + nextTs) / 2, hasKey: true };
-      if (nextTs !== null) return { post: p, sortTs: nextTs + 60_000, hasKey: true };
-      if (prevTs !== null) return { post: p, sortTs: prevTs - 60_000, hasKey: true };
-      return { post: p, sortTs: 0, hasKey: false };
-    });
-
-    withSortKey.sort((a, b) => {
-      if (a.hasKey && b.hasKey && b.sortTs !== a.sortTs) return b.sortTs - a.sortTs;
-      return (a.post.feedIndex ?? 0) - (b.post.feedIndex ?? 0);
-    });
-
-    const cleanPost = ({ feedIndex, ...rest }) => rest;
-    const topRegular = withSortKey.slice(0, maxPosts).map((x) => cleanPost(x.post));
-    return [...topRegular, ...pinned.map(cleanPost)];
-  }
-
-  // Ensure a Facebook Group feed is actually sorted by "Bài viết mới" / "New posts" (CHRONOLOGICAL),
-  // because Facebook frequently ignores ?sorting_setting=CHRONOLOGICAL and falls back to Most relevant / New activity.
-  async function ensureGroupChronologicalSort(page) {
-    try {
-      const sortState = await page.evaluate(() => {
-        const main = document.querySelector('[role="main"]') || document.body;
-        if (!main) return { action: 'NONE' };
-        const candidates = Array.from(main.querySelectorAll('div[role="button"], span'));
-        const nonNewestRe = /phù hợp nhất|most relevant|hoạt động mới nhất|new activity|recent activity|bài viết nổi bật|top posts|sắp xếp bảng feed nhóm theo|sort group feed by/i;
-        const alreadyNewestRe = /^(?:bài viết mới|new posts)\b/i;
-
-        for (const el of candidates) {
-          if (el.closest('[role="navigation"], [role="complementary"], [role="article"]')) continue;
-          const txt = (el.innerText || '').trim();
-          if (!txt || txt.length > 60) continue;
-          if (alreadyNewestRe.test(txt) && !/hoạt động|activity/i.test(txt)) {
-            return { action: 'ALREADY_NEWEST', label: txt };
-          }
-          if (nonNewestRe.test(txt)) {
-            const btn = el.closest('div[role="button"]') || el;
-            btn.click();
-            return { action: 'CLICKED_DROPDOWN', label: txt };
-          }
-        }
-        return { action: 'NONE' };
-      }).catch(() => ({ action: 'NONE' }));
-
-      if (sortState.action !== 'CLICKED_DROPDOWN') return false;
-
-      await page.waitForTimeout(600);
-      const clickedNew = await page.evaluate(() => {
-        const items = Array.from(document.querySelectorAll('div[role="menuitem"], div[role="menuitemradio"], div[role="option"], div[role="button"]'));
-        const newPostsOption = items.find((it) => {
-          const txt = (it.innerText || '').trim();
-          if (!txt || txt.length > 80) return false;
-          if (/hoạt động|activity/i.test(txt)) return false;
-          return /^(?:bài viết mới|new posts|gần đây nhất|most recent)\b/i.test(txt) ||
-            /(?:^|\n)\s*(?:bài viết mới|new posts)\b/i.test(txt);
-        });
-        if (newPostsOption) {
-          newPostsOption.click();
-          return (newPostsOption.innerText || '').trim().split('\n')[0];
-        }
-        return '';
-      }).catch(() => '');
-
-      if (clickedNew) {
-        console.log(`[FB-Hunter] 🔄 Group feed was "${sortState.label}" → switched to "${clickedNew}"`);
-        await page.waitForTimeout(2200);
-        await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
-        return true;
-      }
-      await page.keyboard.press('Escape').catch(() => {});
-    } catch (_) {}
+  if (info.type === 'PAGE') {
+    if (first === 'reel' || first === 'watch' || first === 'share') return true; // Reel/Video/Share links don't carry the owner's name
+    const ownerId = url.searchParams.get('id');
+    if (ownerId) return !info.pageId || ownerId === info.pageId;
+    if (info.pageSlug && first === info.pageSlug) return true;
+    if (info.pageId && first === info.pageId) return true;
     return false;
   }
+  return true;
+}
 
-  function cleanHunterPostUrl(href) {
-    try {
-      const u = new URL(href);
-      const path = u.pathname;
-      if (/\/(?:permalink|story)\.php$/i.test(path) || /\/watch\/?$/i.test(path)) {
-        const keep = new URLSearchParams();
-        ['story_fbid', 'id', 'v'].forEach((k) => {
-          if (u.searchParams.get(k)) keep.set(k, u.searchParams.get(k));
-        });
-        const q = keep.toString();
-        return `https://www.facebook.com${path}${q ? `?${q}` : ''}`;
-      }
-      if (u.searchParams.get('multi_permalinks')) {
-        const gMatch = path.match(/^\/groups\/([^/]+)/i);
-        if (gMatch) {
-          return `https://www.facebook.com/groups/${gMatch[1]}/posts/${u.searchParams.get('multi_permalinks')}/`;
+// Sort scanned posts so truly newest regular posts always come first (without losing top posts whose
+// timestamp could not be read), and keep pinned posts tagged after regular posts so they never eat maxPosts slots.
+function sortDiscoveredPostsNewestFirst(posts, maxPosts = 8) {
+  const list = Array.isArray(posts) ? posts : [];
+  const regular = list
+    .filter((p) => !p.isPinned)
+    .sort((a, b) => (a.feedIndex ?? 0) - (b.feedIndex ?? 0));
+  const pinned = list
+    .filter((p) => p.isPinned)
+    .sort((a, b) => (a.feedIndex ?? 0) - (b.feedIndex ?? 0));
+
+  const hasTs = (p) => typeof p.postedAt === 'number' && Number.isFinite(p.postedAt);
+  const withSortKey = regular.map((p, idx) => {
+    if (hasTs(p)) return { post: p, sortTs: p.postedAt, hasKey: true };
+    let prevTs = null;
+    for (let i = idx - 1; i >= 0; i--) {
+      if (hasTs(regular[i])) { prevTs = regular[i].postedAt; break; }
+    }
+    let nextTs = null;
+    for (let i = idx + 1; i < regular.length; i++) {
+      if (hasTs(regular[i])) { nextTs = regular[i].postedAt; break; }
+    }
+    if (prevTs !== null && nextTs !== null) return { post: p, sortTs: (prevTs + nextTs) / 2, hasKey: true };
+    if (nextTs !== null) return { post: p, sortTs: nextTs + 60_000, hasKey: true };
+    if (prevTs !== null) return { post: p, sortTs: prevTs - 60_000, hasKey: true };
+    return { post: p, sortTs: 0, hasKey: false };
+  });
+
+  withSortKey.sort((a, b) => {
+    if (a.hasKey && b.hasKey && b.sortTs !== a.sortTs) return b.sortTs - a.sortTs;
+    return (a.post.feedIndex ?? 0) - (b.post.feedIndex ?? 0);
+  });
+
+  const cleanPost = ({ feedIndex, ...rest }) => rest;
+  const topRegular = withSortKey.slice(0, maxPosts).map((x) => cleanPost(x.post));
+  return [...topRegular, ...pinned.map(cleanPost)];
+}
+
+// Ensure a Facebook Group feed is actually sorted by "Bài viết mới" / "New posts" (CHRONOLOGICAL),
+// because Facebook frequently ignores ?sorting_setting=CHRONOLOGICAL and falls back to Most relevant / New activity.
+async function ensureGroupChronologicalSort(page) {
+  try {
+    const sortState = await page.evaluate(() => {
+      const main = document.querySelector('[role="main"]') || document.body;
+      if (!main) return { action: 'NONE' };
+      const candidates = Array.from(main.querySelectorAll('div[role="button"], span'));
+      const nonNewestRe = /phù hợp nhất|most relevant|hoạt động mới nhất|new activity|recent activity|bài viết nổi bật|top posts|sắp xếp bảng feed nhóm theo|sort group feed by/i;
+      const alreadyNewestRe = /^(?:bài viết mới|new posts)\b/i;
+
+      for (const el of candidates) {
+        if (el.closest('[role="navigation"], [role="complementary"], [role="article"]')) continue;
+        const txt = (el.innerText || '').trim();
+        if (!txt || txt.length > 60) continue;
+        if (alreadyNewestRe.test(txt) && !/hoạt động|activity/i.test(txt)) {
+          return { action: 'ALREADY_NEWEST', label: txt };
+        }
+        if (nonNewestRe.test(txt)) {
+          const btn = el.closest('div[role="button"]') || el;
+          btn.click();
+          return { action: 'CLICKED_DROPDOWN', label: txt };
         }
       }
-      return `https://www.facebook.com${path}`;
-    } catch (_) {
-      return href.replace(/[?&](?:mibextid|fbclid|rdid|__cft__\[0\]|__tn__|ref|comment_id|reply_comment_id)=[^&]*/g, '').replace(/[?&]$/, '');
+      return { action: 'NONE' };
+    }).catch(() => ({ action: 'NONE' }));
+
+    if (sortState.action !== 'CLICKED_DROPDOWN') return false;
+
+    await page.waitForTimeout(600);
+    const clickedNew = await page.evaluate(() => {
+      const items = Array.from(document.querySelectorAll('div[role="menuitem"], div[role="menuitemradio"], div[role="option"], div[role="button"]'));
+      const newPostsOption = items.find((it) => {
+        const txt = (it.innerText || '').trim();
+        if (!txt || txt.length > 80) return false;
+        if (/hoạt động|activity/i.test(txt)) return false;
+        return /^(?:bài viết mới|new posts|gần đây nhất|most recent)\b/i.test(txt) ||
+          /(?:^|\n)\s*(?:bài viết mới|new posts)\b/i.test(txt);
+      });
+      if (newPostsOption) {
+        newPostsOption.click();
+        return (newPostsOption.innerText || '').trim().split('\n')[0];
+      }
+      return '';
+    }).catch(() => '');
+
+    if (clickedNew) {
+      console.log(`[FB-Hunter] 🔄 Group feed was "${sortState.label}" → switched to "${clickedNew}"`);
+      await page.waitForTimeout(2200);
+      await page.evaluate(() => window.scrollTo(0, 0)).catch(() => { });
+      return true;
     }
+    await page.keyboard.press('Escape').catch(() => { });
+  } catch (_) { }
+  return false;
+}
+
+function cleanHunterPostUrl(href) {
+  try {
+    const u = new URL(href);
+    const path = u.pathname;
+    if (/\/(?:permalink|story)\.php$/i.test(path) || /\/watch\/?$/i.test(path)) {
+      const keep = new URLSearchParams();
+      ['story_fbid', 'id', 'v'].forEach((k) => {
+        if (u.searchParams.get(k)) keep.set(k, u.searchParams.get(k));
+      });
+      const q = keep.toString();
+      return `https://www.facebook.com${path}${q ? `?${q}` : ''}`;
+    }
+    if (u.searchParams.get('multi_permalinks')) {
+      const gMatch = path.match(/^\/groups\/([^/]+)/i);
+      if (gMatch) {
+        return `https://www.facebook.com/groups/${gMatch[1]}/posts/${u.searchParams.get('multi_permalinks')}/`;
+      }
+    }
+    return `https://www.facebook.com${path}`;
+  } catch (_) {
+    return href.replace(/[?&](?:mibextid|fbclid|rdid|__cft__\[0\]|__tn__|ref|comment_id|reply_comment_id)=[^&]*/g, '').replace(/[?&]$/, '');
+  }
+}
+
+async function scanTargetForPosts(targetUrl, options = {}) {
+  const {
+    cookieStr = '',
+    proxyUrl = '',
+    maxPosts = 8,
+    timeoutMs = 30000,
+    browser: externalBrowser = null,
+  } = options;
+
+  if (!targetUrl || typeof targetUrl !== 'string') {
+    throw new Error('Missing target page URL');
   }
 
-  async function scanTargetForPosts(targetUrl, options = {}) {
-    const {
-      cookieStr = '',
-      proxyUrl = '',
-      maxPosts = 8,
-      timeoutMs = 30000,
-      browser: externalBrowser = null,
-    } = options;
+  const targetInfo = getScanTargetInfo(targetUrl.trim());
+  const cleanTarget = targetInfo.scanUrl;
+  const proxy = parseProxy(proxyUrl);
+  console.log(`[FB-Hunter] 🔍 Scanning newest posts from: ${cleanTarget} (Max: ${maxPosts})`);
 
-    if (!targetUrl || typeof targetUrl !== 'string') {
-      throw new Error('Missing target page URL');
+  let releaseContext = null;
+  let context = null;
+  let discoveredPosts = [];
+
+  try {
+    const acquired = await browserPool.acquireScrapeContext(
+      {
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+        viewport: { width: 1280, height: 900 },
+        locale: 'vi-VN',
+      },
+      {
+        proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
+        launchArgs: OPTIMIZED_CHROMIUM_ARGS,
+        browser: externalBrowser || null,
+      }
+    );
+    context = acquired.context;
+    releaseContext = acquired.release;
+
+    // Block images/video/fonts to scan very fast, saving 80% RAM & network
+    await context.route('**/*.{png,jpg,jpeg,webp,gif,svg,ico,mp4,webm,woff,woff2,ttf,otf}', (route) => {
+      route.abort();
+    });
+
+    let cUserId = '';
+    if (cookieStr) {
+      // Strip i_user so we always scan as the personal Via identity (c_user), avoiding private-group blocks
+      const cookies = parseCookieString(cookieStr).filter((c) => c && c.name !== 'i_user');
+      const cUserCookie = cookies.find((c) => c.name === 'c_user' && /^\d+$/.test(c.value || ''));
+      if (cUserCookie) cUserId = cUserCookie.value;
+      if (cookies.length > 0) {
+        await context.addCookies(cookies);
+      }
     }
 
-    const targetInfo = getScanTargetInfo(targetUrl.trim());
-    const cleanTarget = targetInfo.scanUrl;
-    const proxy = parseProxy(proxyUrl);
-    console.log(`[FB-Hunter] 🔍 Scanning newest posts from: ${cleanTarget} (Max: ${maxPosts})`);
+    const page = await context.newPage();
+    await page.goto(cleanTarget, { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch((e) => {
+      console.warn(`[FB-Hunter] ⚠️ Page load (${e.message}), continuing with the current DOM...`);
+    });
 
-    let releaseContext = null;
-    let context = null;
-    let discoveredPosts = [];
+    await Promise.race([
+      page.waitForSelector('[role="feed"] [role="article"], [role="main"] div[data-virtualized], [aria-posinset], [role="article"]', { timeout: 6000 }),
+      page.waitForTimeout(3000),
+    ]).catch(() => { });
 
-    try {
-      const acquired = await browserPool.acquireScrapeContext(
-        {
-          userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-          viewport: { width: 1280, height: 900 },
-          locale: 'vi-VN',
-        },
-        {
-          proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
-          launchArgs: OPTIMIZED_CHROMIUM_ARGS,
-          browser: externalBrowser || null,
-        }
+    // Login wall / checkpoint: Facebook shows no posts, so report why instead of "0 posts"
+    const landedUrl = page.url();
+    if (/\/checkpoint\//i.test(landedUrl)) {
+      throw scanError('CHECKPOINT', 'Via dùng để quét đang bị Facebook checkpoint. Vào "Via & Fanpage" cập nhật cookie hoặc dùng via khác.');
+    }
+    const hasLoginForm = await page
+      .$('form#login_form, input[name="pass"], form[action*="/login"]')
+      .then(Boolean)
+      .catch(() => false);
+    const hasFeed = await page.$('[role="feed"], [aria-posinset], [role="article"]').then(Boolean).catch(() => false);
+    if (/\/login(\.php|\/)?/i.test(landedUrl) || (hasLoginForm && !hasFeed)) {
+      throw scanError(
+        'LOGIN_REQUIRED',
+        cookieStr
+          ? 'Cookie của via dùng để quét đã hết hạn (Facebook bắt đăng nhập lại). Vào "Via & Fanpage" cập nhật cookie.'
+          : 'Chưa có Via nào còn sống để quét nên Facebook bắt đăng nhập. Vào "Via & Fanpage" thêm ít nhất 1 Via.'
       );
-      context = acquired.context;
-      releaseContext = acquired.release;
+    }
 
-      // Block images/video/fonts to scan very fast, saving 80% RAM & network
-      await context.route('**/*.{png,jpg,jpeg,webp,gif,svg,ico,mp4,webm,woff,woff2,ttf,otf}', (route) => {
-        route.abort();
-      });
-
-      let cUserId = '';
-      if (cookieStr) {
-        // Strip i_user so we always scan as the personal Via identity (c_user), avoiding private-group blocks
-        const cookies = parseCookieString(cookieStr).filter((c) => c && c.name !== 'i_user');
-        const cUserCookie = cookies.find((c) => c.name === 'c_user' && /^\d+$/.test(c.value || ''));
-        if (cUserCookie) cUserId = cUserCookie.value;
-        if (cookies.length > 0) {
-          await context.addCookies(cookies);
-        }
-      }
-
-      const page = await context.newPage();
-      await page.goto(cleanTarget, { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch((e) => {
-        console.warn(`[FB-Hunter] ⚠️ Page load (${e.message}), continuing with the current DOM...`);
-      });
-
-      await Promise.race([
-        page.waitForSelector('[role="feed"] [role="article"], [role="main"] div[data-virtualized], [aria-posinset], [role="article"]', { timeout: 6000 }),
-        page.waitForTimeout(3000),
-      ]).catch(() => {});
-
-      // Login wall / checkpoint: Facebook shows no posts, so report why instead of "0 posts"
-      const landedUrl = page.url();
-      if (/\/checkpoint\//i.test(landedUrl)) {
-        throw scanError('CHECKPOINT', 'Via dùng để quét đang bị Facebook checkpoint. Vào "Via & Fanpage" cập nhật cookie hoặc dùng via khác.');
-      }
-      const hasLoginForm = await page
-        .$('form#login_form, input[name="pass"], form[action*="/login"]')
-        .then(Boolean)
-        .catch(() => false);
-      const hasFeed = await page.$('[role="feed"], [aria-posinset], [role="article"]').then(Boolean).catch(() => false);
-      if (/\/login(\.php|\/)?/i.test(landedUrl) || (hasLoginForm && !hasFeed)) {
+    // Detect silent cookie drop (Facebook rejects expired session and renders logged-out page)
+    if (cUserId) {
+      const jar = await context.cookies('https://www.facebook.com').catch(() => null);
+      const stillLoggedIn = !jar || jar.some((c) => c.name === 'c_user' && c.value === cUserId);
+      if (!stillLoggedIn) {
         throw scanError(
           'LOGIN_REQUIRED',
-          cookieStr
-            ? 'Cookie của via dùng để quét đã hết hạn (Facebook bắt đăng nhập lại). Vào "Via & Fanpage" cập nhật cookie.'
-            : 'Chưa có Via nào còn sống để quét nên Facebook bắt đăng nhập. Vào "Via & Fanpage" thêm ít nhất 1 Via.'
+          `Cookie của Via (UID ${cUserId}) đã bị Facebook đăng xuất. Vào "Via & Fanpage" cập nhật cookie mới hoặc đổi Via.`
         );
       }
+    }
 
-      // Detect silent cookie drop (Facebook rejects expired session and renders logged-out page)
-      if (cUserId) {
-        const jar = await context.cookies('https://www.facebook.com').catch(() => null);
-        const stillLoggedIn = !jar || jar.some((c) => c.name === 'c_user' && c.value === cUserId);
-        if (!stillLoggedIn) {
-          throw scanError(
-            'LOGIN_REQUIRED',
-            `Cookie của Via (UID ${cUserId}) đã bị Facebook đăng xuất. Vào "Via & Fanpage" cập nhật cookie mới hoặc đổi Via.`
-          );
+    // Update targetInfo if Facebook redirected profile.php?id=... -> /PageSlug (or vice versa)
+    const landedInfo = getScanTargetInfo(landedUrl);
+    if (targetInfo.type === 'PAGE' && landedInfo.type === 'PAGE') {
+      if (!targetInfo.pageSlug && landedInfo.pageSlug) targetInfo.pageSlug = landedInfo.pageSlug;
+      if (!targetInfo.pageId && landedInfo.pageId) targetInfo.pageId = landedInfo.pageId;
+    } else if (targetInfo.type === 'GROUP' && landedInfo.type === 'GROUP' && landedInfo.groupKey) {
+      targetInfo.groupKey = landedInfo.groupKey;
+    }
+
+    // Strip login popups / sticky overlays without touching post dialogs
+    await page.evaluate(() => {
+      document.querySelectorAll('div[role="dialog"]').forEach((d) => {
+        const isPostDialog = d.querySelector('div[role="article"], a[href*="/photo"], div[data-ad-preview="message"]');
+        const hasLogin = d.querySelector('input[type="password"], form[action*="login"], input[name="email"]');
+        if ((hasLogin || /đăng nhập|log in|xem thêm trên facebook|see more on facebook/i.test(d.innerText || '')) && !isPostDialog) {
+          d.remove();
         }
-      }
+      });
+      document.querySelectorAll('form[action*="login"]').forEach((f) => f.remove());
+      document.body.style.overflow = 'auto';
+      document.documentElement.style.overflow = 'auto';
+    }).catch(() => { });
 
-      // Update targetInfo if Facebook redirected profile.php?id=... -> /PageSlug (or vice versa)
-      const landedInfo = getScanTargetInfo(landedUrl);
-      if (targetInfo.type === 'PAGE' && landedInfo.type === 'PAGE') {
-        if (!targetInfo.pageSlug && landedInfo.pageSlug) targetInfo.pageSlug = landedInfo.pageSlug;
-        if (!targetInfo.pageId && landedInfo.pageId) targetInfo.pageId = landedInfo.pageId;
-      } else if (targetInfo.type === 'GROUP' && landedInfo.type === 'GROUP' && landedInfo.groupKey) {
-        targetInfo.groupKey = landedInfo.groupKey;
-      }
+    // Force Group feed to "Bài viết mới" (New posts) when Facebook ignores ?sorting_setting=CHRONOLOGICAL
+    if (targetInfo.type === 'GROUP') {
+      await ensureGroupChronologicalSort(page);
+    }
 
-      // Strip login popups / sticky overlays without touching post dialogs
-      await page.evaluate(() => {
-        document.querySelectorAll('div[role="dialog"]').forEach((d) => {
-          const isPostDialog = d.querySelector('div[role="article"], a[href*="/photo"], div[data-ad-preview="message"]');
-          const hasLogin = d.querySelector('input[type="password"], form[action*="login"], input[name="email"]');
-          if ((hasLogin || /đăng nhập|log in|xem thêm trên facebook|see more on facebook/i.test(d.innerText || '')) && !isPostDialog) {
-            d.remove();
+    // Read top of feed FIRST (scrollY = 0) before scrolling down, so Facebook's virtualized feed
+    // never unmounts the newest top posts before we inspect them.
+    await page.evaluate(() => window.scrollTo(0, 0)).catch(() => { });
+    await page.waitForTimeout(400);
+
+    const discoveredMap = new Map(); // normalizedUrl -> post
+    let feedIndexCounter = 0;
+    const targetRegularCap = maxPosts + 2; // Read a couple extra so sorting by postedAt catches top newest even if 1 post is out of order
+    const scanDeadline = Date.now() + Math.max(timeoutMs, 35000);
+    const readTip = () => page.evaluate(() => {
+      const t = Array.from(document.querySelectorAll('[role="tooltip"]')).pop();
+      return t ? (t.innerText || '').trim() : '';
+    }).catch(() => '');
+    const looksLikeDate = (t) => Boolean(t) && /\d/.test(t) && /(tháng|lúc|\bat\b|\d{4}|phút|giờ|hôm qua|hôm nay|yesterday|today)/i.test(t);
+
+    const countRegular = () => {
+      let c = 0;
+      for (const p of discoveredMap.values()) if (!p.isPinned) c++;
+      return c;
+    };
+
+    const postPatternSources = HUNTER_POST_URL_PATTERNS.map((r) => r.source);
+    let stagnantPasses = 0;
+
+    for (let pass = 0; pass < 5 && countRegular() < targetRegularCap && Date.now() < scanDeadline; pass++) {
+      const beforeSize = discoveredMap.size;
+      const units = await page.$$(
+        '[role="main"] div[data-virtualized]:not([data-hunter-scanned]), ' +
+        '[role="main"] [role="feed"] > div:not([data-hunter-scanned]), ' +
+        '[role="main"] div[aria-posinset]:not([data-hunter-scanned]), ' +
+        '[role="main"] div[role="article"]:not([data-hunter-scanned])'
+      ).catch(() => []);
+
+      for (const unit of units) {
+        if (countRegular() >= targetRegularCap || Date.now() >= scanDeadline) break;
+
+        const meta = await unit.evaluate((el, patternSources) => {
+          if (el.parentElement && el.parentElement.closest('[data-hunter-scanned]')) return { skip: true };
+          if (el.closest('[role="navigation"], [role="complementary"], [aria-label*="Bình luận" i], [aria-label*="Comment" i], form, ul[role="group"]')) return { skip: true };
+          if (el.querySelector('div[data-pagelet*="GroupRules"], [aria-label*="Quy tắc nhóm" i]')) return { skip: true };
+          const fullText = (el.innerText || '').trim();
+          // Empty virtualized slot (not yet rendered in viewport) -> leave unscanned for a later pass
+          if (fullText.length < 15) return { skip: true };
+
+          el.setAttribute('data-hunter-scanned', '1');
+
+          const isCommentArticle = (a) => /Bình luận|Comment|Phản hồi|Reply/i.test(a.getAttribute('aria-label') || '');
+          const ownArticle = el.matches('[role="article"]')
+            ? (isCommentArticle(el) ? null : el)
+            : (Array.from(el.querySelectorAll('[role="article"]')).find((a) => !isCommentArticle(a)) || null);
+          const inNestedArticle = (node) => {
+            const a = node.closest('[role="article"]');
+            if (!a || (!el.contains(a) && a !== el)) return false;
+            if (a !== el && isCommentArticle(a)) return true;
+            return Boolean(ownArticle && a !== ownArticle && a !== el && el.contains(a));
+          };
+
+          // Reject non-feed cards inside [role="main"] (e.g. left-column Intro / Photos / Videos / Reels boxes
+          // or horizontal Reels shelves) — a real feed post always has a non-comment [role="article"] or post action buttons.
+          const hasPostActionBar = Array.from(
+            el.querySelectorAll('[aria-label*="Thích" i], [aria-label*="Like" i], [aria-label*="Bình luận" i], [aria-label*="Comment" i], [aria-label*="Chia sẻ" i], [aria-label*="Share" i]')
+          ).some((n) => !inNestedArticle(n));
+          if (!ownArticle && !hasPostActionBar) return { skip: true };
+          if (el.closest('[aria-label*="Reels" i], [aria-label*="Thước phim" i], [data-pagelet*="ProfileTiles" i], [data-pagelet*="ProfilePhoto" i], [data-pagelet*="ProfileVideo" i]')) {
+            return { skip: true };
           }
-        });
-        document.querySelectorAll('form[action*="login"]').forEach((f) => f.remove());
-        document.body.style.overflow = 'auto';
-        document.documentElement.style.overflow = 'auto';
-      }).catch(() => {});
 
-      // Force Group feed to "Bài viết mới" (New posts) when Facebook ignores ?sorting_setting=CHRONOLOGICAL
-      if (targetInfo.type === 'GROUP') {
-        await ensureGroupChronologicalSort(page);
-      }
+          const isInFeaturedCarousel = Boolean(el.closest('[aria-label*="Đáng chú ý" i], [aria-label*="Featured" i]'));
+          const headText = fullText.slice(0, 260);
+          const hasPinIcon = Array.from(el.querySelectorAll('[aria-label*="ghim" i], [aria-label*="pin" i]'))
+            .some((n) => !inNestedArticle(n));
+          const isPinned = isInFeaturedCarousel || hasPinIcon ||
+            /(?:^|\n|\s)(?:bài viết đã ghim|đã ghim|pinned post|bài viết đáng chú ý|featured post)\b/i.test(headText);
 
-      // Read top of feed FIRST (scrollY = 0) before scrolling down, so Facebook's virtualized feed
-      // never unmounts the newest top posts before we inspect them.
-      await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
-      await page.waitForTimeout(400);
+          const msgEl = Array.from(el.querySelectorAll('div[data-ad-preview="message"], div[data-ad-comet-preview="message"]'))
+            .find((n) => !inNestedArticle(n));
+          const titleRaw = (msgEl ? msgEl.innerText : fullText) || '';
+          const textPreview = titleRaw.replace(/\s+/g, ' ').trim().slice(0, 800);
+          const title = textPreview.slice(0, 150);
 
-      const discoveredMap = new Map(); // normalizedUrl -> post
-      let feedIndexCounter = 0;
-      const targetRegularCap = maxPosts + 2; // Read a couple extra so sorting by postedAt catches top newest even if 1 post is out of order
-      const scanDeadline = Date.now() + Math.max(timeoutMs, 35000);
-      const readTip = () => page.evaluate(() => {
-        const t = Array.from(document.querySelectorAll('[role="tooltip"]')).pop();
-        return t ? (t.innerText || '').trim() : '';
-      }).catch(() => '');
-      const looksLikeDate = (t) => Boolean(t) && /\d/.test(t) && /(tháng|lúc|\bat\b|\d{4}|phút|giờ|hôm qua|hôm nay|yesterday|today)/i.test(t);
-
-      const countRegular = () => {
-        let c = 0;
-        for (const p of discoveredMap.values()) if (!p.isPinned) c++;
-        return c;
-      };
-
-      const postPatternSources = HUNTER_POST_URL_PATTERNS.map((r) => r.source);
-      let stagnantPasses = 0;
-
-      for (let pass = 0; pass < 5 && countRegular() < targetRegularCap && Date.now() < scanDeadline; pass++) {
-        const beforeSize = discoveredMap.size;
-        const units = await page.$$(
-          '[role="main"] div[data-virtualized]:not([data-hunter-scanned]), ' +
-          '[role="main"] [role="feed"] > div:not([data-hunter-scanned]), ' +
-          '[role="main"] div[aria-posinset]:not([data-hunter-scanned]), ' +
-          '[role="main"] div[role="article"]:not([data-hunter-scanned])'
-        ).catch(() => []);
-
-        for (const unit of units) {
-          if (countRegular() >= targetRegularCap || Date.now() >= scanDeadline) break;
-
-          const meta = await unit.evaluate((el, patternSources) => {
-            if (el.parentElement && el.parentElement.closest('[data-hunter-scanned]')) return { skip: true };
-            if (el.closest('[role="navigation"], [role="complementary"], [aria-label*="Bình luận" i], [aria-label*="Comment" i], form, ul[role="group"]')) return { skip: true };
-            if (el.querySelector('div[data-pagelet*="GroupRules"], [aria-label*="Quy tắc nhóm" i]')) return { skip: true };
-            const fullText = (el.innerText || '').trim();
-            // Empty virtualized slot (not yet rendered in viewport) -> leave unscanned for a later pass
-            if (fullText.length < 15) return { skip: true };
-
-            el.setAttribute('data-hunter-scanned', '1');
-
-            const isCommentArticle = (a) => /Bình luận|Comment|Phản hồi|Reply/i.test(a.getAttribute('aria-label') || '');
-            const ownArticle = el.matches('[role="article"]')
-              ? (isCommentArticle(el) ? null : el)
-              : (Array.from(el.querySelectorAll('[role="article"]')).find((a) => !isCommentArticle(a)) || null);
-            const inNestedArticle = (node) => {
-              const a = node.closest('[role="article"]');
-              if (!a || (!el.contains(a) && a !== el)) return false;
-              if (a !== el && isCommentArticle(a)) return true;
-              return Boolean(ownArticle && a !== ownArticle && a !== el && el.contains(a));
-            };
-
-            // Reject non-feed cards inside [role="main"] (e.g. left-column Intro / Photos / Videos / Reels boxes
-            // or horizontal Reels shelves) — a real feed post always has a non-comment [role="article"] or post action buttons.
-            const hasPostActionBar = Array.from(
-              el.querySelectorAll('[aria-label*="Thích" i], [aria-label*="Like" i], [aria-label*="Bình luận" i], [aria-label*="Comment" i], [aria-label*="Chia sẻ" i], [aria-label*="Share" i]')
-            ).some((n) => !inNestedArticle(n));
-            if (!ownArticle && !hasPostActionBar) return { skip: true };
-            if (el.closest('[aria-label*="Reels" i], [aria-label*="Thước phim" i], [data-pagelet*="ProfileTiles" i], [data-pagelet*="ProfilePhoto" i], [data-pagelet*="ProfileVideo" i]')) {
-              return { skip: true };
+          const parseCompactReactionCount = (raw) => {
+            if (!raw) return null;
+            const s = String(raw).trim();
+            if (!s || /(?:bình luận|comment|chia sẻ|share|lượt xem|views?|phút|giờ|ngày|tuần|tháng|năm)/i.test(s)) return null;
+            const mCompact = s.match(/([\d]+(?:[.,]\d+)?)\s*(k|nghìn|nghin|tr|triệu|trieu|m|b|tỷ)\b/i);
+            if (mCompact) {
+              const num = parseFloat(mCompact[1].replace(',', '.'));
+              const u = mCompact[2].toLowerCase();
+              const mult = (u === 'k' || u === 'nghìn' || u === 'nghin') ? 1e3
+                : (u === 'tr' || u === 'triệu' || u === 'trieu' || u === 'm') ? 1e6
+                : 1e9;
+              return Number.isFinite(num) ? Math.round(num * mult) : null;
             }
-
-            const isInFeaturedCarousel = Boolean(el.closest('[aria-label*="Đáng chú ý" i], [aria-label*="Featured" i]'));
-            const headText = fullText.slice(0, 260);
-            const hasPinIcon = Array.from(el.querySelectorAll('[aria-label*="ghim" i], [aria-label*="pin" i]'))
-              .some((n) => !inNestedArticle(n));
-            const isPinned = isInFeaturedCarousel || hasPinIcon ||
-              /(?:^|\n|\s)(?:bài viết đã ghim|đã ghim|pinned post|bài viết đáng chú ý|featured post)\b/i.test(headText);
-
-            const msgEl = Array.from(el.querySelectorAll('div[data-ad-preview="message"], div[data-ad-comet-preview="message"]'))
-              .find((n) => !inNestedArticle(n));
-            const titleRaw = (msgEl ? msgEl.innerText : fullText) || '';
-            const title = titleRaw.replace(/\s+/g, ' ').trim().slice(0, 150);
-
-            // Extract DOM-visible timestamp (outside nested comments/reshares)
-            let domUtime = null;
-            const utimeEl = Array.from(el.querySelectorAll('abbr[data-utime], [data-utime]')).find((n) => !inNestedArticle(n));
-            if (utimeEl) {
-              const u = parseInt(utimeEl.getAttribute('data-utime'), 10);
-              if (Number.isFinite(u) && u > 0) domUtime = u;
+            const mOthers = s.match(/(?:và|and)\s+([\d.,]+)\s+(?:người khác|others?)/i);
+            if (mOthers) {
+              const base = parseInt(mOthers[1].replace(/[.,]/g, ''), 10);
+              return Number.isFinite(base) ? base + 1 : null;
             }
+            const mPlain = s.match(/^([\d]{1,3}(?:[.,]\d{3})*|[\d]+)(?:\s*(?:người|cảm xúc|lượt thích|people|reactions?|likes?))?$/i);
+            if (mPlain) {
+              const n = parseInt(mPlain[1].replace(/[.,]/g, ''), 10);
+              return Number.isFinite(n) ? n : null;
+            }
+            return null;
+          };
 
-            const strictTimeRe = /^(?:vừa xong|vừa đăng|just now|hôm qua|hôm nay|yesterday|today|\d{1,2}\s*(?:phút|giờ|ngày|tuần|tháng|thg|năm|mins?|hrs?|hours?|days?|weeks?|h|d|w|m|y)\b|thứ\s+[a-zA-Z0-9_À-ỹ]+|\d{1,2}\s+(?:tháng|thg)\s+\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|\d{1,2}:\d{2})/i;
-            const timeWordsRe = /(?:phút|giờ|ngày|tháng|thg|tuần|năm|vừa xong|hôm nay|hôm qua|thứ|mins?|hrs?|hours?|days?|\b\d{1,2}[hdmy]\b|\d{1,2}:\d{2})/i;
-            const ignoreWordsRe = /^(?:thích|like|bình luận|comment|chia sẻ|share|gửi|tin nhắn|message|xem thêm|see more|theo dõi|follow|đã thích|báo cáo|ẩn|chỉnh sửa)$/i;
-            const postRes = patternSources.map((s) => new RegExp(s, 'i'));
-            const matchesPostHref = (h) => Boolean(h) && !/(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(h) && postRes.some((r) => r.test(h));
-
-            let domTimeText = '';
-            const allA = Array.from(el.querySelectorAll('a'));
-            const candIndices = [];
-            const directHrefs = [];
-
-            for (let i = 0; i < allA.length; i++) {
-              const a = allA[i];
-              if (inNestedArticle(a)) continue;
-              if (a.closest('form, [aria-label*="Viết bình luận" i]')) continue;
-              const hAttr = (a.getAttribute('href') || '').trim();
-              const hFull = (a.href || '').trim();
-              const txt = (a.innerText || a.getAttribute('aria-label') || '').trim();
-              if (ignoreWordsRe.test(txt)) continue;
-              if (/\/(?:user|people|hashtag|stories|events|about)\//i.test(hFull)) continue;
-              if (/(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(hFull)) continue;
-
-              if (!domTimeText && txt && txt.length <= 36 && !/\n/.test(txt) && strictTimeRe.test(txt)) {
-                domTimeText = txt;
+          let reactions = 0;
+          try {
+            const totalAriaEls = Array.from(el.querySelectorAll('[aria-label]')).filter((n) => !inNestedArticle(n) && !n.closest('form'));
+            for (const n of totalAriaEls) {
+              const al = (n.getAttribute('aria-label') || '').trim();
+              const mAll = al.match(/^(?:Tất cả cảm xúc|All reactions)\s*:\s*(.+)$/i);
+              if (mAll) {
+                const parsed = parseCompactReactionCount(mAll[1]);
+                if (parsed !== null && parsed > reactions) reactions = parsed;
               }
-
-              if (matchesPostHref(hFull)) {
-                directHrefs.push(hFull);
-                // Prioritize timestamp-like post links first for hovering tooltip
-                if (timeWordsRe.test(txt) || /\u034f/.test(txt) || a.querySelector('abbr, time') || (txt.length <= 30 && /\d/.test(txt))) {
-                  candIndices.unshift(i);
-                } else {
-                  candIndices.push(i);
+            }
+            if (reactions === 0) {
+              const reactSummaryEls = Array.from(el.querySelectorAll('[aria-label*="bày tỏ cảm xúc" i], [aria-label*="who reacted" i], [role="toolbar"]'))
+                .filter((n) => !inNestedArticle(n) && !n.closest('form'));
+              for (const rs of reactSummaryEls) {
+                const container = rs.closest('div') || rs.parentElement || rs;
+                const lines = String(container.innerText || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+                for (const line of lines) {
+                  const parsed = parseCompactReactionCount(line);
+                  if (parsed !== null && parsed > reactions) reactions = parsed;
                 }
-                continue;
               }
+            }
+          } catch {}
 
-              const hidden = !hAttr || hAttr.startsWith('#') || hAttr.includes('__cft__');
-              const obfuscated = /\u034f/.test(txt);
-              if (hidden && (obfuscated || timeWordsRe.test(txt) || a.querySelector('abbr, time') || (txt.length <= 30 && /\d/.test(txt)))) {
+          // Extract DOM-visible timestamp (outside nested comments/reshares)
+          let domUtime = null;
+          const utimeEl = Array.from(el.querySelectorAll('abbr[data-utime], [data-utime]')).find((n) => !inNestedArticle(n));
+          if (utimeEl) {
+            const u = parseInt(utimeEl.getAttribute('data-utime'), 10);
+            if (Number.isFinite(u) && u > 0) domUtime = u;
+          }
+
+          const strictTimeRe = /^(?:vừa xong|vừa đăng|just now|hôm qua|hôm nay|yesterday|today|\d{1,2}\s*(?:phút|giờ|ngày|tuần|tháng|thg|năm|mins?|hrs?|hours?|days?|weeks?|h|d|w|m|y)\b|thứ\s+[a-zA-Z0-9_À-ỹ]+|\d{1,2}\s+(?:tháng|thg)\s+\d{1,2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|\d{1,2}:\d{2})/i;
+          const timeWordsRe = /(?:phút|giờ|ngày|tháng|thg|tuần|năm|vừa xong|hôm nay|hôm qua|thứ|mins?|hrs?|hours?|days?|\b\d{1,2}[hdmy]\b|\d{1,2}:\d{2})/i;
+          const ignoreWordsRe = /^(?:thích|like|bình luận|comment|chia sẻ|share|gửi|tin nhắn|message|xem thêm|see more|theo dõi|follow|đã thích|báo cáo|ẩn|chỉnh sửa)$/i;
+          const postRes = patternSources.map((s) => new RegExp(s, 'i'));
+          const matchesPostHref = (h) => Boolean(h) && !/(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(h) && postRes.some((r) => r.test(h));
+
+          let domTimeText = '';
+          const allA = Array.from(el.querySelectorAll('a'));
+          const candIndices = [];
+          const directHrefs = [];
+
+          for (let i = 0; i < allA.length; i++) {
+            const a = allA[i];
+            if (inNestedArticle(a)) continue;
+            if (a.closest('form, [aria-label*="Viết bình luận" i]')) continue;
+            const hAttr = (a.getAttribute('href') || '').trim();
+            const hFull = (a.href || '').trim();
+            const txt = (a.innerText || a.getAttribute('aria-label') || '').trim();
+            if (ignoreWordsRe.test(txt)) continue;
+            if (/\/(?:user|people|hashtag|stories|events|about)\//i.test(hFull)) continue;
+            if (/(?:comment_id|reply_comment_id|notif_id|notif_t)=/i.test(hFull)) continue;
+
+            if (!domTimeText && txt && txt.length <= 36 && !/\n/.test(txt) && strictTimeRe.test(txt)) {
+              domTimeText = txt;
+            }
+
+            if (matchesPostHref(hFull)) {
+              directHrefs.push(hFull);
+              // Prioritize timestamp-like post links first for hovering tooltip
+              if (timeWordsRe.test(txt) || /\u034f/.test(txt) || a.querySelector('abbr, time') || (txt.length <= 30 && /\d/.test(txt))) {
+                candIndices.unshift(i);
+              } else {
                 candIndices.push(i);
               }
+              continue;
             }
 
-            if (!domTimeText) {
-              const timeEls = Array.from(el.querySelectorAll('abbr, time, span[aria-label*="phút" i], span[aria-label*="giờ" i], span[aria-label*="ngày" i], span[aria-label*="tháng" i], a[aria-label*="phút" i], a[aria-label*="giờ" i], a[aria-label*="ngày" i], a[aria-label*="tháng" i]'));
-              for (const te of timeEls) {
-                if (inNestedArticle(te)) continue;
-                const cand = (te.getAttribute('aria-label') || te.innerText || '').trim();
-                if (cand && cand.length <= 36 && !/\n/.test(cand) && strictTimeRe.test(cand)) {
-                  domTimeText = cand;
-                  break;
-                }
-              }
+            const hidden = !hAttr || hAttr.startsWith('#') || hAttr.includes('__cft__');
+            const obfuscated = /\u034f/.test(txt);
+            if (hidden && (obfuscated || timeWordsRe.test(txt) || a.querySelector('abbr, time') || (txt.length <= 30 && /\d/.test(txt)))) {
+              candIndices.push(i);
             }
+          }
 
-            return {
-              skip: false,
-              isPinned,
-              title,
-              domUtime,
-              domTimeText,
-              candIndices: Array.from(new Set(candIndices)).slice(0, 4),
-              directHrefs: Array.from(new Set(directHrefs)).slice(0, 4),
-            };
-          }, postPatternSources).catch(() => ({ skip: true }));
-
-          if (!meta || meta.skip) continue;
-
-          const anchors = await unit.$$('a').catch(() => []);
-          const targetAnchors = meta.candIndices.map((i) => anchors[i]).filter(Boolean);
-
-          let foundHref = '';
-          let foundTip = '';
-          let tries = 0;
-
-          // Hover candidate timestamp/permalink anchors to reveal hidden links AND exact date tooltips
-          for (const a of targetAnchors) {
-            if (tries >= 2) break;
-            if (foundHref && (foundTip || meta.domUtime)) break;
-            await a.scrollIntoViewIfNeeded({ timeout: 500 }).catch(() => {});
-            // Clear any previous tooltip so timestamps never bleed across neighboring posts
-            await page.mouse.move(2, 2).catch(() => {});
-            for (let w = 0; w < 5 && (await readTip()); w++) await page.waitForTimeout(70);
-            await a.hover({ timeout: 700 }).catch(() => {});
-            await page.waitForTimeout(120);
-
-            const revealed = await a.evaluate((el) => el.href).catch(() => '');
-            const validRevealed = revealed &&
-              HUNTER_POST_URL_PATTERNS.some((p) => p.test(revealed)) &&
-              isLinkOwnedByTarget(revealed, targetInfo);
-            if (!validRevealed) continue;
-
-            tries++;
-            if (!foundHref) foundHref = revealed;
-
-            if (!meta.domUtime) {
-              let tip = '';
-              for (let w = 0; w < 9; w++) {
-                tip = await readTip();
-                if (looksLikeDate(tip)) break;
-                await page.waitForTimeout(90);
-              }
-              if (looksLikeDate(tip)) {
-                foundTip = tip;
+          if (!domTimeText) {
+            const timeEls = Array.from(el.querySelectorAll('abbr, time, span[aria-label*="phút" i], span[aria-label*="giờ" i], span[aria-label*="ngày" i], span[aria-label*="tháng" i], a[aria-label*="phút" i], a[aria-label*="giờ" i], a[aria-label*="ngày" i], a[aria-label*="tháng" i]'));
+            for (const te of timeEls) {
+              if (inNestedArticle(te)) continue;
+              const cand = (te.getAttribute('aria-label') || te.innerText || '').trim();
+              if (cand && cand.length <= 36 && !/\n/.test(cand) && strictTimeRe.test(cand)) {
+                domTimeText = cand;
                 break;
               }
             }
           }
 
-          // Fallback to a valid direct post link found inside this exact feed unit
-          if (!foundHref && Array.isArray(meta.directHrefs)) {
-            foundHref = meta.directHrefs.find(
-              (h) => HUNTER_POST_URL_PATTERNS.some((p) => p.test(h)) && isLinkOwnedByTarget(h, targetInfo)
-            ) || '';
-          }
+          return {
+            skip: false,
+            isPinned,
+            title,
+            textPreview,
+            reactions,
+            domUtime,
+            domTimeText,
+            candIndices: Array.from(new Set(candIndices)).slice(0, 4),
+            directHrefs: Array.from(new Set(directHrefs)).slice(0, 4),
+          };
+        }, postPatternSources).catch(() => ({ skip: true }));
 
-          if (!foundHref) continue;
+        if (!meta || meta.skip) continue;
 
-          const cleanUrl = cleanHunterPostUrl(foundHref);
-          const normalized = normalizeFbPostUrl(cleanUrl);
-          if (!normalized || /\/(posts|videos|reels)$/.test(normalized.split('?')[0])) continue;
-          if (discoveredMap.has(normalized)) continue;
+        const anchors = await unit.$$('a').catch(() => []);
+        const targetAnchors = meta.candIndices.map((i) => anchors[i]).filter(Boolean);
 
-          const scanNow = Date.now();
-          let postedAt = null;
-          let postedTimeExact = false;
-          let postedTime = '';
+        let foundHref = '';
+        let foundTip = '';
+        let tries = 0;
 
-          if (meta.domUtime) {
-            postedAt = parseFbPostedTime(meta.domUtime, scanNow);
-            if (postedAt !== null) {
-              postedTimeExact = true;
-              postedTime = foundTip || meta.domTimeText || '';
+        // Hover candidate timestamp/permalink anchors to reveal hidden links AND exact date tooltips
+        for (const a of targetAnchors) {
+          if (tries >= 2) break;
+          if (foundHref && (foundTip || meta.domUtime)) break;
+          await a.scrollIntoViewIfNeeded({ timeout: 500 }).catch(() => { });
+          // Clear any previous tooltip so timestamps never bleed across neighboring posts
+          await page.mouse.move(2, 2).catch(() => { });
+          for (let w = 0; w < 5 && (await readTip()); w++) await page.waitForTimeout(70);
+          await a.hover({ timeout: 700 }).catch(() => { });
+          await page.waitForTimeout(120);
+
+          const revealed = await a.evaluate((el) => el.href).catch(() => '');
+          const validRevealed = revealed &&
+            HUNTER_POST_URL_PATTERNS.some((p) => p.test(revealed)) &&
+            isLinkOwnedByTarget(revealed, targetInfo);
+          if (!validRevealed) continue;
+
+          tries++;
+          if (!foundHref) foundHref = revealed;
+
+          if (!meta.domUtime) {
+            let tip = '';
+            for (let w = 0; w < 9; w++) {
+              tip = await readTip();
+              if (looksLikeDate(tip)) break;
+              await page.waitForTimeout(90);
+            }
+            if (looksLikeDate(tip)) {
+              foundTip = tip;
+              break;
             }
           }
-          if (postedAt === null && foundTip) {
-            postedAt = parseFbPostedTime(foundTip, scanNow);
-            if (postedAt !== null) {
-              postedTimeExact = true;
-              postedTime = foundTip;
-            }
+        }
+
+        // Fallback to a valid direct post link found inside this exact feed unit
+        if (!foundHref && Array.isArray(meta.directHrefs)) {
+          foundHref = meta.directHrefs.find(
+            (h) => HUNTER_POST_URL_PATTERNS.some((p) => p.test(h)) && isLinkOwnedByTarget(h, targetInfo)
+          ) || '';
+        }
+
+        if (!foundHref) continue;
+
+        const cleanUrl = cleanHunterPostUrl(foundHref);
+        const normalized = normalizeFbPostUrl(cleanUrl);
+        if (!normalized || /\/(posts|videos|reels)$/.test(normalized.split('?')[0])) continue;
+        if (discoveredMap.has(normalized)) continue;
+
+        const scanNow = Date.now();
+        let postedAt = null;
+        let postedTimeExact = false;
+        let postedTime = '';
+
+        if (meta.domUtime) {
+          postedAt = parseFbPostedTime(meta.domUtime, scanNow);
+          if (postedAt !== null) {
+            postedTimeExact = true;
+            postedTime = foundTip || meta.domTimeText || '';
           }
-          if (postedAt === null && meta.domTimeText) {
-            postedAt = parseFbPostedTime(meta.domTimeText, scanNow);
-            postedTime = meta.domTimeText;
+        }
+        if (postedAt === null && foundTip) {
+          postedAt = parseFbPostedTime(foundTip, scanNow);
+          if (postedAt !== null) {
+            postedTimeExact = true;
+            postedTime = foundTip;
           }
-          if (!postedTime) postedTime = foundTip || meta.domTimeText || '';
-
-          discoveredMap.set(normalized, {
-            url: cleanUrl,
-            normalizedUrl: normalized,
-            title: meta.title || 'Facebook post',
-            isPinned: Boolean(meta.isPinned),
-            postedAt,
-            publishedAt: postedAt !== null ? new Date(postedAt).toISOString() : null,
-            postedTime,
-            postedTimeExact,
-            feedIndex: feedIndexCounter++,
-            foundAt: new Date().toISOString(),
-          });
         }
-
-        if (countRegular() >= targetRegularCap) break;
-
-        if (discoveredMap.size === beforeSize) {
-          stagnantPasses++;
-          if (stagnantPasses >= 2) break;
-        } else {
-          stagnantPasses = 0;
+        if (postedAt === null && meta.domTimeText) {
+          postedAt = parseFbPostedTime(meta.domTimeText, scanNow);
+          postedTime = meta.domTimeText;
         }
+        if (!postedTime) postedTime = foundTip || meta.domTimeText || '';
 
-        // Scroll gently down to mount the next few virtualized feed units without skipping posts
-        await page.evaluate(() => window.scrollBy(0, 750)).catch(() => {});
-        await page.waitForTimeout(1000);
-      }
-
-      await page.mouse.move(5, 5).catch(() => {});
-      discoveredPosts = sortDiscoveredPostsNewestFirst(Array.from(discoveredMap.values()), maxPosts);
-
-      console.log(`[FB-Hunter] 🎯 Found ${discoveredPosts.length} newest posts from ${cleanTarget}`);
-    } catch (err) {
-      console.error(`[FB-Hunter] ❌ Error scanning target ${cleanTarget}:`, err.message);
-      if (err.scanCode) throw err;
-      if (/Executable doesn't exist|browserType\.launch|playwright install/i.test(err.message || '')) {
-        throw scanError('NO_BROWSER', 'Chưa có trình duyệt Chromium để quét. Nếu là lần đầu mở app, hãy đợi app tải xong Chromium (~150MB) rồi thử lại.');
-      }
-      throw scanError('SCAN_FAILED', `Quét thất bại: ${err.message}`);
-    } finally {
-      if (releaseContext) await releaseContext().catch(() => { });
-    }
-
-    return discoveredPosts;
-  }
-
-  function scanError(code, message) {
-    const e = new Error(message);
-    e.scanCode = code;
-    return e;
-  }
-
-  /**
-   * 7. VIA SESSION VALIDATOR — Checks Via account health (LIVE vs CHECKPOINT / EXPIRED)
-   * @param {string} cookieStr The Via's Cookie
-   * @param {object} options Options proxyUrl, timeoutMs
-   */
-  async function validateViaSession(cookieStr, options = {}) {
-    const { proxyUrl = '', timeoutMs = 20000 } = options;
-    if (!cookieStr || !cookieStr.includes('c_user=')) {
-      return { isLive: false, status: 'NO_COOKIE', error: 'Cookie string is empty or has no c_user' };
-    }
-
-    const cookies = parseCookieString(cookieStr);
-    const uid = getUserIdFromCookie(cookieStr);
-    const device = getDeviceForUid(uid);
-    const proxy = parseProxy(proxyUrl);
-
-    let releaseContext = null;
-    let context = null;
-
-    try {
-      const acquired = await browserPool.acquireScrapeContext(
-        {
-          userAgent: device.userAgent,
-          viewport: { width: 1280, height: 720 },
-          locale: 'vi-VN',
-        },
-        {
-          proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
-          launchArgs: OPTIMIZED_CHROMIUM_ARGS,
-        }
-      );
-      context = acquired.context;
-      releaseContext = acquired.release;
-
-      await context.route('**/*.{png,jpg,jpeg,webp,gif,svg,ico,mp4,webm,woff,woff2,ttf,otf}', (route) => {
-        route.abort();
-      });
-
-      await context.addCookies(cookies);
-      const page = await context.newPage();
-
-      let navError = null;
-      await page.goto('https://www.facebook.com/me', { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch((e) => {
-        navError = e;
-        console.warn(`[ViaValidator] ⚠️ Navigation note: ${e.message}`);
-      });
-
-      if (navError) {
-        const errStr = navError.message || '';
-        if (
-          errStr.includes('ERR_INTERNET_DISCONNECTED') ||
-          errStr.includes('ERR_NETWORK_CHANGED') ||
-          errStr.includes('ERR_CONNECTION_RESET') ||
-          errStr.includes('ERR_NAME_NOT_RESOLVED') ||
-          errStr.includes('Timeout')
-        ) {
-          console.warn(`[ViaValidator] ⚠️ Network error while checking Via ${uid}: ${errStr}`);
-          return { isLive: false, status: 'NETWORK_ERROR', uid, error: errStr };
-        }
-      }
-
-      await page.waitForTimeout(2500);
-      const currentUrl = page.url();
-
-      // If the Facebook page can't load due to a network error / blank page
-      if (!currentUrl || currentUrl === 'about:blank' || !currentUrl.startsWith('http')) {
-        console.warn(`[ViaValidator] ⚠️ Facebook page not responding (URL: ${currentUrl}), not marking as an error.`);
-        return { isLive: false, status: 'NETWORK_ERROR', uid, error: 'Could not load the Facebook page' };
-      }
-
-      if (currentUrl.includes('/checkpoint') || currentUrl.includes('checkpoint')) {
-        console.warn(`[ViaValidator] 🛑 Via ${uid} IS CHECKPOINTED! (URL: ${currentUrl})`);
-        return { isLive: false, status: 'CHECKPOINT', uid, url: currentUrl };
-      }
-
-      const hasLoginForm = (await page.locator('input[name="email"], input[name="pass"], #login_form').count().catch(() => 0)) > 0;
-      const title = await page.title().catch(() => '');
-      const isLoginPage = hasLoginForm || /đăng nhập|log in|login/i.test(title);
-
-      if (currentUrl.includes('/login') || currentUrl.includes('login_attempt') || isLoginPage) {
-        console.warn(`[ViaValidator] ❌ Via ${uid} COOKIE EXPIRED / LOGGED OUT! (login form detected)`);
-        return { isLive: false, status: 'EXPIRED', uid, url: currentUrl, error: 'Cookie expired or logged out of Facebook' };
-      }
-
-      console.log(`[ViaValidator] ✅ Via ${uid} IS HEALTHY (LIVE)! (Name: ${title})`);
-      return {
-        isLive: true,
-        status: 'LIVE',
-        uid,
-        name: title.replace(/\|.*$/, '').trim(),
-        url: currentUrl,
-        checkedAt: new Date().toISOString(),
-      };
-    } catch (err) {
-      return { isLive: false, status: 'ERROR', uid, error: err.message };
-    } finally {
-      if (releaseContext) await releaseContext().catch(() => { });
-    }
-  }
-
-  /**
-   * Screenshots the Facebook post as proof of the buff result
-   * @param {string} targetUrl - Post URL
-   * @param {object} options - { cookieStr, proxyUrl, outputPath, timeoutMs }
-   * @returns {Promise<{ success: boolean, filePath?: string, error?: string }>}
-   */
-  async function capturePostScreenshot(targetUrl, options = {}) {
-    const {
-      cookieStr = null,
-      proxyUrl = null,
-      outputPath = null,
-      timeoutMs = 25000,
-    } = options;
-
-    const targetPath =
-      outputPath ||
-      path.join(dataDir, 'screenshots', `proof_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.png`);
-    const dir = path.dirname(targetPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-    // Automatically clean up proof images older than 7 days so the disk doesn't fill up
-    try {
-      const files = fs.readdirSync(dir);
-      const nowMs = Date.now();
-      const maxAge = 7 * 24 * 60 * 60 * 1000;
-      for (const f of files) {
-        if (!f.startsWith('proof_')) continue;
-        const fp = path.join(dir, f);
-        const stat = fs.statSync(fp);
-        if (nowMs - stat.mtimeMs > maxAge) {
-          fs.unlinkSync(fp);
-        }
-      }
-    } catch (_) {}
-
-    const proxy = proxyUrl ? parseProxy(proxyUrl) : null;
-    const cookies = cookieStr ? parseCookieString(cookieStr) : [];
-
-    let releaseContext = null;
-    let context = null;
-
-    try {
-      const acquired = await browserPool.acquireScrapeContext(
-        {
-          userAgent:
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          viewport: { width: 1080, height: 1100 },
-          deviceScaleFactor: 1.5,
-          locale: 'vi-VN',
-        },
-        {
-          proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
-          launchArgs: OPTIMIZED_CHROMIUM_ARGS,
-        }
-      );
-      context = acquired.context;
-      releaseContext = acquired.release;
-
-      if (cookies.length > 0) {
-        await context.addCookies(cookies);
-      }
-
-      const page = await context.newPage();
-      // Block heavy video to save RAM & CPU, keep images so the post renders nicely
-      await page.route('**/*.{mp4,mov,m4v,avi,webm,m3u8,ts}', (route) => route.abort());
-      await page.route('**/*{google-analytics,doubleclick,connect.facebook.net/signals,pixel.facebook.com,facebook.com/tr/}*', (route) => route.abort());
-
-      await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch(() => { });
-      await page.waitForTimeout(3000);
-
-      // Capture the main post block or the viewport
-      const article = await page.$('div[role="article"]').catch(() => null);
-      if (article) {
-        await article.screenshot({ path: targetPath }).catch(async () => {
-          await page.screenshot({ path: targetPath, fullPage: false });
+        discoveredMap.set(normalized, {
+          url: cleanUrl,
+          normalizedUrl: normalized,
+          title: meta.title || 'Facebook post',
+          textPreview: meta.textPreview || meta.title || '',
+          reactions: Number.isFinite(meta.reactions) ? meta.reactions : 0,
+          isPinned: Boolean(meta.isPinned),
+          postedAt,
+          publishedAt: postedAt !== null ? new Date(postedAt).toISOString() : null,
+          postedTime,
+          postedTimeExact,
+          feedIndex: feedIndexCounter++,
+          foundAt: new Date().toISOString(),
         });
+      }
+
+      if (countRegular() >= targetRegularCap) break;
+
+      if (discoveredMap.size === beforeSize) {
+        stagnantPasses++;
+        if (stagnantPasses >= 2) break;
       } else {
+        stagnantPasses = 0;
+      }
+
+      // Scroll gently down to mount the next few virtualized feed units without skipping posts
+      await page.evaluate(() => window.scrollBy(0, 750)).catch(() => { });
+      await page.waitForTimeout(1000);
+    }
+
+    await page.mouse.move(5, 5).catch(() => { });
+    discoveredPosts = sortDiscoveredPostsNewestFirst(Array.from(discoveredMap.values()), maxPosts);
+
+    console.log(`[FB-Hunter] 🎯 Found ${discoveredPosts.length} newest posts from ${cleanTarget}`);
+  } catch (err) {
+    console.error(`[FB-Hunter] ❌ Error scanning target ${cleanTarget}:`, err.message);
+    if (err.scanCode) throw err;
+    if (/Executable doesn't exist|browserType\.launch|playwright install/i.test(err.message || '')) {
+      throw scanError('NO_BROWSER', 'Chưa có trình duyệt Chromium để quét. Nếu là lần đầu mở app, hãy đợi app tải xong Chromium (~150MB) rồi thử lại.');
+    }
+    throw scanError('SCAN_FAILED', `Quét thất bại: ${err.message}`);
+  } finally {
+    if (releaseContext) await releaseContext().catch(() => { });
+  }
+
+  return discoveredPosts;
+}
+
+function scanError(code, message) {
+  const e = new Error(message);
+  e.scanCode = code;
+  return e;
+}
+
+/**
+ * 7. VIA SESSION VALIDATOR — Checks Via account health (LIVE vs CHECKPOINT / EXPIRED)
+ * @param {string} cookieStr The Via's Cookie
+ * @param {object} options Options proxyUrl, timeoutMs
+ */
+async function validateViaSession(cookieStr, options = {}) {
+  const { proxyUrl = '', timeoutMs = 20000 } = options;
+  if (!cookieStr || !cookieStr.includes('c_user=')) {
+    return { isLive: false, status: 'NO_COOKIE', error: 'Cookie string is empty or has no c_user' };
+  }
+
+  const cookies = parseCookieString(cookieStr);
+  const uid = getUserIdFromCookie(cookieStr);
+  const device = getDeviceForUid(uid);
+  const proxy = parseProxy(proxyUrl);
+
+  let releaseContext = null;
+  let context = null;
+
+  try {
+    const acquired = await browserPool.acquireScrapeContext(
+      {
+        userAgent: device.userAgent,
+        viewport: { width: 1280, height: 720 },
+        locale: 'vi-VN',
+      },
+      {
+        proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
+        launchArgs: OPTIMIZED_CHROMIUM_ARGS,
+      }
+    );
+    context = acquired.context;
+    releaseContext = acquired.release;
+
+    await context.route('**/*.{png,jpg,jpeg,webp,gif,svg,ico,mp4,webm,woff,woff2,ttf,otf}', (route) => {
+      route.abort();
+    });
+
+    await context.addCookies(cookies);
+    const page = await context.newPage();
+
+    let navError = null;
+    await page.goto('https://www.facebook.com/me', { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch((e) => {
+      navError = e;
+      console.warn(`[ViaValidator] ⚠️ Navigation note: ${e.message}`);
+    });
+
+    if (navError) {
+      const errStr = navError.message || '';
+      if (
+        errStr.includes('ERR_INTERNET_DISCONNECTED') ||
+        errStr.includes('ERR_NETWORK_CHANGED') ||
+        errStr.includes('ERR_CONNECTION_RESET') ||
+        errStr.includes('ERR_NAME_NOT_RESOLVED') ||
+        errStr.includes('Timeout')
+      ) {
+        console.warn(`[ViaValidator] ⚠️ Network error while checking Via ${uid}: ${errStr}`);
+        return { isLive: false, status: 'NETWORK_ERROR', uid, error: errStr };
+      }
+    }
+
+    await page.waitForTimeout(2500);
+    const currentUrl = page.url();
+
+    // If the Facebook page can't load due to a network error / blank page
+    if (!currentUrl || currentUrl === 'about:blank' || !currentUrl.startsWith('http')) {
+      console.warn(`[ViaValidator] ⚠️ Facebook page not responding (URL: ${currentUrl}), not marking as an error.`);
+      return { isLive: false, status: 'NETWORK_ERROR', uid, error: 'Could not load the Facebook page' };
+    }
+
+    if (currentUrl.includes('/checkpoint') || currentUrl.includes('checkpoint')) {
+      console.warn(`[ViaValidator] 🛑 Via ${uid} IS CHECKPOINTED! (URL: ${currentUrl})`);
+      return { isLive: false, status: 'CHECKPOINT', uid, url: currentUrl };
+    }
+
+    const hasLoginForm = (await page.locator('input[name="email"], input[name="pass"], #login_form').count().catch(() => 0)) > 0;
+    const title = await page.title().catch(() => '');
+    const isLoginPage = hasLoginForm || /đăng nhập|log in|login/i.test(title);
+
+    if (currentUrl.includes('/login') || currentUrl.includes('login_attempt') || isLoginPage) {
+      console.warn(`[ViaValidator] ❌ Via ${uid} COOKIE EXPIRED / LOGGED OUT! (login form detected)`);
+      return { isLive: false, status: 'EXPIRED', uid, url: currentUrl, error: 'Cookie expired or logged out of Facebook' };
+    }
+
+    console.log(`[ViaValidator] ✅ Via ${uid} IS HEALTHY (LIVE)! (Name: ${title})`);
+    return {
+      isLive: true,
+      status: 'LIVE',
+      uid,
+      name: title.replace(/\|.*$/, '').trim(),
+      url: currentUrl,
+      checkedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    return { isLive: false, status: 'ERROR', uid, error: err.message };
+  } finally {
+    if (releaseContext) await releaseContext().catch(() => { });
+  }
+}
+
+/**
+ * Screenshots the Facebook post as proof of the buff result
+ * @param {string} targetUrl - Post URL
+ * @param {object} options - { cookieStr, proxyUrl, outputPath, timeoutMs }
+ * @returns {Promise<{ success: boolean, filePath?: string, error?: string }>}
+ */
+async function capturePostScreenshot(targetUrl, options = {}) {
+  const {
+    cookieStr = null,
+    proxyUrl = null,
+    outputPath = null,
+    timeoutMs = 25000,
+  } = options;
+
+  const targetPath =
+    outputPath ||
+    path.join(dataDir, 'screenshots', `proof_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.png`);
+  const dir = path.dirname(targetPath);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+
+  // Automatically clean up proof images older than 7 days so the disk doesn't fill up
+  try {
+    const files = fs.readdirSync(dir);
+    const nowMs = Date.now();
+    const maxAge = 7 * 24 * 60 * 60 * 1000;
+    for (const f of files) {
+      if (!f.startsWith('proof_')) continue;
+      const fp = path.join(dir, f);
+      const stat = fs.statSync(fp);
+      if (nowMs - stat.mtimeMs > maxAge) {
+        fs.unlinkSync(fp);
+      }
+    }
+  } catch (_) { }
+
+  const proxy = proxyUrl ? parseProxy(proxyUrl) : null;
+  const cookies = cookieStr ? parseCookieString(cookieStr) : [];
+
+  let releaseContext = null;
+  let context = null;
+
+  try {
+    const acquired = await browserPool.acquireScrapeContext(
+      {
+        userAgent:
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        viewport: { width: 1080, height: 1100 },
+        deviceScaleFactor: 1.5,
+        locale: 'vi-VN',
+      },
+      {
+        proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
+        launchArgs: OPTIMIZED_CHROMIUM_ARGS,
+      }
+    );
+    context = acquired.context;
+    releaseContext = acquired.release;
+
+    if (cookies.length > 0) {
+      await context.addCookies(cookies);
+    }
+
+    const page = await context.newPage();
+    // Block heavy video to save RAM & CPU, keep images so the post renders nicely
+    await page.route('**/*.{mp4,mov,m4v,avi,webm,m3u8,ts}', (route) => route.abort());
+    await page.route('**/*{google-analytics,doubleclick,connect.facebook.net/signals,pixel.facebook.com,facebook.com/tr/}*', (route) => route.abort());
+
+    await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs }).catch(() => { });
+    await page.waitForTimeout(3000);
+
+    // Capture the main post block or the viewport
+    const article = await page.$('div[role="article"]').catch(() => null);
+    if (article) {
+      await article.screenshot({ path: targetPath }).catch(async () => {
         await page.screenshot({ path: targetPath, fullPage: false });
-      }
-
-      console.log(`[FB-Proof] 📸 Proof screenshot captured: ${targetPath}`);
-      return { success: true, filePath: targetPath };
-    } catch (err) {
-      console.warn(`[FB-Proof] ⚠️ Error capturing the proof screenshot: ${err.message}`);
-      return { success: false, error: err.message };
-    } finally {
-      if (releaseContext) await releaseContext().catch(() => { });
+      });
+    } else {
+      await page.screenshot({ path: targetPath, fullPage: false });
     }
+
+    console.log(`[FB-Proof] 📸 Proof screenshot captured: ${targetPath}`);
+    return { success: true, filePath: targetPath };
+  } catch (err) {
+    console.warn(`[FB-Proof] ⚠️ Error capturing the proof screenshot: ${err.message}`);
+    return { success: false, error: err.message };
+  } finally {
+    if (releaseContext) await releaseContext().catch(() => { });
   }
+}
 
-  module.exports = {
-    parseCookieString,
-    getUserIdFromCookie,
-    getManagedPages,
-    mergeCachedAndDbPages,
-    getCachedPages,
-    setCachedPages,
-    loadPagesCache,
-    savePagesCache,
-    recordPageSwitchOutcome,
-    buffLikesWithPages,
-    buffViews,
-    scanTargetForPosts,
-    getScanTargetInfo,
-    isLinkOwnedByTarget,
-    sortDiscoveredPostsNewestFirst,
-    cleanHunterPostUrl,
-    validateViaSession,
-    capturePostScreenshot,
-    parseProxy,
-    testProxy,
-    testProxyHealth,
-    filterLiveProxies,
-    recordPageAction,
-    getPageUsageToday,
-    getDailyPageActionLimit,
-    filterAvailablePagesForPost,
-    recordPagePostInteraction,
-    hasPageInteractedWithPost,
-    getGlobalRegistryStats,
-    getPostInteractedPageIds,
-    normalizeFbPostUrl,
-    resolvePostUrlCanonical,
-    registerPostUrlAlias,
-    resolveSpintax,
-    executePostShare,
-    switchTabIdentity,
-    ensureTabHealthy,
-    recycleHealthyTab,
-    SEEDING_PRESETS,
-    OPTIMIZED_CHROMIUM_ARGS,
-  };
+module.exports = {
+  parseCookieString,
+  getUserIdFromCookie,
+  getManagedPages,
+  mergeCachedAndDbPages,
+  getCachedPages,
+  setCachedPages,
+  loadPagesCache,
+  savePagesCache,
+  recordPageSwitchOutcome,
+  buffLikesWithPages,
+  buffViews,
+  scanTargetForPosts,
+  getScanTargetInfo,
+  isLinkOwnedByTarget,
+  sortDiscoveredPostsNewestFirst,
+  cleanHunterPostUrl,
+  validateViaSession,
+  capturePostScreenshot,
+  parseProxy,
+  testProxy,
+  testProxyHealth,
+  filterLiveProxies,
+  recordPageAction,
+  loadPageUsage,
+  usageDateKey,
+  getPageUsageToday,
+  getDailyPageActionLimit,
+  filterAvailablePagesForPost,
+  recordPagePostInteraction,
+  hasPageInteractedWithPost,
+  getGlobalRegistryStats,
+  getPostInteractedPageIds,
+  normalizeFbPostUrl,
+  resolvePostUrlCanonical,
+  registerPostUrlAlias,
+  resolveSpintax,
+  executePostShare,
+  switchTabIdentity,
+  ensureTabHealthy,
+  recycleHealthyTab,
+  SEEDING_PRESETS,
+  OPTIMIZED_CHROMIUM_ARGS,
+};
 
-  // ==========================================
-  // 5. DIRECT CLI TEST
-  // ==========================================
-  if (require.main === module) {
-    const args = process.argv.slice(2);
-    const action = args[0]; // 'get-pages' | 'buff-like' | 'buff-view'
+// ==========================================
+// 5. DIRECT CLI TEST
+// ==========================================
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  const action = args[0]; // 'get-pages' | 'buff-like' | 'buff-view'
 
-    console.log('--- FB BUFF ENGAGEMENT TOOL ---');
-    console.log('Usage:');
-    console.log('  node fb-buff-tool.js get-pages "<COOKIE>"');
-    console.log('  node fb-buff-tool.js buff-like "<COOKIE>" "<POST_URL>" [REACTION_TYPE]');
-    console.log('  node fb-buff-tool.js buff-view "<VIDEO_URL>" [TARGET_VIEWS] [CONCURRENCY]');
-    console.log('-------------------------------\n');
+  console.log('--- FB BUFF ENGAGEMENT TOOL ---');
+  console.log('Usage:');
+  console.log('  node fb-buff-tool.js get-pages "<COOKIE>"');
+  console.log('  node fb-buff-tool.js buff-like "<COOKIE>" "<POST_URL>" [REACTION_TYPE]');
+  console.log('  node fb-buff-tool.js buff-view "<VIDEO_URL>" [TARGET_VIEWS] [CONCURRENCY]');
+  console.log('-------------------------------\n');
 
-    if (action === 'get-pages') {
-      const cookie = args[1];
-      if (!cookie) {
-        console.error('Please provide a Cookie string!');
-        process.exit(1);
-      }
-      getManagedPages(cookie)
-        .then((pages) => console.log('RESULT:', JSON.stringify(pages, null, 2)))
-        .catch((err) => console.error('ERROR:', err.message));
-    } else if (action === 'buff-like') {
-      const cookie = args[1];
-      const postUrl = args[2];
-      const reaction = args[3] || 'LIKE';
-      if (!cookie || !postUrl) {
-        console.error('Please provide a Cookie and a post link!');
-        process.exit(1);
-      }
-      buffLikesWithPages(cookie, postUrl, { reactionType: reaction })
-        .then((res) => console.log('RESULT:', res))
-        .catch((err) => console.error('ERROR:', err.message));
-    } else if (action === 'buff-view') {
-      const videoUrl = args[1];
-      const targetViews = parseInt(args[2], 10) || 5;
-      const concurrency = parseInt(args[3], 10) || 2;
-      if (!videoUrl) {
-        console.error('Please provide a Video/Reels link!');
-        process.exit(1);
-      }
-      buffViews(videoUrl, { targetViews, concurrency })
-        .then((res) => console.log('RESULT:', res))
-        .catch((err) => console.error('ERROR:', err.message));
+  if (action === 'get-pages') {
+    const cookie = args[1];
+    if (!cookie) {
+      console.error('Please provide a Cookie string!');
+      process.exit(1);
     }
+    getManagedPages(cookie)
+      .then((pages) => console.log('RESULT:', JSON.stringify(pages, null, 2)))
+      .catch((err) => console.error('ERROR:', err.message));
+  } else if (action === 'buff-like') {
+    const cookie = args[1];
+    const postUrl = args[2];
+    const reaction = args[3] || 'LIKE';
+    if (!cookie || !postUrl) {
+      console.error('Please provide a Cookie and a post link!');
+      process.exit(1);
+    }
+    buffLikesWithPages(cookie, postUrl, { reactionType: reaction })
+      .then((res) => console.log('RESULT:', res))
+      .catch((err) => console.error('ERROR:', err.message));
+  } else if (action === 'buff-view') {
+    const videoUrl = args[1];
+    const targetViews = parseInt(args[2], 10) || 5;
+    const concurrency = parseInt(args[3], 10) || 2;
+    if (!videoUrl) {
+      console.error('Please provide a Video/Reels link!');
+      process.exit(1);
+    }
+    buffViews(videoUrl, { targetViews, concurrency })
+      .then((res) => console.log('RESULT:', res))
+      .catch((err) => console.error('ERROR:', err.message));
   }
+}
