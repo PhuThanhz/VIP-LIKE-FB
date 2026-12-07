@@ -764,10 +764,10 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 170,
+      width: 235,
       align: 'right',
       render: (_, task) => (
-        <div className="flex items-center justify-end gap-1.5">
+        <div className="flex items-center justify-end gap-1.5 flex-wrap">
           {/* Details button */}
           <Button size="small" type="text" onClick={() => setDetailModalTask(task)} className="text-xs text-slate-300 px-2">
             Chi tiết
@@ -1214,6 +1214,36 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
           <Button key="close" onClick={() => setDetailModalTask(null)} className="text-xs">
             Đóng
           </Button>,
+          detailModalTask && (detailModalTask.status === 'QUEUED' || detailModalTask.status === 'RUNNING') && onStop && (
+            <Button
+              key="stopTask"
+              danger
+              icon={<StopOutlined />}
+              disabled={Boolean(detailModalTask.stopRequested)}
+              onClick={() => {
+                onStop(detailModalTask.id);
+                setDetailModalTask(null);
+              }}
+              className="text-xs"
+            >
+              {detailModalTask.status === 'QUEUED' ? 'Bỏ qua (Dừng)' : 'Dừng bài này'}
+            </Button>
+          ),
+          detailModalTask && detailModalTask.status !== 'RUNNING' && (
+            <Button
+              key="removeTask"
+              danger
+              type="text"
+              icon={<DeleteOutlined />}
+              onClick={() => {
+                onRemove(detailModalTask.id);
+                setDetailModalTask(null);
+              }}
+              className="text-xs"
+            >
+              Xóa khỏi hàng đợi
+            </Button>
+          ),
           detailModalTask?.status !== 'QUEUED' && detailModalTask?.status !== 'RUNNING' && onViewHistory && (
             <Button
               key="viewHistory"
