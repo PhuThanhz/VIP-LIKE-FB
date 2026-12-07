@@ -519,6 +519,19 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
     onError: () => {},
   });
 
+  // Sync a Via's page list with backend cache + DB so ViaManagementPage & Buff tab stay unified
+  const syncTargetViaPagesToBackend = (pages: FanpageItem[]) => {
+    const uid = extractCUser(modalViaAccount?.cookieString || modalViaAccount?.accessToken) || modalViaAccount?.platformAccountId;
+    if (!uid || targetViaForModal === 'CUSTOM') return;
+    api
+      .post('/buff-cache-pages', {
+        uid: String(uid),
+        pages,
+        viaName: modalViaAccount?.pageName || `Via ${uid}`,
+      })
+      .catch(() => {});
+  };
+
   // Handlers to save / remove Fanpages for a specific Via
   const handleSavePagesForTargetVia = (pagesToAdd: FanpageItem[]) => {
     const existing = getStoredPagesForVia(targetViaKey);
@@ -533,6 +546,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
     }
     saveStoredPagesForVia(targetViaKey, merged);
     setRefreshViaPagesKey((prev) => prev + 1);
+    syncTargetViaPagesToBackend(merged);
 
     if (targetViaForModal === selectedAccountId) {
       setScannedPages(merged);
@@ -549,6 +563,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
     const updated = existing.filter((p) => p.id !== pageId);
     saveStoredPagesForVia(targetViaKey, updated);
     setRefreshViaPagesKey((prev) => prev + 1);
+    syncTargetViaPagesToBackend(updated);
 
     if (targetViaForModal === selectedAccountId) {
       setScannedPages(updated);
@@ -562,6 +577,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
   const handleClearPagesForTargetVia = () => {
     saveStoredPagesForVia(targetViaKey, []);
     setRefreshViaPagesKey((prev) => prev + 1);
+    syncTargetViaPagesToBackend([]);
     if (targetViaForModal === selectedAccountId) {
       setScannedPages([]);
       setSelectedPageIds([]);

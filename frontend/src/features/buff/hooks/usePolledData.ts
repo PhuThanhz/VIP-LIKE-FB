@@ -6,9 +6,10 @@ import type { BuffMonitor } from '../types';
 
 /**
  * Shared JSON polling helper:
+ * - Sends Weak ETag (If-None-Match) so unchanged data returns a 0-byte 304 Not Modified
  * - Prevents overlapping in-flight requests if the backend is busy
  * - Aborts pending requests on unmount
- * - Commits state only when the serialized payload actually changed
+ * - Skips expensive JSON.stringify diffing whenever the server supplies an ETag
  */
 function usePolledResource<T>(
   url: string,
@@ -16,6 +17,7 @@ function usePolledResource<T>(
   onCommit: (next: T) => void,
   intervalMs: number
 ) {
+  const lastEtagRef = useRef<string>('');
   const lastJsonRef = useRef<string>('');
   const inFlightRef = useRef<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -30,13 +32,31 @@ function usePolledResource<T>(
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      const res = await axios.get(url, { signal: controller.signal });
+      const headers: Record<string, string> = {};
+      if (lastEtagRef.current) {
+        headers['If-None-Match'] = lastEtagRef.current;
+      }
+      const res = await axios.get(url, {
+        signal: controller.signal,
+        headers,
+        validateStatus: (status) => (status >= 200 && status < 300) || status === 304,
+      });
+      if (res.status === 304) return;
+
+      const etag = res.headers?.['etag'] || res.headers?.['ETag'] || '';
       const next = extractRef.current(res.data);
       if (next !== null) {
-        const sig = JSON.stringify(next);
-        if (sig !== lastJsonRef.current) {
-          lastJsonRef.current = sig;
-          commitRef.current(next);
+        if (etag) {
+          if (etag !== lastEtagRef.current) {
+            lastEtagRef.current = String(etag);
+            commitRef.current(next);
+          }
+        } else {
+          const sig = JSON.stringify(next);
+          if (sig !== lastJsonRef.current) {
+            lastJsonRef.current = sig;
+            commitRef.current(next);
+          }
         }
       }
     } catch {

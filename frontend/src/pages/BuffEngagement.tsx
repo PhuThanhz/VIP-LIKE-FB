@@ -36,8 +36,8 @@ const HistoryTab = lazy(() => import('../features/buff/components/HistoryTab'));
 const RunningTab = lazy(() => import('../features/buff/components/RunningTab'));
 const ResumeBuffModal = lazy(() => import('../features/buff/components/ResumeBuffModal'));
 const AiSeedingModal = lazy(() => import('../features/buff/components/AiSeedingModal'));
+const CreateBuffTab = lazy(() => import('../features/buff/components/CreateBuffTab'));
 import { useBuffEngagementController } from '../features/buff/hooks/useBuffEngagementController';
-import CreateBuffTab from '../features/buff/components/CreateBuffTab';
 
 
 export interface BuffEngagementProps {
@@ -391,7 +391,9 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
             key: 'buff-like',
             label: 'Like & bình luận',
             children: (
-              <CreateBuffTab controller={controller} />
+              <Suspense fallback={<PageSkeleton />}>
+                <CreateBuffTab controller={controller} />
+              </Suspense>
             ),
           },
           {
@@ -441,6 +443,7 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                   handleResumeRemaining={handleResumeRemaining}
                   handleStartNewCampaign={handleStartNewCampaign}
                   handleStopAutoBuff={handleStopAutoBuff}
+                  handleStopBatchBuff={controller.handleStopBatchBuff}
                   handleStopQueueTask={handleStopQueueTask}
                 />
               </Suspense>

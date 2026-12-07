@@ -89,7 +89,7 @@ export default function ManagePagesModal({
                 Danh sách Page theo tài khoản
               </div>
               <div className="text-[11px] text-slate-400 font-normal">
-                Danh sách Fanpage được lưu theo từng Via, nên luôn đủ Page khi like (không bị rơi page).
+                Đồng bộ 2 chiều với mục Via &amp; Fanpage — tự động dùng khi chạy Buff Like.
               </div>
             </div>
           </div>
@@ -280,7 +280,7 @@ export default function ManagePagesModal({
                   </Button>
                 )}
                 <span className="text-[11px] text-slate-400">
-                  (Lưu vĩnh viễn trên máy này)
+                  (Tự động đồng bộ với Via &amp; Fanpage)
                 </span>
               </div>
             </div>

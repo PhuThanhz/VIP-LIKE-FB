@@ -36,13 +36,44 @@ export default defineConfig(({ command }) => ({
     },
   },
   build: {
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 800,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'antd-core': ['antd'],
-          'antd-icons': ['@ant-design/icons'],
-          'react-vendor': ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          const norm = id.replace(/\\/g, '/');
+          if (
+            norm.includes('/node_modules/react/') ||
+            norm.includes('/node_modules/react-dom/') ||
+            norm.includes('/node_modules/scheduler/') ||
+            norm.includes('/node_modules/react-router') ||
+            norm.includes('/node_modules/@tanstack/') ||
+            norm.includes('/node_modules/axios/')
+          ) {
+            return 'react-vendor';
+          }
+          if (
+            norm.includes('/node_modules/@ant-design/icons') ||
+            norm.includes('/node_modules/@ant-design/icons-svg')
+          ) {
+            return 'antd-icons';
+          }
+          if (norm.includes('/node_modules/antd/')) {
+            return 'antd-ui';
+          }
+          if (
+            norm.includes('/node_modules/rc-') ||
+            norm.includes('/node_modules/@rc-component/') ||
+            norm.includes('/node_modules/@ant-design/') ||
+            norm.includes('/node_modules/dayjs/') ||
+            norm.includes('/node_modules/async-validator/') ||
+            norm.includes('/node_modules/@ctrl/tinycolor/') ||
+            norm.includes('/node_modules/stylis/') ||
+            norm.includes('/node_modules/@babel/runtime/')
+          ) {
+            return 'antd-primitives';
+          }
+          return undefined;
         },
       },
     },

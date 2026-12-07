@@ -1,20 +1,17 @@
 import { offerTopUpAfterCookieUpdate } from '../utils/topUp';
-import React, { useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useMemo, useRef, useDeferredValue } from 'react';
 import {
   Table,
   Button,
   Input,
   Tag,
   Space,
-  Form,
   message,
   Popconfirm,
   Badge,
   Tooltip,
   Drawer,
   Modal,
-  Row,
-  Col,
   Avatar,
   Segmented,
   Tabs,
@@ -29,18 +26,15 @@ import {
   DatabaseOutlined,
   SearchOutlined,
   ThunderboltOutlined,
-  EyeOutlined,
   CopyOutlined,
   CheckCircleFilled,
   UserOutlined,
   PlusCircleFilled,
-  CompassOutlined,
   SafetyCertificateOutlined,
   LinkOutlined,
-  SendOutlined,
   SyncOutlined,
+  RocketOutlined,
   FacebookFilled,
-  UploadOutlined,
   CrownOutlined,
   ClusterOutlined,
   AppstoreOutlined,
@@ -51,6 +45,7 @@ import {
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import api from '../config/axios';
+const AddViaWizardModal = lazy(() => import('../components/via/AddViaWizardModal'));
 import {
   parseFacebookCookie,
   extractUidFromCookie as extractUidHelper,
@@ -133,21 +128,6 @@ export interface ViaManagementPageProps {
 
 function extractUidFromCookie(cookieStr?: string): string {
   return extractUidHelper(cookieStr);
-}
-
-function extractUidFromLink(inputStr?: string): string {
-  if (!inputStr) return '';
-  const str = inputStr.trim();
-  if (/^[0-9]{6,}$/.test(str)) return str;
-
-  const idMatch = str.match(/(?:id=|\/profile\.php\?id=|\/user\/|\/)([0-9]{6,})/);
-  if (idMatch) return idMatch[1];
-
-  const vanityMatch = str.match(/facebook\.com\/([a-zA-Z0-9._-]+)/);
-  if (vanityMatch && !['profile.php', 'groups', 'pages'].includes(vanityMatch[1])) {
-    return vanityMatch[1];
-  }
-  return '';
 }
 
 function parseFanpagesInput(text: string): FanpageItem[] {
@@ -238,95 +218,6 @@ const ShowMoreButton: React.FC<{ remaining: number; onClick: () => void }> = ({ 
     </Button>
   ) : null;
 
-/** Facebook Cookie fields entered separately (c_user and xs are required) */
-const COOKIE_FIELDS: { key: string; label: string; required?: boolean; hint: string }[] = [
-  { key: 'c_user', label: 'c_user', required: true, hint: 'UID, dạng số' },
-  { key: 'xs', label: 'xs', required: true, hint: 'Chuỗi dài có %3A' },
-  { key: 'datr', label: 'datr', hint: 'Không bắt buộc' },
-  { key: 'sb', label: 'sb', hint: 'Không bắt buộc' },
-];
-
-const parseCookieParts = (cookie: string): Record<string, string> => {
-  const parsed = parseFacebookCookie(cookie);
-  const out: Record<string, string> = {};
-  if (parsed.c_user) out['c_user'] = parsed.c_user;
-  if (parsed.xs) out['xs'] = parsed.xs;
-  if (parsed.extraInfo?.datr) out['datr'] = parsed.extraInfo.datr;
-  if (parsed.extraInfo?.sb) out['sb'] = parsed.extraInfo.sb;
-  for (const f of COOKIE_FIELDS) {
-    if (!out[f.key]) {
-      const m = new RegExp(`(?:^|;\\s*)${f.key}=([^;]*)`).exec(cookie || '');
-      if (m) out[f.key] = m[1].trim();
-    }
-  }
-  return out;
-};
-
-const composeCookie = (parts: Record<string, string>) =>
-  COOKIE_FIELDS.filter((f) => parts[f.key]?.trim())
-    .map((f) => `${f.key}=${parts[f.key].trim()}`)
-    .join('; ');
-
-/** Cookie input usable in a Form.Item: paste the whole string or fill each box */
-const CookieInput: React.FC<{
-  value?: string;
-  onChange?: (v: string) => void;
-  mode: 'paste' | 'fields';
-}> = ({ value = '', onChange, mode }) => {
-  if (mode === 'paste') {
-    return (
-      <Input.TextArea
-        rows={3}
-        value={value}
-        onChange={(e) => {
-          const val = e.target.value;
-          const parsed = parseFacebookCookie(val);
-          if (parsed.isJson) {
-            onChange?.(parsed.cookieString);
-            message.success(`Phát hiện JSON Cookie (${parsed.cookieCount} cookie): UID ${parsed.c_user || 'N/A'}`);
-          } else {
-            onChange?.(val);
-          }
-        }}
-        placeholder="Dán Cookie vào đây (hỗ trợ chuỗi c_user=...; xs=... hoặc cả khối JSON Cookie-Editor)"
-        className="font-mono text-xs"
-      />
-    );
-  }
-  const parts = parseCookieParts(value);
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {COOKIE_FIELDS.map((f) => (
-        <div key={f.key}>
-          <div className="flex items-baseline justify-between mb-1">
-            <label className="text-xs text-slate-300 font-mono">
-              {f.label}
-              {f.required && <span className="text-rose-400"> *</span>}
-            </label>
-            <span className="text-[11px] text-slate-500">{f.hint}</span>
-          </div>
-          <Input
-            value={parts[f.key] || ''}
-            onChange={(e) => {
-              const val = e.target.value;
-              const parsed = parseFacebookCookie(val);
-              if (parsed.isJson) {
-                onChange?.(parsed.cookieString);
-                message.success(`Phát hiện JSON Cookie: UID ${parsed.c_user || 'N/A'}`);
-              } else {
-                onChange?.(composeCookie({ ...parts, [f.key]: val }));
-              }
-            }}
-            placeholder={f.key}
-            className="font-mono text-xs h-10"
-            autoComplete="off"
-          />
-        </div>
-      ))}
-    </div>
-  );
-};
-
 export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
   accounts: rawAccounts = [],
   loading = false,
@@ -352,16 +243,8 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
     });
   }, [rawAccounts]);
 
-  const [form] = Form.useForm();
-  const [submitting, setSubmitting] = useState(false);
-  const [addMode, setAddMode] = useState<'single' | 'bulk'>('single');
-
-  // Input states
   const [isAddViaModalOpen, setIsAddViaModalOpen] = useState(false);
-  const [linkOrUidInput, setLinkOrUidInput] = useState('');
-  const [cookieInputVal, setCookieInputVal] = useState('');
-  const [cookieMode, setCookieMode] = useState<'paste' | 'fields'>('paste');
-  const [bulkInputText, setBulkInputText] = useState('');
+  const [isScanningAllPages, setIsScanningAllPages] = useState(false);
 
   // Via Fanpage management
   const [cachedPagesMap, setCachedPagesMap] = useState<Record<string, FanpageItem[]>>({});
@@ -390,14 +273,6 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
   const [viaProxyHealthMap, setViaProxyHealthMap] = useState<
     Record<number, { success: boolean; latencyMs?: number; ip?: string; country?: string; error?: string }>
   >({});
-  const [isTestingModalProxy, setIsTestingModalProxy] = useState(false);
-  const [modalProxyTestResult, setModalProxyTestResult] = useState<{
-    success: boolean;
-    latencyMs?: number;
-    ip?: string;
-    country?: string;
-    error?: string;
-  } | null>(null);
 
   // Update / change Cookie modal for a Via (2 lines: c_user and xs)
   const [updateCookieModalVia, setUpdateCookieModalVia] = useState<MotherViaAccount | null>(null);
@@ -417,18 +292,6 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
   // Deferred values for search/input boxes: the input stays responsive, heavy filtering runs at low priority
   const deferredSearchText = useDeferredValue(searchText);
   const deferredPageQuery = useDeferredValue(pageSearchQuery);
-  const deferredBulkText = useDeferredValue(bulkInputText);
-  const bulkLineCount = useMemo(
-    () => deferredBulkText.split('\n').filter((l) => l.trim()).length,
-    [deferredBulkText]
-  );
-
-  // Auto-detect the UID from the Link or Cookie being typed
-  const recognizedUid = useMemo(() => {
-    const fromLink = extractUidFromLink(linkOrUidInput);
-    if (fromLink) return fromLink;
-    return extractUidFromCookie(cookieInputVal);
-  }, [linkOrUidInput, cookieInputVal]);
 
   // Load cached Pages from the Backend and LocalStorage
   const loadCachedPages = async () => {
@@ -692,31 +555,6 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
     }
   };
 
-  // Test the proxy in the add / edit Via modal
-  const handleTestModalProxy = async () => {
-    const rawProxy = form.getFieldValue('proxyUrl');
-    if (!rawProxy || !rawProxy.trim()) {
-      message.warning('Vui lòng nhập Proxy trước khi kiểm tra!');
-      return;
-    }
-    setIsTestingModalProxy(true);
-    setModalProxyTestResult(null);
-    try {
-      const res = await api.post('/proxy/test', { proxyUrl: rawProxy.trim() });
-      setModalProxyTestResult(res.data);
-      if (res.data.success) {
-        message.success(`Proxy SỐNG! Ping: ${res.data.latencyMs}ms (IP: ${res.data.ip})`);
-      } else {
-        message.error(res.data.error || 'Proxy không hoạt động');
-      }
-    } catch (e: any) {
-      setModalProxyTestResult({ success: false, error: e.response?.data?.error || e.message });
-      message.error('Không kiểm tra được Proxy: ' + (e.response?.data?.error || e.message));
-    } finally {
-      setIsTestingModalProxy(false);
-    }
-  };
-
   // Test the proxy of one Via row in the table
   const handleTestViaProxy = async (record: MotherViaAccount) => {
     if (!record.proxyUrl) {
@@ -851,218 +689,110 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
     }
   };
 
-  // 1. ADD 1 NEW PARENT VIA (CLEAR FIELD-BY-FIELD INPUT)
-  const handleAddSingleVia = async (values: any) => {
-    try {
-      setSubmitting(true);
-      const rawCookieStr = (values.cookieString || '').trim();
-      if (!rawCookieStr) {
-        message.error('Vui lòng dán chuỗi Cookie Facebook của Via!');
-        return;
-      }
-
-      const parsed = parseFacebookCookie(rawCookieStr);
-      const finalCookieStr = parsed.cookieString || rawCookieStr;
-
-      // Extract the UID from the Link/UID input or the Cookie
-      const uidFromLink = extractUidFromLink(values.profileUrl);
-      const uidFromCookie = parsed.c_user || extractUidFromCookie(rawCookieStr);
-      const finalUid = uidFromLink || uidFromCookie || `via_${Date.now()}`;
-
-      // Parent Via name
-      const finalPageName = values.pageName?.trim() || `Via ${finalUid}`;
-
-      const addRes = await api.post('/connections', {
-        pageName: finalPageName,
-        platformAccountId: finalUid,
-        cookieString: finalCookieStr,
-        proxyUrl: values.proxyUrl ? values.proxyUrl.trim() : '',
-        platform: 'FACEBOOK_PROFILE',
-        accountType: 'PERSONAL_PROFILE_COOKIE',
-      });
-
-      message.success(`Đã thêm Via ${finalPageName} (UID: ${finalUid})`);
-      if (addRes.data?.warning) message.warning({ content: addRes.data.warning, duration: 8 });
-      form.resetFields();
-      setLinkOrUidInput('');
-      setCookieInputVal('');
-      setIsAddViaModalOpen(false);
-      onRefresh();
-    } catch (err: any) {
-      message.error(err.response?.data?.error || err.message);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // 2. BULK-ADD MANY PARENT VIAS (BULK IMPORT)
-  const handleAddBulkVias = async () => {
-    const rawAll = bulkInputText.trim();
-    if (!rawAll) {
-      message.warning('Vui lòng dán danh sách Via vào ô bên dưới!');
-      return;
-    }
-
-    // Check whether the user pasted a whole JSON block (Cookie-Editor / J2TEAM)
-    const wholeParsed = parseFacebookCookie(rawAll);
-    if (wholeParsed.valid && wholeParsed.isJson) {
-      try {
-        setSubmitting(true);
-        message.loading({ content: 'Đang nhập Via từ JSON Cookie...', key: 'bulkAdd' });
-        const uid = wholeParsed.c_user;
-        const name = `Via ${uid}`;
-        const bulkRes = await api.post('/connections', {
-          pageName: name,
-          platformAccountId: uid || `via_${Date.now()}`,
-          cookieString: wholeParsed.cookieString,
-          proxyUrl: '',
-          platform: 'FACEBOOK_PROFILE',
-          accountType: 'PERSONAL_PROFILE_COOKIE',
-        });
-        setSubmitting(false);
-        setBulkInputText('');
-        setIsAddViaModalOpen(false);
-        onRefresh();
-        message.success({
-          content: `Đã nhập Via [${name}] từ JSON Cookie (${wholeParsed.cookieCount} cookie)!`,
-          key: 'bulkAdd',
-          duration: 4,
-        });
-        if (bulkRes.data?.warning) {
-          message.warning({
-            content: 'Không lưu được vào MySQL; dữ liệu mới chỉ được lưu tạm trên máy này.',
-            duration: 8,
-          });
-        }
-        return;
-      } catch (e: any) {
-        setSubmitting(false);
-        if (e?.response?.status === 409) {
-          message.info({ content: 'Via này đã có trong hệ thống; không thêm gì.', key: 'bulkAdd' });
-        } else {
-          message.error({ content: e?.response?.data?.error || e.message || 'Lỗi thêm Via', key: 'bulkAdd' });
-        }
-        return;
-      }
-    }
-
-    const lines = bulkInputText.split('\n').map((l) => l.trim()).filter(Boolean);
-    if (lines.length === 0) {
-      message.warning('Không có dòng Via hợp lệ!');
-      return;
-    }
-
-    setSubmitting(true);
-    message.loading({ content: `Đang nhập ${lines.length} Via vào hệ thống...`, key: 'bulkAdd' });
-
-    let successCount = 0;
-    let duplicateCount = 0;
-    let dbWarning = false;
-    let failCount = 0;
-
-    for (const line of lines) {
-      try {
-        let name = '';
-        let cookie = '';
-        let proxy = '';
-        let uid = '';
-
-        const parsedLine = parseFacebookCookie(line);
-        if (parsedLine.valid) {
-          cookie = parsedLine.cookieString;
-          uid = parsedLine.c_user;
-          name = `Via ${uid}`;
-        } else if (line.includes('|')) {
-          const parts = line.split('|').map((p) => p.trim());
-          const cookieIdx = parts.findIndex((p) => p.includes('c_user=') || p.startsWith('{') || p.startsWith('['));
-          if (cookieIdx !== -1) {
-            const pCookie = parseFacebookCookie(parts[cookieIdx]);
-            cookie = pCookie.cookieString || parts[cookieIdx];
-            uid = pCookie.c_user || extractUidFromCookie(cookie) || parts[0];
-            name = parts[1] && !parts[1].includes('=') && !parts[1].includes('http') ? parts[1] : `Via ${uid}`;
-            const proxyPart = parts.find((p) => p.includes(':') && (p.includes('.') || p.includes('http')));
-            if (proxyPart && proxyPart !== cookie) proxy = proxyPart;
-          } else {
-            // Format UID/Link | Name | Cookie | Proxy
-            uid = extractUidFromLink(parts[0]) || parts[0];
-            name = parts[1] || `Via ${uid}`;
-            cookie = parts[2] || line;
-            proxy = parts[3] || '';
-          }
-        } else {
-          // Cookie only
-          const pCookie = parseFacebookCookie(line);
-          cookie = pCookie.cookieString || line;
-          uid = pCookie.c_user || extractUidFromCookie(line);
-          name = uid ? `Via ${uid}` : 'Via Facebook';
-        }
-
-        if (!cookie) continue;
-
-        const bulkRes = await api.post('/connections', {
-          pageName: name,
-          platformAccountId: uid || `via_${Date.now()}`,
-          cookieString: cookie,
-          proxyUrl: proxy,
-          platform: 'FACEBOOK_PROFILE',
-          accountType: 'PERSONAL_PROFILE_COOKIE',
-        });
-        successCount++;
-        if (bulkRes.data?.warning) dbWarning = true;
-      } catch (e: any) {
-        if (e?.response?.status === 409) duplicateCount++;
-        else failCount++;
-      }
-    }
-
-    setSubmitting(false);
-    setBulkInputText('');
-    onRefresh();
-
-    if (successCount > 0) {
-      setIsAddViaModalOpen(false);
-      message.success({
-        content: `Đã nhập ${successCount} Via vào hệ thống!${duplicateCount > 0 ? ` ${duplicateCount} Via đã tồn tại nên được bỏ qua.` : ''}${failCount > 0 ? ` (${failCount} lỗi)` : ''}`,
-        key: 'bulkAdd',
-        duration: 4,
-      });
-    } else if (duplicateCount > 0 && failCount === 0) {
-      message.info({ content: `Cả ${duplicateCount} Via đã có trong hệ thống; không thêm gì.`, key: 'bulkAdd' });
-    } else {
-      message.error({ content: 'Không thêm được Via nào. Kiểm tra định dạng Cookie (cần có cả c_user và xs)!', key: 'bulkAdd' });
-    }
-    if (dbWarning) message.warning({ content: 'Không lưu được vào MySQL; dữ liệu mới chỉ được lưu tạm trên máy này. Kiểm tra kết nối MySQL.', duration: 8 });
-  };
-
-  // Check whether each parent Via's Cookie is alive
+  // Check whether each parent Via's Cookie is alive via /buff-vias/health-check
   const handleTestViaLive = async (via: MotherViaAccount) => {
     setTestingCookieIds((prev) => new Set(prev).add(via.id));
     try {
-      const res = await api.post('/buff-like/test-cookie', {
+      const res = await api.post('/buff-vias/health-check', {
         cookieString: via.cookieString,
+        viaId: via.id,
         proxyUrl: via.proxyUrl || '',
       });
-      if (res.data?.live) {
-        message.success(`Cookie của tài khoản [${via.pageName}] còn SỐNG và ổn định!`);
-        await api.put(`/connections/${via.id}`, { tokenStatus: 'OK' });
+      const result = res.data?.vias?.[0];
+      if (result?.isLive) {
+        const realName = result.name && typeof result.name === 'string' ? result.name.trim() : '';
+        const shouldRename = realName && (!via.pageName || via.pageName.startsWith('Via '));
+        await api.put(`/connections/${via.id}`, {
+          tokenStatus: 'OK',
+          ...(shouldRename ? { pageName: realName } : {}),
+        }).catch(() => {});
+        message.success(
+          realName
+            ? `Cookie [${realName}] còn SỐNG và ổn định!`
+            : `Cookie của tài khoản [${via.pageName}] còn SỐNG và ổn định!`
+        );
         onRefresh();
       } else {
-        message.error(`Cookie của tài khoản [${via.pageName}] dính CHECKPOINT hoặc hết hạn!`);
-        await api.put(`/connections/${via.id}`, { tokenStatus: 'CHECKPOINT' });
+        const nextStatus = result?.status === 'CHECKPOINT' ? 'CHECKPOINT' : 'EXPIRED';
+        await api.put(`/connections/${via.id}`, { tokenStatus: nextStatus }).catch(() => {});
+        message.error(
+          `Cookie của tài khoản [${via.pageName}] ${nextStatus === 'CHECKPOINT' ? 'dính CHECKPOINT' : 'đã hết hạn'}!`
+        );
         onRefresh();
       }
     } catch (e: any) {
-      if (via.cookieString?.includes('c_user=') && via.cookieString?.includes('xs=')) {
-        message.info(`Cookie của tài khoản [${via.pageName}] đúng cấu trúc (c_user + xs).`);
-      } else {
-        message.warning(`Cookie của tài khoản [${via.pageName}] thiếu c_user hoặc xs.`);
-      }
+      message.error(`Không kiểm tra được Cookie [${via.pageName}]: ${e.response?.data?.error || e.message}`);
     } finally {
       setTestingCookieIds((prev) => {
         const next = new Set(prev);
         next.delete(via.id);
         return next;
       });
+    }
+  };
+
+  // Batch scan Fanpages for all live Vias (or Vias with 0 pages)
+  const handleScanAllViaPages = async (onlyMissing = false) => {
+    const candidates = motherVias.filter(
+      (v) => v.cookieString && v.tokenStatus === 'OK' && (!onlyMissing || v.totalUniquePagesCount === 0)
+    );
+    if (candidates.length === 0) {
+      message.info(onlyMissing ? 'Tất cả Via đang sống đều đã có Fanpage.' : 'Không có Via nào đang sống để quét.');
+      return;
+    }
+    setIsScanningAllPages(true);
+    let totalFound = 0;
+    let doneCount = 0;
+    try {
+      for (const via of candidates) {
+        doneCount++;
+        message.loading({
+          content: `Đang quét Fanpage cho ${via.pageName || via.uid} (${doneCount}/${candidates.length})...`,
+          key: 'scanAllPages',
+          duration: 30,
+        });
+        setScanningUids((prev) => new Set(prev).add(via.uid));
+        try {
+          const res = await api.post('/buff-get-pages', {
+            cookieString: via.cookieString,
+            forceRefresh: true,
+            viaName: via.pageName,
+            proxyUrl: via.proxyUrl || '',
+          });
+          if (res.data?.success && Array.isArray(res.data.pages)) {
+            const scanned = res.data.pages as FanpageItem[];
+            const existing = cachedPagesMap[via.uid] || [];
+            const merged = [...existing];
+            for (const p of scanned) {
+              const idx = merged.findIndex((m) => m.id === p.id);
+              if (idx !== -1) {
+                if (p.name && (!merged[idx].name || merged[idx].name.includes('Fanpage ('))) {
+                  merged[idx] = { ...merged[idx], name: p.name };
+                }
+              } else {
+                merged.push(p);
+              }
+            }
+            await persistPagesForVia(via.uid, merged, via.pageName || `Via ${via.uid}`);
+            totalFound += scanned.length;
+          }
+        } catch {
+          // Skip individual errors and continue scanning remaining Vias
+        } finally {
+          setScanningUids((prev) => {
+            const next = new Set(prev);
+            next.delete(via.uid);
+            return next;
+          });
+        }
+      }
+      message.success({
+        content: `Đã quét xong ${candidates.length} Via — tìm thấy ${totalFound} Fanpage!`,
+        key: 'scanAllPages',
+        duration: 5,
+      });
+    } finally {
+      setIsScanningAllPages(false);
     }
   };
 
@@ -1529,57 +1259,47 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
       {
         title: 'Fanpage',
         key: 'pages',
-        width: 220,
+        width: 225,
         render: (_: any, record: MotherViaAccount) => {
           const uid = record.uid;
           const isScanning = scanningUids.has(uid);
           const totalCount = record.totalUniquePagesCount || record.scannedPages.length;
-          const parts = [
-            `${record.scannedPages.length} đã quét`,
-            record.dbPages.length > 0 ? `${record.dbPages.length} đã lưu` : '',
-            record.dbGroups.length > 0 ? `${record.dbGroups.length} nhóm` : '',
-          ].filter(Boolean);
 
           return (
             <div className="space-y-1.5 py-0.5">
-              <div className="text-xs text-slate-300 tabular-nums whitespace-nowrap">{parts.join(' · ')}</div>
-              <div className="flex items-center gap-1 flex-nowrap whitespace-nowrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <Tag color={totalCount > 0 ? 'cyan' : 'default'} className="!m-0 text-[11px] font-semibold tabular-nums">
+                  {totalCount} Page
+                </Tag>
+                {record.dbGroups.length > 0 && (
+                  <Tag color="blue" className="!m-0 text-[10px] tabular-nums">
+                    {record.dbGroups.length} Group
+                  </Tag>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 flex-nowrap whitespace-nowrap">
                 <Tooltip title="Mở trình duyệt để quét các Fanpage mà Via này quản lý">
                   <Button
                     size="small"
-                    type="primary"
+                    type={totalCount === 0 ? 'primary' : 'default'}
                     loading={isScanning}
                     onClick={() => rowHandlersRef.current.handleScanPagesForVia(record)}
+                    className="!text-[11px]"
                   >
-                    {isScanning ? 'Đang quét...' : 'Quét Page'}
+                    {isScanning ? 'Đang quét...' : totalCount === 0 ? 'Quét Page' : 'Quét lại'}
                   </Button>
                 </Tooltip>
                 <Button
                   size="small"
-                  type="text"
                   onClick={() => {
                     setSelectedMotherVia(record);
                     setIsPageDrawerOpen(true);
                     setDrawerActiveTab('scanned');
                   }}
-                  className="text-slate-300"
+                  className="!text-[11px] text-slate-200"
                 >
-                  Xem ({totalCount})
+                  Quản lý ({totalCount})
                 </Button>
-                <Tooltip title="Dán thủ công danh sách ID / link Fanpage cho riêng Via này">
-                  <Button
-                    size="small"
-                    type="text"
-                    onClick={() => {
-                      setSelectedMotherVia(record);
-                      setIsPageDrawerOpen(true);
-                      setIsAddingManualToDrawer(true);
-                    }}
-                    className="text-slate-300"
-                  >
-                    Thêm
-                  </Button>
-                </Tooltip>
               </div>
             </div>
           );
@@ -1695,12 +1415,21 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
       {/* Title + quick actions */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-slate-100 m-0">Tài khoản Via</h2>
+          <h2 className="text-lg font-semibold text-slate-100 m-0">Via &amp; Fanpage</h2>
           <p className="text-xs text-slate-400 m-0 mt-0.5">
-            Quản lý Cookie, Proxy &amp; Fanpage.
+            Bước 1: Thêm Cookie Via · Bước 2: Quét Fanpage tự động · Bước 3: Chạy Buff Like.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <Button
+            icon={<RocketOutlined className="text-cyan-400" />}
+            loading={isScanningAllPages}
+            disabled={liveViaCount === 0}
+            onClick={() => handleScanAllViaPages(false)}
+            title="Quét Fanpage tự động cho toàn bộ Via đang sống"
+          >
+            Quét tất cả Page
+          </Button>
           <Button
             icon={<SafetyCertificateOutlined className="text-emerald-400" />}
             loading={isCheckingAllVias}
@@ -1723,10 +1452,40 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
             icon={<PlusOutlined />}
             onClick={() => setIsAddViaModalOpen(true)}
           >
-            Thêm Via
+            Thêm Via &amp; Page
           </Button>
         </div>
       </div>
+
+      {/* Prompt when live Vias don't have any Fanpages yet */}
+      {(() => {
+        const missingPagesVias = motherVias.filter(
+          (v) => v.tokenStatus === 'OK' && v.totalUniquePagesCount === 0
+        );
+        if (missingPagesVias.length === 0) return null;
+        return (
+          <div className="px-4 py-3 rounded-xl border border-cyan-500/30 bg-cyan-950/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs">
+              <div className="text-cyan-200 font-semibold">
+                Có {missingPagesVias.length} Via đang hoạt động nhưng chưa có Fanpage nào
+              </div>
+              <div className="text-slate-400 mt-0.5">
+                Bấm quét tự động để lấy toàn bộ Fanpage mà các Via này đang quản lý.
+              </div>
+            </div>
+            <Button
+              size="small"
+              type="primary"
+              icon={<RocketOutlined />}
+              loading={isScanningAllPages}
+              onClick={() => handleScanAllViaPages(true)}
+              className="shrink-0"
+            >
+              Quét {missingPagesVias.length} Via ngay
+            </Button>
+          </div>
+        );
+      })()}
 
       {/* Overview stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1767,239 +1526,48 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
         </button>
       </div>
 
-      {/* 2. MODAL: ENTER & ACTIVATE A NEW VIA (ONLY SHOWN WHEN "ADD VIA" IS CLICKED) */}
-      <Modal
-        title={
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pr-6 pb-3 border-b border-slate-800/80">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-semibold text-slate-100 m-0">Thêm Via</h3>
-              {recognizedUid && (
-                <span className="text-xs text-slate-400 tabular-nums">UID: <span className="text-cyan-400 font-mono font-bold">{recognizedUid}</span></span>
-              )}
-            </div>
-
-            {/* Mode: single Via vs bulk import */}
-            <Segmented
-              value={addMode}
-              onChange={(val) => setAddMode(val as 'single' | 'bulk')}
-              options={[
-                { label: 'Một tài khoản', value: 'single' },
-                { label: 'Hàng loạt', value: 'bulk' },
-              ]}
-            />
-          </div>
-        }
-        open={isAddViaModalOpen}
-        onCancel={() => {
-          setIsAddViaModalOpen(false);
-          form.resetFields();
-          setLinkOrUidInput('');
-          setCookieInputVal('');
-        }}
-        footer={null}
-        width={780}
-        destroyOnClose={false}
-      >
-        <div className="pt-3">
-
-        {/* MODE 1: ENTER ONE VIA FIELD BY FIELD */}
-        {addMode === 'single' ? (
-          <Form
-            form={form}
-            layout="vertical"
-            onFinish={handleAddSingleVia}
-            onValuesChange={(changed) => {
-              if ('cookieString' in changed) setCookieInputVal(changed.cookieString || '');
+      {/* 2. WIZARD MODAL: ADD VIA + AUTO SCAN FANPAGES (SINGLE & BULK PREVIEW) */}
+      {isAddViaModalOpen && (
+        <Suspense fallback={null}>
+          <AddViaWizardModal
+            open={isAddViaModalOpen}
+            existingVias={motherVias.map((v) => ({
+              id: v.id,
+              uid: v.uid,
+              pageName: v.pageName,
+              proxyUrl: v.proxyUrl,
+            }))}
+            onClose={() => setIsAddViaModalOpen(false)}
+            onSuccess={() => {
+              onRefresh();
+              loadCachedPages();
             }}
-          >
-            <Row gutter={16}>
-              {/* Column 1: nickname */}
-              <Col xs={24} sm={12} lg={6}>
-                <Form.Item
-                  label={<span className="text-xs text-slate-300">Tên gợi nhớ <span className="text-slate-500">(không bắt buộc)</span></span>}
-                  name="pageName"
-                  className="mb-3"
-                >
-                  <Input
-                    placeholder="VD: Via 01"
-                    className="h-10"
-                  />
-                </Form.Item>
-              </Col>
-
-              {/* Column 2: Facebook link or UID */}
-              <Col xs={24} sm={12} lg={6}>
-                <Form.Item
-                  label={<span className="text-xs text-slate-300">Link hoặc UID <span className="text-slate-500">(không bắt buộc)</span></span>}
-                  name="profileUrl"
-                  className="mb-3"
-                >
-                  <Input
-                    value={linkOrUidInput}
-                    onChange={(e) => setLinkOrUidInput(e.target.value)}
-                    placeholder="facebook.com/... hoặc UID"
-                    className="h-10"
-                  />
-                </Form.Item>
-              </Col>
-
-              {/* Column 3: dedicated Proxy */}
-              <Col xs={24} sm={12} lg={12}>
-                <Form.Item
-                  label={
-                    <div className="flex items-center justify-between w-full">
-                      <span className="text-xs text-slate-300">Proxy <span className="text-slate-500">(không bắt buộc)</span></span>
-                      <Button
-                        type="link"
-                        size="small"
-                        loading={isTestingModalProxy}
-                        onClick={handleTestModalProxy}
-                        className="p-0 text-xs h-auto"
-                      >
-                        Kiểm tra
-                      </Button>
-                    </div>
-                  }
-                  name="proxyUrl"
-                  className="mb-1"
-                >
-                  <Input
-                    placeholder="Để trống để dùng IP máy này · ip:port:user:pass hoặc socks5://..."
-                    className="h-10"
-                  />
-                </Form.Item>
-                {modalProxyTestResult && (
-                  <div className={`mb-3 text-xs px-2.5 py-1.5 rounded-xl border flex items-center justify-between transition-all ${
-                    modalProxyTestResult.success
-                      ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
-                      : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
-                  }`}>
-                    {modalProxyTestResult.success ? (
-                      <span>Hoạt động · IP: <span className="font-mono">{modalProxyTestResult.ip}</span> ({modalProxyTestResult.country || 'Chung'}) · {modalProxyTestResult.latencyMs}ms</span>
-                    ) : (
-                      <span>Lỗi · {modalProxyTestResult.error}</span>
-                    )}
-                  </div>
-                )}
-              </Col>
-
-              {/* Facebook Cookie (required): paste the whole string or fill each field */}
-              <Col xs={24}>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs text-slate-300">
-                    <span className="text-rose-400">* </span>Cookie
-                  </span>
-                  <Segmented
-                    size="small"
-                    value={cookieMode}
-                    onChange={(v) => setCookieMode(v as 'paste' | 'fields')}
-                    options={[
-                      { label: 'Dán cả chuỗi', value: 'paste' },
-                      { label: 'Nhập từng ô', value: 'fields' },
-                    ]}
-                  />
-                </div>
-                <Form.Item
-                  name="cookieString"
-                  rules={[
-                    { required: true, message: 'Vui lòng nhập Cookie Facebook!' },
-                    {
-                      validator: (_, v) =>
-                        cookieMode === 'fields' && v && !(/c_user=/.test(v) && /xs=/.test(v))
-                          ? Promise.reject(new Error('Both c_user and xs are required'))
-                          : Promise.resolve(),
-                    },
-                  ]}
-                  extra={
-                    cookieMode === 'paste' ? (
-                      <span className="text-[11px] text-slate-500">
-                        Định dạng <code>c_user=...; xs=...</code> hoặc <code>UID|PASS|2FA|COOKIE</code>
-                      </span>
-                    ) : (
-                      <span className="text-[11px] text-slate-500">
-                        Lấy các giá trị này từ trình duyệt (F12 → Application → Cookies → facebook.com).
-                      </span>
-                    )
-                  }
-                  className="mb-3"
-                >
-                  <CookieInput mode={cookieMode} />
-                </Form.Item>
-              </Col>
-            </Row>
-
-            <div className="flex items-center justify-between pt-2">
-              <div className="text-xs text-slate-500">Sau khi thêm, bấm “Quét Page” trong danh sách bên dưới để lấy Fanpage.</div>
-
-              <div className="flex items-center gap-3">
-                <Button
-                  onClick={() => {
-                    form.resetFields();
-                    setLinkOrUidInput('');
-                    setCookieInputVal('');
-                  }}
-                  type="text"
-                >
-                  Xóa
-                </Button>
-                <Button
-                  type="primary"
-                  htmlType="submit"
-                  loading={submitting}
-                  className="px-5"
-                >
-                  Thêm Via
-                </Button>
-              </div>
-            </div>
-          </Form>
-        ) : (
-          /* MODE 2: BULK-IMPORT MANY VIAS (COLUMN FORMAT) */
-          <div className="space-y-3">
-            <div className="text-xs text-slate-300">
-              Dán nhiều tài khoản cùng lúc (mỗi dòng một tài khoản). Hỗ trợ 3 định dạng phổ biến:
-              <div className="mt-1 font-mono text-[11px] text-cyan-300 bg-slate-950 p-2.5 rounded-xl border border-slate-800 space-y-0.5">
-                <div>• Định dạng 1: <span className="text-slate-200">UID/Link | Tên Via | Cookie | Proxy</span></div>
-                <div>• Định dạng 2 (chuỗi Via mua về): <span className="text-slate-200">UID | Mật khẩu | 2FA | Cookie | Proxy</span></div>
-                <div>• Định dạng 3: <span className="text-slate-200">Chỉ chuỗi Cookie (mỗi dòng 1 cookie)</span></div>
-              </div>
-            </div>
-
-            <Input.TextArea
-              rows={6}
-              value={bulkInputText}
-              onChange={(e) => setBulkInputText(e.target.value)}
-              placeholder={`100089876543210 | ThanhAn | c_user=100089876543210; xs=... | http://user:pass@1.2.3.4:8080\n100098765432100 | NickNuoi02 | c_user=100098765432100; xs=... |\nhttps://facebook.com/100076543210987 | Nick03 | c_user=100076543210987; xs=...`}
-              className="bg-slate-950 border-slate-700/80 text-slate-100 font-mono text-xs rounded-xl hover:border-cyan-500 focus:border-cyan-500"
-            />
-
-            <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px] text-slate-500">
-                Đã nhập: {bulkLineCount} dòng tài khoản
-              </span>
-
-              <div className="flex items-center gap-2">
-                <Button
-                  onClick={() => setBulkInputText('')}
-                  className="rounded-xl border-slate-700 text-slate-400 text-xs px-3 h-9"
-                >
-                  Xóa
-                </Button>
-                <Button
-                  type="primary"
-                  loading={submitting}
-                  onClick={handleAddBulkVias}
-                  icon={<UploadOutlined />}
-                  className="bg-cyan-600 hover:bg-cyan-500 text-on-accent font-bold text-xs rounded-xl px-5 h-9 border-0"
-                >
-                  Nhập tất cả Via vào hệ thống
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
-        </div>
-      </Modal>
+            onSavePagesForUid={async (uid, pages, viaName) => {
+              await persistPagesForVia(uid, pages, viaName);
+            }}
+            onOpenDrawerForUid={(uid) => {
+              const found = motherVias.find((v) => v.uid === uid);
+              setSelectedMotherVia(
+                found || {
+                  id: Date.now(),
+                  uid,
+                  pageName: `Via ${uid}`,
+                  cookieString: '',
+                  tokenStatus: 'OK',
+                  isProfileRow: true,
+                  rawAccounts: [],
+                  dbPages: [],
+                  dbGroups: [],
+                  scannedPages: cachedPagesMap[uid] || [],
+                  totalUniquePagesCount: (cachedPagesMap[uid] || []).length,
+                }
+              );
+              setDrawerActiveTab('scanned');
+              setIsPageDrawerOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* 3. PARENT VIA TABLE & THEIR FANPAGES */}
       <div className="app-surface p-5 space-y-4 rounded-2xl shadow-xl">
@@ -2043,21 +1611,37 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
           className="border border-white/[0.07] rounded-xl overflow-hidden"
           locale={{
             emptyText: (
-              <div className="py-12 flex flex-col items-center justify-center space-y-3">
-                <div className="w-16 h-16 rounded-2xl bg-slate-900/80 border border-slate-800 flex items-center justify-center text-slate-500 text-2xl">
+              <div className="py-10 px-4 flex flex-col items-center justify-center space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 text-2xl">
                   <UserOutlined />
                 </div>
-                <div className="text-slate-300 font-bold text-sm">Chưa có tài khoản Via nào</div>
-                <p className="text-slate-500 text-xs max-w-sm text-center">
-                  Bấm <b>"Thêm Via"</b> ở trên cùng để nạp tài khoản vào hệ thống!
-                </p>
+                <div className="text-center space-y-1">
+                  <div className="text-slate-100 font-semibold text-base">Bắt đầu trong 3 bước đơn giản</div>
+                  <p className="text-slate-400 text-xs max-w-md m-0">
+                    Thêm tài khoản Facebook Via để phần mềm tự động lấy danh sách Fanpage và chạy tương tác.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-xl w-full text-left text-xs">
+                  <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
+                    <div className="font-semibold text-cyan-300">1. Dán Cookie Via</div>
+                    <div className="text-slate-400 text-[11px] mt-0.5">Hỗ trợ JSON Cookie-Editor, chuỗi cookie hoặc file .txt</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
+                    <div className="font-semibold text-emerald-300">2. Tự quét Fanpage</div>
+                    <div className="text-slate-400 text-[11px] mt-0.5">Tự nhận diện tên nick và lấy toàn bộ Page đang cầm</div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-slate-900/70 border border-slate-800">
+                    <div className="font-semibold text-sky-300">3. Sẵn sàng Buff</div>
+                    <div className="text-slate-400 text-[11px] mt-0.5">Sang tab Like &amp; Bình luận để chạy chiến dịch</div>
+                  </div>
+                </div>
                 <Button
                   type="primary"
+                  size="large"
                   icon={<PlusOutlined />}
                   onClick={() => setIsAddViaModalOpen(true)}
-                  className="mt-1"
                 >
-                  Thêm Via ngay
+                  Thêm Via &amp; Fanpage ngay
                 </Button>
               </div>
             ),

@@ -17,7 +17,7 @@ import {
   summarizeBuffDetails,
   isDeadViaStatus,
 } from '../utils';
-import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import { useMutation, type UseMutationResult } from '@tanstack/react-query';
 import { type MessageInstance } from 'antd/es/message/interface';
 import { type NotificationInstance } from 'antd/es/notification/interface';
@@ -48,7 +48,7 @@ export interface UseBatchRunnerDeps {
   commentListText: string;
   selectedAccountId: number | "CUSTOM" | "ALL_VIAS";
   fbAccounts: any[];
-  setRunTiming: Dispatch<SetStateAction<{ start: number; end: number; }>>;
+  setRunTiming: Dispatch<SetStateAction<{ start: number | null; end: number | null }>>;
   setBatchOrders: Dispatch<SetStateAction<BatchOrder[]>>;
   setIsBatchRunning: Dispatch<SetStateAction<boolean>>;
   setIsBatchPaused: Dispatch<SetStateAction<boolean>>;
@@ -78,6 +78,59 @@ export interface UseBatchRunnerDeps {
   batchOrders: BatchOrder[];
   setBatchLinksText: Dispatch<SetStateAction<string>>;
   setBatchLikesPerOrder: Dispatch<SetStateAction<number>>;
+  queueItems?: any[];
+  fetchBuffQueue?: () => Promise<void> | void;
+  reloadBuffLogs?: (silent?: boolean) => Promise<void> | void;
+}
+
+const ACTIVE_BATCH_STORAGE_KEY = 'viplike_active_batch_id_v1';
+
+function mapQueueTaskToBatchOrder(task: any, fallbackIdx: number): BatchOrder {
+  const pageDetails: AutoBuffResultDetail[] = Array.isArray(task.pageDetails)
+    ? task.pageDetails.map((d: any) => ({
+        pageId: String(d.pageId || ''),
+        pageName: d.pageName || `Page ${d.pageId || ''}`,
+        viaName: d.viaName,
+        status: d.status || 'SUCCESS',
+        likeStatus: d.likeStatus,
+        commentStatus: d.commentStatus,
+        shareStatus: d.shareStatus,
+        commentText: d.comment || d.commentText,
+        error: d.error || undefined,
+      }))
+    : [];
+  const countedSuccess = pageDetails.filter((d) => d.status === 'SUCCESS').length;
+  const successLikes = Number(task.result?.success ?? task.progress?.success ?? countedSuccess) || 0;
+  const totalLikesTarget =
+    typeof task.targetLikes === 'number' && task.targetLikes > 0
+      ? task.targetLikes
+      : Number(task.progress?.total) || Math.max(1, successLikes);
+
+  let status: BatchOrder['status'] = 'PENDING';
+  if (task.status === 'RUNNING') status = 'RUNNING';
+  else if (task.status === 'COMPLETED') status = 'COMPLETED';
+  else if (task.status === 'PARTIAL') status = 'PARTIAL';
+  else if (task.status === 'STOPPED' || task.status === 'CANCELLED') status = 'PAUSED';
+  else if (task.status === 'FAILED' || task.status === 'DEAD_LETTER' || task.status === 'NEEDS_REVIEW') status = 'FAILED';
+
+  const percent =
+    status === 'COMPLETED'
+      ? 100
+      : Math.min(100, Math.round((successLikes / Math.max(1, totalLikesTarget)) * 100));
+
+  const orderIdx = typeof task.batchOrderIndex === 'number' ? task.batchOrderIndex : fallbackIdx;
+  return {
+    id: orderIdx + 1,
+    url: task.targetUrl,
+    orderNumber: orderIdx + 1,
+    status,
+    successLikes,
+    totalLikesTarget,
+    percent,
+    currentRunningPageName: task.status === 'RUNNING' ? task.currentRunningPageName || undefined : undefined,
+    error: task.error || undefined,
+    details: pageDetails,
+  };
 }
 
 /** Runs buffs: view buff, Fanpage scan, run a single link now, run in bulk (batch) with pause/stop/top-up */
@@ -138,7 +191,87 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
     batchOrders,
     setBatchLinksText,
     setBatchLikesPerOrder,
+    queueItems = [],
+    fetchBuffQueue,
+    reloadBuffLogs,
   } = deps;
+
+  const [trackedBatchId, setTrackedBatchId] = useState<string | null>(() => {
+    try {
+      return window.localStorage.getItem(ACTIVE_BATCH_STORAGE_KEY) || null;
+    } catch {
+      return null;
+    }
+  });
+  const trackedBatchIdRef = useRef<string | null>(trackedBatchId);
+  trackedBatchIdRef.current = trackedBatchId;
+  const wasBackendBatchActiveRef = useRef<boolean>(false);
+
+  const persistTrackedBatchId = (id: string | null) => {
+    setTrackedBatchId(id);
+    trackedBatchIdRef.current = id;
+    try {
+      if (id) window.localStorage.setItem(ACTIVE_BATCH_STORAGE_KEY, id);
+      else window.localStorage.removeItem(ACTIVE_BATCH_STORAGE_KEY);
+    } catch {}
+  };
+
+  // Auto-discover & sync durable Backend Batch ("Chạy ngay" Batch) across live ticks and browser F5 reloads
+  useEffect(() => {
+    if (!Array.isArray(queueItems) || queueItems.length === 0) return;
+
+    let activeId = trackedBatchId;
+    if (!activeId) {
+      const runningBatchTask = queueItems.find(
+        (t) => t.batchId && t.source === 'BATCH_RUN_NOW' && (t.status === 'RUNNING' || t.status === 'QUEUED')
+      );
+      if (runningBatchTask?.batchId) {
+        activeId = String(runningBatchTask.batchId);
+        persistTrackedBatchId(activeId);
+        setBuffMode('BATCH');
+      }
+    }
+    if (!activeId) return;
+
+    const batchTasks = queueItems
+      .filter((t) => t.batchId === activeId)
+      .sort((a, b) => (a.batchOrderIndex ?? 0) - (b.batchOrderIndex ?? 0));
+
+    if (batchTasks.length === 0) return;
+
+    const mappedOrders = batchTasks.map((t, idx) => mapQueueTaskToBatchOrder(t, idx));
+    setBatchOrders(mappedOrders);
+
+    const earliestStart = batchTasks
+      .map((t) => Date.parse(t.startedAt || t.addedAt || ''))
+      .filter((ms) => Number.isFinite(ms));
+    const startMs = earliestStart.length > 0 ? Math.min(...earliestStart) : Date.now();
+
+    const stillActive = batchTasks.some((t) => t.status === 'QUEUED' || t.status === 'RUNNING');
+    if (stillActive) {
+      wasBackendBatchActiveRef.current = true;
+      setIsBatchRunning(true);
+      setRunTiming((prev) => ({ start: prev.start || startMs, end: null }));
+    } else if (wasBackendBatchActiveRef.current) {
+      wasBackendBatchActiveRef.current = false;
+      setIsBatchRunning(false);
+      setIsBatchPaused(false);
+      setRunTiming((prev) => ({ start: prev.start || startMs, end: Date.now() }));
+      persistTrackedBatchId(null);
+      reloadBuffLogs?.(true);
+
+      const allStopped = batchTasks.every((t) => t.status === 'STOPPED' || t.status === 'CANCELLED');
+      if (!allStopped && !batchAbortRef.current) {
+        playVictoryChime();
+        notification.success({
+          message: '🎉 ĐÃ XONG TẤT CẢ LINK!',
+          description: `Đã xử lý xong ${batchTasks.length} bài trên Hàng đợi chạy nền. Báo cáo đã lưu vào Lịch sử!`,
+          duration: 8,
+          placement: 'topRight',
+        });
+      }
+    }
+  }, [queueItems, trackedBatchId]);
 
   // Mutation: Buff View
   const buffViewMutation = useMutation({
@@ -238,6 +371,73 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
     }
 
     const targetLikes = Math.min(batchLikesPerOrder, availablePages.length);
+    const commentLines = commentListText.split('\n').map((s) => s.trim()).filter(Boolean);
+
+    // UNIFIED DURABLE BACKEND BATCH ENGINE (for Fanpage mode):
+    // Enqueues with HIGH priority + runImmediately so closing/refreshing the browser never drops remaining links!
+    if (actorMode === 'FANPAGES') {
+      const newBatchId = `batch_${Date.now()}`;
+      const isSubsetSelected = selectedPageIds.length > 0 && selectedPageIds.length < scannedPages.length;
+      try {
+        batchAbortRef.current = false;
+        batchPauseRef.current = false;
+        const res = await api.post('/buff-queue/batch-add', {
+          urls: parsedBatchLinks,
+          targetLikes,
+          reactionType: selectedReaction,
+          enableLike: engagementMode !== 'COMMENT_ONLY',
+          enableComment: engagementMode !== 'LIKE_ONLY' && commentLines.length > 0,
+          enableShare,
+          comments: commentLines,
+          speedMode,
+          dripFeedMode,
+          dripDurationMinutes,
+          customerTag: customerTag.trim(),
+          cookieString: selectedAccountId === 'ALL_VIAS' ? 'ALL_VIAS' : activeCookie,
+          selectedPageIds: isSubsetSelected ? selectedPageIds : null,
+          batchId: newBatchId,
+          priority: 'HIGH',
+          runImmediately: true,
+        });
+
+        if (res.data?.success) {
+          const allBatchTasks = [
+            ...(Array.isArray(res.data.added) ? res.data.added : []),
+            ...(Array.isArray(res.data.alreadyQueued) ? res.data.alreadyQueued.map((x: any) => x.task).filter(Boolean) : []),
+          ].sort((a, b) => (a.batchOrderIndex ?? 0) - (b.batchOrderIndex ?? 0));
+
+          const initialBackendOrders: BatchOrder[] =
+            allBatchTasks.length > 0
+              ? allBatchTasks.map((t, idx) => mapQueueTaskToBatchOrder(t, idx))
+              : parsedBatchLinks.map((url, idx) => ({
+                  id: idx + 1,
+                  url,
+                  orderNumber: idx + 1,
+                  status: 'PENDING',
+                  successLikes: 0,
+                  totalLikesTarget: targetLikes,
+                  percent: 0,
+                  details: [],
+                }));
+
+          wasBackendBatchActiveRef.current = true;
+          persistTrackedBatchId(res.data.batchId || newBatchId);
+          setRunTiming({ start: Date.now(), end: null });
+          setBatchOrders(initialBackendOrders);
+          setIsBatchRunning(true);
+          setIsBatchPaused(false);
+          setActiveTabKey('buff-running');
+          fetchBuffQueue?.();
+          message.success(
+            `Đã khởi chạy ${parsedBatchLinks.length} bài trên Hàng đợi nền (tắt trình duyệt vẫn tự chạy tiếp)!`
+          );
+          return;
+        }
+      } catch (err: any) {
+        message.error(err.response?.data?.error || err.message || 'Không khởi chạy được Batch');
+        return;
+      }
+    }
 
     // Fetch the Pages that already liked each link (supports /share/ too) so only NOT-YET-LIKED Pages are sent
     const perOrderInteractedMap = new Map<string, Set<string>>();
@@ -277,7 +477,6 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
       };
     });
 
-    const commentLines = commentListText.split('\n').map((s) => s.trim()).filter(Boolean);
     const batchAccountName =
       selectedAccountId === 'ALL_VIAS'
         ? `Tất cả Via (${fbAccounts.length} Via)`
@@ -550,8 +749,20 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
     batchStreamAbortControllersRef.current.clear();
     setIsBatchPaused(false);
     setBatchOrders((prev) => prev.map((o) => (o.status === 'PENDING' ? { ...o, status: 'PAUSED' } : o)));
-    axios.post(`${WORKER_BASE_URL}/api/buff-live/stop`).catch(() => {});
-    message.info('Đang dừng: worker sẽ dừng sau Page hiện tại.');
+
+    const activeBackendBatchId = trackedBatchIdRef.current;
+    if (activeBackendBatchId) {
+      wasBackendBatchActiveRef.current = false;
+      persistTrackedBatchId(null);
+      setIsBatchRunning(false);
+      api
+        .post('/buff-queue/stop-batch', { batchId: activeBackendBatchId })
+        .then(() => fetchBuffQueue?.())
+        .catch(() => {});
+    } else {
+      axios.post(`${WORKER_BASE_URL}/api/buff-live/stop`).catch(() => {});
+    }
+    message.info('Đang dừng chiến dịch Batch: worker sẽ dừng sau Page hiện tại.');
   };
 
   const handleRefillSingleOrder = (order: BatchOrder) => {
@@ -564,8 +775,8 @@ export function useBatchRunner(deps: UseBatchRunnerDeps) {
     setTargetPostUrl(order.url);
     setSelectedAccountId('ALL_VIAS');
     handleSelectRandomPages(missing);
-    setActiveTabKey('buff-stream');
-    message.success(`⚡ Đã chuyển sang chế độ Tương tác trực tiếp và chọn sẵn ${missing} Fanpage từ nhóm LIVE để bù like! Bấm "Bắt đầu tương tác" để chạy.`);
+    setActiveTabKey('buff-like');
+    message.success(`⚡ Đã chuyển sang chế độ 1 bài và chọn sẵn ${missing} Fanpage từ nhóm LIVE để bù like! Bấm "Bắt đầu tương tác" để chạy.`);
   };
 
   const handleRefillBatchIncomplete = () => {

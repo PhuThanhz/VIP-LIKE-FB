@@ -48,6 +48,7 @@ export interface RunningTabProps {
   handleResumeRemaining: (customLog?: any) => void;
   handleStartNewCampaign: () => void | Promise<void>;
   handleStopAutoBuff: () => void;
+  handleStopBatchBuff?: () => void;
   handleStopQueueTask: (id: string) => void;
 }
 
@@ -84,6 +85,7 @@ export default function RunningTab({
   handleResumeRemaining,
   handleStartNewCampaign,
   handleStopAutoBuff,
+  handleStopBatchBuff,
   handleStopQueueTask,
 }: RunningTabProps) {
   const { message } = App.useApp();
@@ -96,9 +98,10 @@ export default function RunningTab({
   const [expandedBatchOrderIds, setExpandedBatchOrderIds] = useState<Set<number>>(new Set());
   const [clockNow, setClockNow] = useState(() => Date.now());
   const clockTicking =
-    autoBuffProgress.status === 'RUNNING' &&
-    (autoBuffProgress.details.length === 0 ||
-      autoBuffProgress.details.some((d) => d.status === 'WAITING' || d.status === 'RUNNING'));
+    isBatchRunning ||
+    (autoBuffProgress.status === 'RUNNING' &&
+      (autoBuffProgress.details.length === 0 ||
+        autoBuffProgress.details.some((d) => d.status === 'WAITING' || d.status === 'RUNNING')));
   useVisibleInterval(() => setClockNow(Date.now()), clockTicking ? 1000 : null);
 
   const isBatch = (buffMode === 'BATCH' || batchOrders.length > 0) && batchOrders.length > 0;
@@ -165,15 +168,15 @@ export default function RunningTab({
                         Hàng đợi ({queueItems.filter((i) => i.status === 'QUEUED' || i.status === 'RUNNING').length})
                       </Button>
                     )}
-                    {autoBuffProgress.status === 'RUNNING' && (
+                    {(autoBuffProgress.status === 'RUNNING' || isBatchRunning) && (
                       <Button
                         danger
                         type="primary"
                         icon={<StopOutlined />}
-                        onClick={handleStopAutoBuff}
+                        onClick={() => (isBatchRunning && handleStopBatchBuff ? handleStopBatchBuff() : handleStopAutoBuff())}
                         className="font-semibold rounded-xl text-xs sm:text-sm h-9"
                       >
-                        Dừng khẩn cấp
+                        {isBatchRunning ? 'Dừng Batch' : 'Dừng khẩn cấp'}
                       </Button>
                     )}
                   </div>

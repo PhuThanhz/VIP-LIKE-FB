@@ -32,10 +32,19 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   const cache = new Map(); // key → object in use
   const dirty = new Set(); // keys not yet pushed to MySQL
   const timers = new Map();
+  const versions = new Map(); // key → monotonic integer version for O(1) ETag generation
+  const writeChains = new Map(); // key → Promise chain serializing async file writes
   let db = null;
   let ready = false;
   let retryTimer = null;
   let lastWarnAt = 0;
+
+  const bumpVersion = (key) => {
+    const next = (versions.get(key) || 0) + 1;
+    versions.set(key, next);
+    return next;
+  };
+  const getVersion = (key) => versions.get(key) || 0;
 
   const filePath = (key) => path.join(dataDir, keys[key].file);
 
@@ -62,14 +71,36 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
     }
   }
 
-const COMPACT_KEYS = new Set(['page_post_registry', 'pages_cache', 'buff_history', 'buff_queue', 'post_url_aliases']);
+  const COMPACT_KEYS = new Set(['page_post_registry', 'pages_cache', 'buff_history', 'buff_queue', 'post_url_aliases']);
 
-  function writeFile(key, value) {
-    // Always persist to local JSON file so standalone desktop app survives restarts without MySQL
+  function serializeValue(key, value) {
+    return COMPACT_KEYS.has(key) ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+  }
+
+  /** Non-blocking atomic file write serialized per key so Event Loop stays responsive. */
+  function writeFileAsync(key, value) {
+    const prev = writeChains.get(key) || Promise.resolve();
+    const fp = filePath(key);
+    const tmp = `${fp}.tmp`;
+    const payload = serializeValue(key, value);
+    const next = prev
+      .catch(() => {})
+      .then(async () => {
+        await fs.promises.writeFile(tmp, payload, 'utf-8');
+        await fs.promises.rename(tmp, fp);
+      })
+      .catch((e) => {
+        log.warn(`[StateStore] ⚠️ Error writing file ${keys[key].file}: ${e.message}`);
+      });
+    writeChains.set(key, next);
+    return next;
+  }
+
+  function writeFileSyncSafe(key, value) {
     try {
       const fp = filePath(key);
       const tmp = `${fp}.tmp`;
-      const payload = COMPACT_KEYS.has(key) ? JSON.stringify(value) : JSON.stringify(value, null, 2);
+      const payload = serializeValue(key, value);
       fs.writeFileSync(tmp, payload, 'utf-8');
       fs.renameSync(tmp, fp);
     } catch (_) {}
@@ -140,6 +171,7 @@ const COMPACT_KEYS = new Set(['page_post_registry', 'pages_cache', 'buff_history
       } else {
         cache.set(key, keys[key].default());
       }
+      bumpVersion(key);
     }
 
     for (const key of [...dirty]) await pushToDb(key);
@@ -156,21 +188,18 @@ const COMPACT_KEYS = new Set(['page_post_registry', 'pages_cache', 'buff_history
     return file ? file.value : keys[key].default();
   }
 
-  /** Write: memory + file (batched over time) + MySQL. */
+  /** Write: memory + async file (batched over time) + MySQL. */
   function write(key, value) {
     if (!keys[key]) throw new Error(`Key does not exist: ${key}`);
     cache.set(key, value);
+    bumpVersion(key);
     dirty.add(key);
     if (timers.has(key)) clearTimeout(timers.get(key));
     timers.set(
       key,
       setTimeout(() => {
         timers.delete(key);
-        try {
-          writeFile(key, cache.get(key));
-        } catch (e) {
-          log.warn(`[StateStore] ⚠️ Error writing file ${keys[key].file}: ${e.message}`);
-        }
+        writeFileAsync(key, cache.get(key));
         if (ready) pushToDb(key);
       }, keys[key].flushMs)
     );
@@ -179,17 +208,27 @@ const COMPACT_KEYS = new Set(['page_post_registry', 'pages_cache', 'buff_history
 
   /** Flush every pending change right away (used on server shutdown). */
   async function flush() {
+    const writes = [];
     for (const [key, t] of timers) {
       clearTimeout(t);
       timers.delete(key);
-      try {
-        writeFile(key, cache.get(key));
-      } catch (_) {}
+      writes.push(writeFileAsync(key, cache.get(key)));
     }
+    await Promise.all([...writeChains.values(), ...writes]).catch(() => {});
     for (const key of [...dirty]) await pushToDb(key);
   }
 
-  return { init, read, write, flush, isReady: () => ready, pendingKeys: () => [...dirty], _cache: cache };
+  return {
+    init,
+    read,
+    write,
+    flush,
+    getVersion,
+    writeFileSyncSafe,
+    isReady: () => ready,
+    pendingKeys: () => [...dirty],
+    _cache: cache,
+  };
 }
 
 const defaultStore = createStateStore();

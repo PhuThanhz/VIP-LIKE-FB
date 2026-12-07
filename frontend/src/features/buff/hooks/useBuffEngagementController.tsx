@@ -1287,6 +1287,9 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     batchOrders,
     setBatchLinksText,
     setBatchLikesPerOrder,
+    queueItems,
+    fetchBuffQueue,
+    reloadBuffLogs,
   });
   // Quick Action Presets
   const handleQuickPresetLike24 = () => {

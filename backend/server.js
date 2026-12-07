@@ -8,8 +8,23 @@ const cors = require('cors');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { DATA_DIR: PATHS_DATA_DIR } = require('./paths');
+const { DATA_DIR: PATHS_DATA_DIR, PROFILES_DIR: PATHS_PROFILES_DIR } = require('./paths');
 require('dotenv').config();
+
+// Fast O(1) Weak ETag helper for high-frequency polled UI endpoints (avoids serializing/sending unchanged JSON)
+let accountsMutationEpoch = 1;
+let logsMutationEpoch = 1;
+function sendNotModifiedIfMatch(req, res, tagCore) {
+  const etag = `W/"${tagCore}"`;
+  res.setHeader('ETag', etag);
+  res.setHeader('Cache-Control', 'no-cache');
+  const ifNoneMatch = req.headers['if-none-match'];
+  if (ifNoneMatch && ifNoneMatch.split(',').map((s) => s.trim()).includes(etag)) {
+    res.status(304).end();
+    return true;
+  }
+  return false;
+}
 
 const db = require('./db');
 const store = require('./state-store');
@@ -55,7 +70,7 @@ const telemetry = require('./telemetry');
 const app = express();
 const PORT = process.env.PORT || 3100;
 
-app.use(cors());
+app.use(cors({ exposedHeaders: ['ETag'] }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(telemetry.middleware());
@@ -1671,6 +1686,7 @@ app.post('/api/connections', requireAdmin, async (req, res) => {
     });
 
     const { dbSaved, ...account } = created;
+    accountsMutationEpoch++;
     return res.json({ success: true, account, ...(dbSaved === false ? { warning: MYSQL_SAVE_WARNING } : {}) });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
@@ -1691,6 +1707,7 @@ app.put('/api/connections/:id', requireAdmin, async (req, res) => {
       cookieString = norm.cookie;
     }
     const result = await db.updateSocialAccount(id, { pageName, cookieString, proxyUrl, tokenStatus });
+    accountsMutationEpoch++;
     return res.json({ success: true, ...(result.dbSaved === false ? { warning: MYSQL_SAVE_WARNING } : {}) });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
@@ -1721,6 +1738,7 @@ app.post('/api/vias/update-cookie', requireAdmin, async (req, res) => {
 
     // 1. Update the DB & Cache for this UID
     const result = await db.updateViaCookieByUid(targetUid, norm.cookie, proxyUrl);
+    accountsMutationEpoch++;
 
     // 2. Remove it from the deadBuffVias blacklist so the queue uses it again automatically
     deadBuffVias.delete(targetUid);
@@ -1745,11 +1763,36 @@ app.post('/api/vias/update-cookie', requireAdmin, async (req, res) => {
   }
 });
 
-// Delete an account from MySQL Workbench
+// Delete an account from MySQL Workbench + clean up orphan Chromium browser_profiles directory
 app.delete('/api/connections/:id', requireAdmin, async (req, res) => {
   try {
     const { id } = req.params;
+    const beforeAccounts = await db.getSocialAccounts().catch(() => []);
+    const targetAcc = beforeAccounts.find((a) => String(a.id) === String(id));
+    const candidateUid = targetAcc
+      ? fbBuffTool.getUserIdFromCookie(targetAcc.cookieString || targetAcc.accessToken || '') ||
+        (targetAcc.platform === 'FACEBOOK_PROFILE' ? String(targetAcc.platformAccountId || '').trim() : '')
+      : '';
+
     const result = await db.deleteSocialAccount(id);
+    accountsMutationEpoch++;
+
+    if (candidateUid && /^[0-9a-zA-Z_-]+$/.test(candidateUid) && !busyBuffLanes.has(candidateUid)) {
+      const remaining = await db.getSocialAccounts().catch(() => []);
+      const stillReferenced = remaining.some((a) => {
+        const u =
+          fbBuffTool.getUserIdFromCookie(a.cookieString || a.accessToken || '') ||
+          (a.platform === 'FACEBOOK_PROFILE' ? String(a.platformAccountId || '').trim() : '');
+        return u === candidateUid;
+      });
+      if (!stillReferenced && PATHS_PROFILES_DIR) {
+        for (const folder of [`via_${candidateUid}`, candidateUid]) {
+          const profilePath = path.join(PATHS_PROFILES_DIR, folder);
+          fs.promises.rm(profilePath, { recursive: true, force: true }).catch(() => {});
+        }
+      }
+    }
+
     return res.json({ success: true, ...(result.dbSaved === false ? { warning: MYSQL_SAVE_WARNING } : {}) });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
@@ -1807,6 +1850,7 @@ app.post('/api/buff-logs', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Missing log data' });
     }
     const result = await db.saveBuffLogs(input);
+    logsMutationEpoch++;
     return res.json({ success: true, ...result });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
@@ -1816,6 +1860,7 @@ app.post('/api/buff-logs', async (req, res) => {
 app.delete('/api/buff-logs', async (req, res) => {
   try {
     await db.clearBuffLogs();
+    logsMutationEpoch++;
     return res.json({ success: true });
   } catch (err) {
     return res.status(503).json({
@@ -3104,6 +3149,9 @@ function addBuffQueueTask(taskPayload) {
   const newTask = {
     id: `task_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
     idempotencyKey: taskPayload.idempotencyKey || null,
+    batchId: taskPayload.batchId || null,
+    batchOrderIndex: typeof taskPayload.batchOrderIndex === 'number' ? taskPayload.batchOrderIndex : null,
+    priority: taskPayload.priority || 'NORMAL',
     source: taskPayload.source || 'MANUAL',
     monitorId: taskPayload.monitorId || null,
     monitorName: taskPayload.monitorName || null,
@@ -3116,6 +3164,7 @@ function addBuffQueueTask(taskPayload) {
     enableComment: Boolean(taskPayload.enableComment),
     enableShare: Boolean(taskPayload.enableShare),
     comments: Array.isArray(taskPayload.comments) ? taskPayload.comments : [],
+    selectedPageIds: Array.isArray(taskPayload.selectedPageIds) && taskPayload.selectedPageIds.length > 0 ? taskPayload.selectedPageIds : null,
     delayMinutes: delayMin,
     speedMode: taskPayload.speedMode || 'SMART',
     dripFeedMode: Boolean(taskPayload.dripFeedMode),
@@ -3345,22 +3394,32 @@ app.post('/api/buff-queue/batch-add', async (req, res) => {
       delayMinutes = 0,
       enableLike = true,
       enableComment = false,
+      enableShare = false,
       comments = [],
       speedMode = 'SMART',
       staggerMinutes = 3,
       customerTag = '',
+      cookieString = 'ALL_VIAS',
+      dripFeedMode = false,
+      dripDurationMinutes = 20,
+      selectedPageIds = null,
+      batchId = null,
+      priority = 'NORMAL',
+      runImmediately = false,
     } = req.body;
 
     if (!Array.isArray(urls) || urls.length === 0) {
       return res.status(400).json({ success: false, error: 'Missing the urls list' });
     }
-    const viaPreflight = await ensureQueueHasUsableVia(req.body.cookieString);
+    const viaPreflight = await ensureQueueHasUsableVia(cookieString);
     if (!viaPreflight.ok) {
       return res.status(400).json({ success: false, error: viaPreflight.error });
     }
 
-    const baseDelay = parseDelayMinutes(delayMinutes);
-    const stagger = Math.max(0, Number(staggerMinutes) || 0);
+    const baseDelay = runImmediately ? 0 : parseDelayMinutes(delayMinutes);
+    const stagger = runImmediately ? 0 : Math.max(0, Number(staggerMinutes) || 0);
+    const effectiveBatchId = batchId || (runImmediately ? `batch_${Date.now()}` : null);
+    const effectivePriority = runImmediately ? 'HIGH' : priority || 'NORMAL';
 
     const added = [];
     const skipped = [];
@@ -3377,21 +3436,38 @@ app.post('/api/buff-queue/batch-add', async (req, res) => {
         reactionType,
         enableLike,
         enableComment,
+        enableShare,
         comments,
         speedMode,
         delayMinutes: calculatedDelay,
         customerTag,
-        source: 'BATCH_MANUAL',
+        cookieString,
+        dripFeedMode,
+        dripDurationMinutes,
+        selectedPageIds,
+        batchId: effectiveBatchId,
+        batchOrderIndex: idx,
+        priority: effectivePriority,
+        source: runImmediately ? 'BATCH_RUN_NOW' : 'BATCH_MANUAL',
       });
 
       if (result.skipped) {
         skipped.push({ url: cleanUrl, reason: 'Already buffed' });
       } else if (result.alreadyQueued) {
-        alreadyQueued.push({ url: cleanUrl, taskId: result.task?.id });
+        if (effectiveBatchId && result.task && !result.task.batchId) {
+          result.task.batchId = effectiveBatchId;
+          result.task.batchOrderIndex = idx;
+          saveBuffQueue(loadBuffQueue());
+        }
+        alreadyQueued.push({ url: cleanUrl, taskId: result.task?.id, task: result.task });
       } else if (result.task) {
         added.push(result.task);
       }
     });
+
+    if (runImmediately && (added.length > 0 || alreadyQueued.length > 0)) {
+      setImmediate(runQueueWorker);
+    }
 
     if (added.length > 0) {
       notifyQueueAdded({
@@ -3404,6 +3480,7 @@ app.post('/api/buff-queue/batch-add', async (req, res) => {
 
     return res.json({
       success: true,
+      batchId: effectiveBatchId,
       totalReceived: urls.length,
       addedCount: added.length,
       skippedCount: skipped.length,
@@ -3412,6 +3489,36 @@ app.post('/api/buff-queue/batch-add', async (req, res) => {
       skipped,
       alreadyQueued,
     });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/buff-queue/stop-batch', (req, res) => {
+  try {
+    const { batchId } = req.body || {};
+    if (!batchId) return res.status(400).json({ success: false, error: 'Missing batchId' });
+    const queueData = loadBuffQueue();
+    let stoppedCount = 0;
+    for (const task of queueData.items || []) {
+      if (task.batchId !== batchId) continue;
+      if (task.status !== 'RUNNING' && task.status !== 'QUEUED') continue;
+      task.stopReason = 'USER_STOP';
+      if (task.status === 'RUNNING') {
+        cancelledTaskIds.add(task.id);
+        task.stopRequested = true;
+        task.error = 'Stopping batch at the user\'s request...';
+      } else {
+        task.status = 'STOPPED';
+        task.executionStage = 'STOPPED';
+        task.finishedAt = new Date().toISOString();
+        task.stopRequested = false;
+        task.error = 'Stopped at the user\'s request.';
+      }
+      stoppedCount++;
+    }
+    if (stoppedCount > 0) saveBuffQueue(queueData);
+    return res.json({ success: true, batchId, stoppedCount });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -3444,6 +3551,11 @@ app.get('/api/buff-queue/check', (req, res) => {
 
 app.get('/api/buff-queue/list', (req, res) => {
   try {
+    const sysSettings = loadBuffSettings();
+    const qh = getQuietHoursStatus(sysSettings);
+    const tagCore = `q:${store.getVersion('buff_queue')}:${store.getVersion('buff_history')}:${store.getVersion('system_settings')}:${qh?.active ? 1 : 0}`;
+    if (sendNotModifiedIfMatch(req, res, tagCore)) return;
+
     const queueData = loadBuffQueue();
     const history = loadBuffHistory();
     const getTaskTimestamp = (t) => {
@@ -3470,7 +3582,7 @@ app.get('/api/buff-queue/list', (req, res) => {
       success: true,
       queue: sortedQueue,
       historyCount: Object.keys(history).length,
-      quietHoursStatus: getQuietHoursStatus(loadBuffSettings()),
+      quietHoursStatus: qh,
     });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
@@ -3796,6 +3908,11 @@ async function executeQueueTask(task) {
     const normUrl = normalizeFbPostUrl(task.targetUrl);
     await resolvePostUrlCanonical(task.targetUrl).catch(() => normUrl);
     allAvailablePages = filterAvailablePagesForPost(normUrl, allAvailablePages);
+    if (Array.isArray(task.selectedPageIds) && task.selectedPageIds.length > 0) {
+      const allowedSet = new Set(task.selectedPageIds.map(String));
+      const subset = allAvailablePages.filter((p) => allowedSet.has(String(p.id)));
+      if (subset.length > 0) allAvailablePages = subset;
+    }
 
     if (allAvailablePages.length === 0) {
       console.log(`[BuffQueue Worker] ℹ️ Every page already engaged with post "${task.targetUrl}". Completing the task.`);
@@ -3960,6 +4077,14 @@ async function executeQueueTask(task) {
                   reason: 'Facebook temporarily blocked fast actions (Action Blocked)',
                 }).catch(() => {});
               }
+              if (ev.type === 'PAGE_START') {
+                const qd = loadBuffQueue();
+                const t = qd.items.find((it) => it.id === task.id);
+                if (t && t.currentRunningPageName !== ev.pageName) {
+                  t.currentRunningPageName = ev.pageName || null;
+                  saveBuffQueue(qd);
+                }
+              }
               if (ev.type === 'PAGE_FINISH') {
                 fence?.touch?.();
                 totalDone++;
@@ -4064,7 +4189,9 @@ async function executeQueueTask(task) {
       t.status = userStopped ? 'STOPPED' : cancelled ? 'CANCELLED' : isEmergencyStopped() ? 'STOPPED' : isTargetMet ? 'COMPLETED' : 'PARTIAL';
       t.executionStage = userStopped ? 'STOPPED' : cancelled ? 'CANCELLED' : isEmergencyStopped() ? 'STOPPED' : isTargetMet ? 'COMPLETED' : 'PARTIAL';
       t.stopRequested = false;
+      t.currentRunningPageName = null;
       t.finishedAt = new Date().toISOString();
+      logsMutationEpoch++;
       if (userStopped) {
         t.error = 'Stopped at the user\'s request.';
       } else if (cancelled) {
@@ -4424,6 +4551,9 @@ app.post('/api/buff-queue/clear-all', async (req, res) => {
 
 app.get('/api/buff-monitors', (req, res) => {
   try {
+    const tagCore = `m:${store.getVersion('buff_monitors')}:${store.getVersion('buff_queue')}:${store.getVersion('buff_history')}:${store.getVersion('system_settings')}`;
+    if (sendNotModifiedIfMatch(req, res, tagCore)) return;
+
     const data = loadBuffMonitors();
     const queueData = loadBuffQueue();
     const history = loadBuffHistory();
@@ -5579,7 +5709,7 @@ app.post('/api/buff-vias/quick-update-cookie', async (req, res) => {
 // Check the Via fleet's health and UPDATE MySQL Workbench DIRECTLY (social_accounts)
 app.post('/api/buff-vias/health-check', async (req, res) => {
   try {
-    const { cookieString, viaId } = req.body;
+    const { cookieString, viaId, proxyUrl = '' } = req.body;
     let targetVias = [];
 
     if (cookieString) {
@@ -5588,7 +5718,7 @@ app.post('/api/buff-vias/health-check', async (req, res) => {
         id: viaId || 'custom',
         viaName: 'Test Via',
         cookieString: norm.valid ? norm.cookie : String(cookieString).trim(),
-        proxyUrl: '',
+        proxyUrl: typeof proxyUrl === 'string' ? proxyUrl.trim() : '',
       });
     } else {
       targetVias = await db.getLiveVias();
@@ -5646,6 +5776,7 @@ app.post('/api/buff-vias/health-check', async (req, res) => {
     }
 
     const liveCount = checkResults.filter((r) => r.isLive).length;
+    accountsMutationEpoch++;
     return res.json({
       success: true,
       total: checkResults.length,
@@ -6175,6 +6306,24 @@ async function getViaSuccessRates() {
 
 app.get('/api/buff-vias/overview', async (req, res) => {
   try {
+    const sysSettingsForTag = loadBuffSettings();
+    const qhForTag = getQuietHoursStatus(sysSettingsForTag);
+    const overviewTag = [
+      'o',
+      accountsMutationEpoch,
+      logsMutationEpoch,
+      store.getVersion('pages_cache'),
+      store.getVersion('page_usage'),
+      store.getVersion('buff_queue'),
+      store.getVersion('buff_history'),
+      store.getVersion('buff_monitors'),
+      store.getVersion('page_post_registry'),
+      store.getVersion('system_settings'),
+      qhForTag?.active ? 1 : 0,
+      fbBuffTool.usageDateKey(),
+    ].join(':');
+    if (sendNotModifiedIfMatch(req, res, overviewTag)) return;
+
     let totalVias = 0;
     let liveVias = 0;
     let viaRows = [];
