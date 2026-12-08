@@ -153,7 +153,6 @@ const DashboardInner: React.FC<MainDashboardProps & { openViaManager: () => void
       />
 
       <Layout className="!bg-transparent flex flex-col min-h-screen">
-        <CookieAlertBanner />
         <Header
           activeTabKey={activeTabKey}
           onOpenViaManager={openViaManager}
@@ -162,7 +161,9 @@ const DashboardInner: React.FC<MainDashboardProps & { openViaManager: () => void
           onToggleCollapse={handleToggleCollapse}
           currentUser={currentUser}
           onLogout={onLogout}
+          dbConnected={dbStatus.connected}
         />
+        <CookieAlertBanner />
 
         <Content className="flex-1 p-3 sm:p-5 lg:p-6 overflow-y-auto">
           {/* BuffEngagement counts accountsCount from the account list itself and reports it via onStatsUpdate */}

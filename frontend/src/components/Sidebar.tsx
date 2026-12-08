@@ -137,17 +137,30 @@ const SidebarComponent: React.FC<SidebarProps> = ({
     >
       <div className="flex flex-col h-full">
         {/* Brand */}
-        <div className={`h-16 flex items-center border-b shrink-0 border-white/[0.07] ${collapsed ? 'justify-center px-2' : 'px-4 gap-3'}`}>
-          <img src="/logo.png" alt="VIP LIKE RADIANT" className="w-8 h-8 rounded-lg shadow-sm border border-white/10 shrink-0 object-cover" />
+        <div
+          className={`h-16 flex items-center border-b shrink-0 border-white/[0.07] bg-[#080d18]/90 ${
+            collapsed ? 'justify-center px-2' : 'px-4 gap-3'
+          }`}
+        >
+          <div className="relative shrink-0">
+            <img
+              src="/logo.png"
+              alt="VIP LIKE RADIANT"
+              className="w-9 h-9 rounded-xl shadow-md shadow-cyan-950/50 ring-1 ring-white/15 object-cover"
+            />
+            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#080d18]" />
+          </div>
           {!collapsed && (
             <div className="min-w-0 leading-tight">
-              <div className="text-[14px] font-bold text-slate-50 truncate tracking-tight flex items-center gap-1.5">
-                <span>VIP LIKE</span>
-                <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-400/25">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[13.5px] font-extrabold text-white tracking-wide whitespace-nowrap">
+                  VIP LIKE
+                </span>
+                <span className="text-[9.5px] font-mono font-bold tracking-wider px-1.5 py-[1px] rounded bg-gradient-to-r from-cyan-500/20 to-sky-500/20 text-cyan-300 border border-cyan-400/30">
                   RADIANT
                 </span>
               </div>
-              <div className="text-[11px] text-slate-400 truncate mt-0.5">Hệ thống tương tác Meta</div>
+              <div className="text-[11px] text-slate-400/90 truncate mt-0.5">Hệ thống tương tác Meta</div>
             </div>
           )}
         </div>
