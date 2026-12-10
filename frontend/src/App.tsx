@@ -150,6 +150,9 @@ const DashboardInner: React.FC<MainDashboardProps & { openViaManager: () => void
         collapsed={collapsed}
         onBreakpoint={handleBreakpoint}
         stats={{ ...stats, deadViasCount: totalDeadCount }}
+        currentUser={currentUser}
+        onLogout={onLogout}
+        onOpenSettings={openSettings}
       />
 
       <Layout className="!bg-transparent flex flex-col min-h-screen">
@@ -165,7 +168,7 @@ const DashboardInner: React.FC<MainDashboardProps & { openViaManager: () => void
         />
         <CookieAlertBanner />
 
-        <Content className="flex-1 p-3 sm:p-5 lg:p-6 overflow-y-auto">
+        <Content className="apple-glass flex-1 p-3 sm:p-5 lg:p-6 overflow-y-auto">
           {/* BuffEngagement counts accountsCount from the account list itself and reports it via onStatsUpdate */}
           <Suspense fallback={<PageSkeleton title="Đang tải Engagement Buff 2.0..." />}>
             <BuffEngagement

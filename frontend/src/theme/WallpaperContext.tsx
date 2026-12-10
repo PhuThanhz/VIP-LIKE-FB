@@ -6,10 +6,146 @@ export interface WallpaperPreset {
   description: string;
   url: string;
   thumbnail: string;
-  category: 'nature' | 'space' | 'cyber' | 'minimal';
+  category: 'apple' | 'nature' | 'space' | 'cyber' | 'minimal';
 }
 
 export const WALLPAPER_PRESETS: WallpaperPreset[] = [
+  {
+    id: 'apple-midnight',
+    name: 'Midnight Blue',
+    description: 'Xanh đêm kiểu macOS',
+    url: '/wallpapers/apple-midnight.svg',
+    thumbnail: '/wallpapers/apple-midnight.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-sequoia',
+    name: 'Sequoia',
+    description: 'Xanh lam sương mù',
+    url: '/wallpapers/apple-sequoia.svg',
+    thumbnail: '/wallpapers/apple-sequoia.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-sonoma',
+    name: 'Sonoma',
+    description: 'Tím hồng hoàng hôn',
+    url: '/wallpapers/apple-sonoma.svg',
+    thumbnail: '/wallpapers/apple-sonoma.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-ventura',
+    name: 'Ventura',
+    description: 'Cam hoàng hôn ấm',
+    url: '/wallpapers/apple-ventura.svg',
+    thumbnail: '/wallpapers/apple-ventura.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-monterey',
+    name: 'Monterey',
+    description: 'Tím magenta dịu',
+    url: '/wallpapers/apple-monterey.svg',
+    thumbnail: '/wallpapers/apple-monterey.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-bigsur',
+    name: 'Big Sur',
+    description: 'Xanh dương ban ngày',
+    url: '/wallpapers/apple-bigsur.svg',
+    thumbnail: '/wallpapers/apple-bigsur.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-catalina',
+    name: 'Catalina',
+    description: 'Xanh biển đại dương',
+    url: '/wallpapers/apple-catalina.svg',
+    thumbnail: '/wallpapers/apple-catalina.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-mojave',
+    name: 'Mojave Night',
+    description: 'Cam tím sa mạc đêm',
+    url: '/wallpapers/apple-mojave.svg',
+    thumbnail: '/wallpapers/apple-mojave.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-aurora',
+    name: 'Aurora Glass',
+    description: 'Lục lam huyền ảo',
+    url: '/wallpapers/apple-aurora.svg',
+    thumbnail: '/wallpapers/apple-aurora.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-lavender',
+    name: 'Lavender',
+    description: 'Tím oải hương',
+    url: '/wallpapers/apple-lavender.svg',
+    thumbnail: '/wallpapers/apple-lavender.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-rose',
+    name: 'Rose Quartz',
+    description: 'Hồng pastel đêm',
+    url: '/wallpapers/apple-rose.svg',
+    thumbnail: '/wallpapers/apple-rose.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-ember',
+    name: 'Ember',
+    description: 'Đỏ cam than hồng',
+    url: '/wallpapers/apple-ember.svg',
+    thumbnail: '/wallpapers/apple-ember.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-forest',
+    name: 'Evergreen',
+    description: 'Xanh lục sâu',
+    url: '/wallpapers/apple-forest.svg',
+    thumbnail: '/wallpapers/apple-forest.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-graphite',
+    name: 'Graphite',
+    description: 'Xám than tối giản',
+    url: '/wallpapers/apple-graphite.svg',
+    thumbnail: '/wallpapers/apple-graphite.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-ice',
+    name: 'Ice',
+    description: 'Xanh băng lạnh',
+    url: '/wallpapers/apple-ice.svg',
+    thumbnail: '/wallpapers/apple-ice.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-dusk',
+    name: 'Dusk',
+    description: 'Xanh tím chạng vạng',
+    url: '/wallpapers/apple-dusk.svg',
+    thumbnail: '/wallpapers/apple-dusk.svg',
+    category: 'apple',
+  },
+  {
+    id: 'apple-neon',
+    name: 'Neon Bloom',
+    description: 'Xanh tím neon',
+    url: '/wallpapers/apple-neon.svg',
+    thumbnail: '/wallpapers/apple-neon.svg',
+    category: 'apple',
+  },
   {
     id: 'alpine-mist',
     name: 'Rừng thông & Núi sương',
@@ -75,12 +211,12 @@ export interface WallpaperConfig {
   blurAmount: number; // 0 - 16px
 }
 
-const STORAGE_KEY = 'viplike_wallpaper_config_v3';
+const STORAGE_KEY = 'viplike_wallpaper_config_v9';
 
 const DEFAULT_CONFIG: WallpaperConfig = {
-  wallpaperId: 'alpine-mist',
-  overlayOpacity: 0.84,
-  blurAmount: 10,
+  wallpaperId: 'apple-sonoma',
+  overlayOpacity: 0.06,
+  blurAmount: 0,
 };
 
 interface WallpaperContextType {
@@ -192,7 +328,7 @@ export const WallpaperProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       <div
         className="fixed inset-0 pointer-events-none z-0 transition-opacity duration-700 ease-in-out"
         style={{
-          backgroundColor: '#070b13',
+          backgroundColor: '#050a1a',
           backgroundImage: activeUrl ? `url("${activeUrl}")` : 'none',
           backgroundSize: 'cover',
           backgroundPosition: 'center center',
@@ -206,8 +342,8 @@ export const WallpaperProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       <div
         className="fixed inset-0 pointer-events-none z-0 transition-all duration-300"
         style={{
-          backgroundColor: `rgba(7, 11, 20, ${config.overlayOpacity})`,
-          backgroundImage: `radial-gradient(ellipse at 50% 10%, rgba(15, 23, 42, ${Math.max(0.2, config.overlayOpacity - 0.2)}) 0%, rgba(4, 7, 14, ${Math.min(0.95, config.overlayOpacity + 0.15)}) 100%)`,
+          backgroundColor: `rgba(8, 9, 12, ${config.overlayOpacity})`,
+          backgroundImage: 'radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(2, 5, 14, 0.35) 100%)',
         }}
       />
 

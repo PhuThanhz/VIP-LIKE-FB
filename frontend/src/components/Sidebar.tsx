@@ -3,6 +3,8 @@ import { Layout, Menu } from 'antd';
 import type { MenuProps } from 'antd';
 import { NAV_ITEMS, NavKey, getRootNavItem } from '../config/navigation';
 import AppVersion from './common/AppVersion';
+import SidebarAccount from './SidebarAccount';
+import type { CurrentUser } from '../auth/session';
 
 const { Sider } = Layout;
 
@@ -21,6 +23,9 @@ interface SidebarProps {
   /** Called by antd when the window crosses the `lg` breakpoint (1024px) */
   onBreakpoint: (broken: boolean) => void;
   stats?: SidebarStats;
+  currentUser: CurrentUser;
+  onLogout: () => void;
+  onOpenSettings: () => void;
 }
 
 /** Small number to the right of a menu item (plain grey text, no colored box) */
@@ -53,6 +58,9 @@ const SidebarComponent: React.FC<SidebarProps> = ({
   collapsed,
   onBreakpoint,
   stats = {},
+  currentUser,
+  onLogout,
+  onOpenSettings,
 }) => {
   const { monitorsCount, queueCount, historyCount, accountsCount, deadViasCount } = stats;
 
@@ -132,13 +140,13 @@ const SidebarComponent: React.FC<SidebarProps> = ({
       trigger={null}
       width={236}
       collapsedWidth={72}
-      className="border-r flex flex-col justify-between select-none z-30 transition-all duration-300 !bg-[#080d18]/92 border-white/[0.07] backdrop-blur-xl"
-      style={{ position: 'sticky', top: 0, height: '100vh', left: 0 }}
+      className="app-sider flex flex-col justify-between select-none z-30 transition-all duration-300 border border-white/[0.12] backdrop-blur-2xl overflow-hidden"
+      style={{ position: 'sticky', top: 12, height: 'calc(100vh - 24px)', left: 0, margin: 12, borderRadius: 26 }}
     >
       <div className="flex flex-col h-full">
         {/* Brand */}
         <div
-          className={`h-16 flex items-center border-b shrink-0 border-white/[0.07] bg-[#080d18]/90 ${
+          className={`h-16 flex items-center shrink-0 ${
             collapsed ? 'justify-center px-2' : 'px-4 gap-3'
           }`}
         >
@@ -146,9 +154,9 @@ const SidebarComponent: React.FC<SidebarProps> = ({
             <img
               src="/logo.png"
               alt="VIP LIKE RADIANT"
-              className="w-9 h-9 rounded-xl shadow-md shadow-cyan-950/50 ring-1 ring-white/15 object-cover"
+              className="w-9 h-9 rounded-[14px] shadow-lg shadow-blue-950/50 ring-1 ring-white/20 object-cover"
             />
-            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#080d18]" />
+            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#1a1c22]" />
           </div>
           {!collapsed && (
             <div className="min-w-0 leading-tight">
@@ -156,7 +164,7 @@ const SidebarComponent: React.FC<SidebarProps> = ({
                 <span className="text-[13.5px] font-extrabold text-white tracking-wide whitespace-nowrap">
                   VIP LIKE
                 </span>
-                <span className="text-[9.5px] font-mono font-bold tracking-wider px-1.5 py-[1px] rounded bg-gradient-to-r from-cyan-500/20 to-sky-500/20 text-cyan-300 border border-cyan-400/30">
+                <span className="text-[9.5px] font-mono font-bold tracking-wider px-1.5 py-[1px] rounded bg-blue-500/20 text-blue-300 border border-blue-400/30">
                   RADIANT
                 </span>
               </div>
@@ -178,7 +186,13 @@ const SidebarComponent: React.FC<SidebarProps> = ({
         </div>
 
         {/* Version number + build time + update status */}
-        <div className="p-2.5 border-t border-slate-800/60 shrink-0">
+        <div className="p-2.5 border-t border-white/[0.08] shrink-0 flex flex-col gap-2">
+          <SidebarAccount
+            currentUser={currentUser}
+            collapsed={collapsed}
+            onLogout={onLogout}
+            onOpenSettings={onOpenSettings}
+          />
           <AppVersion compact={collapsed} />
         </div>
       </div>

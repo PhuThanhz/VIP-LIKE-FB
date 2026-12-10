@@ -277,22 +277,15 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
 
                             {/* Dead Vias silently shrink the like ceiling: say so before the run, not after */}
                             {deadViaSummary.length > 0 && (
-                              <div className="mt-3 p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                <span className="text-rose-200 flex items-start gap-2">
-                                  <ExclamationCircleOutlined className="text-rose-400 text-sm mt-0.5" />
-                                  <span>
-                                    Chỉ <b>{usableUnlikedCount}</b> Page có thể like bài này lúc này.{' '}
-                                    {deadViaSummary.map((v, i) => (
-                                      <span key={v.viaName}>
-                                        {i > 0 && ', '}
-                                        <b>{v.viaName}</b> ({v.status === 'CHECKPOINT' ? 'checkpoint' : 'cookie hết hạn'}): {v.lostPages} Page không dùng được
-                                      </span>
-                                    ))}
-                                    .
+                              <div className="mt-3 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-400/25 text-xs flex items-center justify-between gap-2">
+                                <span className="text-rose-200 flex items-center gap-2 min-w-0">
+                                  <ExclamationCircleOutlined className="text-rose-300 text-sm shrink-0" />
+                                  <span className="truncate">
+                                    Chỉ <b>{usableUnlikedCount}</b> Page dùng được · {deadViaSummary.length} Via cần cập nhật Cookie
                                   </span>
                                 </span>
-                                <Button size="small" danger onClick={() => openCookieModal()} className="shrink-0">
-                                  Cập nhật Cookie
+                                <Button size="small" onClick={() => openCookieModal()} className="shrink-0">
+                                  Cập nhật
                                 </Button>
                               </div>
                             )}

@@ -185,7 +185,7 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
   } = controller;
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto px-2 sm:px-4 md:px-6 pb-28 md:pb-12">
+    <div className="apple-glass space-y-5 max-w-[1440px] mx-auto px-2 sm:px-4 md:px-6 pb-28 md:pb-12">
       {/* Outside the Likes & Comments tabs (no tab bar), keep the emergency stop button while running */}
       {!isBuffTab && isAnyBuffRunning && !bmOverview?.system?.isEmergencyStopped && (
         <div className="flex justify-end">{emergencyStopButton}</div>
@@ -193,30 +193,19 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
 
       {/* WARNING: VIA COOKIE EXPIRED / CHECKPOINT */}
       {deadViaList.length > 0 && (
-        <div className="px-4 py-3 rounded-xl border border-amber-500/30 bg-amber-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="min-w-0 text-sm">
-            <div className="text-amber-200 font-medium">
-              {deadViaList.length} Via cần cập nhật Cookie
-            </div>
-            <div className="text-xs text-amber-200/70 mt-0.5 truncate">
-              {deadViaList
-                .map((v) => `${v.viaName || v.uid} (${v.tokenStatus === 'CHECKPOINT' ? 'checkpoint' : 'expired'})`)
-                .join(' · ')}
-            </div>
+        <div className="px-4 py-2 rounded-2xl border border-amber-400/25 bg-amber-400/10 backdrop-blur-xl flex items-center justify-between gap-3">
+          <div className="min-w-0 text-[13px] text-amber-100 truncate">
+            <b className="font-semibold">{deadViaList.length} Via cần cập nhật Cookie</b>
+            <span className="text-amber-200/60 ml-2">
+              {deadViaList.map((v) => v.viaName || v.uid).join(' · ')}
+            </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <Button size="small" loading={checkingViaHealth} onClick={handleRunViaHealthCheck}>
               Kiểm tra lại
             </Button>
-            <Button
-              size="small"
-              type="primary"
-              danger
-              icon={<ThunderboltOutlined />}
-              onClick={() => openCookieAlertModal(deadViaList[0]?.uid)}
-              className="font-semibold shadow-sm"
-            >
-              Cập nhật Cookie ngay
+            <Button size="small" type="primary" onClick={() => openCookieAlertModal(deadViaList[0]?.uid)}>
+              Cập nhật
             </Button>
           </div>
         </div>
@@ -252,7 +241,7 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
           <div
             role="tablist"
             aria-label="Điều hướng tính năng tương tác"
-            className="inline-flex p-1 rounded-xl bg-[#0d1424]/90 border border-white/[0.07] backdrop-blur-xl gap-1 overflow-x-auto max-w-full scrollbar-none"
+            className="inline-flex p-1 rounded-full bg-white/[0.07] border border-white/[0.12] backdrop-blur-2xl gap-1 overflow-x-auto max-w-full scrollbar-none"
           >
             {[
               {
@@ -301,10 +290,10 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setActiveTabKey(t.key)}
-                  className={`group relative px-3 py-1.5 rounded-lg text-xs sm:text-[13px] font-medium transition-all duration-150 cursor-pointer select-none flex items-center gap-1.5 outline-none focus:outline-none shrink-0 ${
+                  className={`group relative px-3 py-1.5 rounded-full text-xs sm:text-[13px] font-medium transition-all duration-150 cursor-pointer select-none flex items-center gap-1.5 outline-none focus:outline-none shrink-0 ${
                     active
-                      ? 'bg-white/[0.09] text-white font-semibold border border-white/[0.1] shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04] border border-transparent'
+                      ? 'bg-white/[0.2] text-white font-semibold border border-white/[0.18] shadow-md shadow-black/20'
+                      : 'text-slate-300 hover:text-white hover:bg-white/[0.04] border border-transparent'
                   }`}
                 >
                   <span

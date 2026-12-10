@@ -803,7 +803,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
           const target = task.targetLikes === 'ALL' ? 'ALL' : (task.targetLikes || 30);
           return (
             <Tooltip title={task.error || 'Bị gián đoạn khi app tắt/khởi động lại. Chọn Bù tiếp hoặc Hoàn tất.'}>
-              <div className="text-purple-300 text-xs truncate max-w-[180px] bg-purple-950/30 p-1.5 rounded border border-purple-700/40 cursor-pointer">
+              <div className="text-purple-200 text-xs truncate max-w-[180px] bg-purple-400/10 px-2.5 py-1.5 rounded-full border border-purple-300/30 cursor-pointer">
                 Đã làm {doneLikes}/{target} · Cần xem lại
               </div>
             </Tooltip>
@@ -820,14 +820,14 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     {
       title: 'Thao tác',
       key: 'actions',
-      width: 235,
+      width: 280,
       align: 'right',
       render: (_, task) => (
         <div className="flex items-center justify-end gap-1.5 flex-wrap">
           {/* Details button */}
-          <Button size="small" type="text" onClick={() => setDetailModalTask(task)} className="text-xs text-slate-300 px-2">
-            Chi tiết
-          </Button>
+          <Tooltip title="Chi tiết">
+            <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => setDetailModalTask(task)} className="text-slate-300" />
+          </Tooltip>
 
           {task.status !== 'QUEUED' && task.status !== 'RUNNING' && onViewHistory && (
             <Tooltip title="Xem chi tiết ở tab Lịch sử">
@@ -835,7 +835,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                 size="small"
                 icon={<HistoryOutlined />}
                 onClick={() => onViewHistory(task.targetUrl)}
-                className="text-xs px-2 text-cyan-300 border-cyan-800/60 bg-cyan-950/40 hover:bg-cyan-900/50"
+                className="text-xs px-2 text-sky-200 border-sky-300/30 bg-sky-400/10 hover:bg-sky-400/20"
               >
                 Lịch sử
               </Button>
@@ -850,7 +850,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                   loading={movingTopId === task.id}
                   icon={<VerticalAlignTopOutlined />}
                   onClick={() => handleMoveTop(task.id)}
-                  className="text-xs px-2 text-cyan-300 border-cyan-800/60 bg-cyan-950/30 hover:bg-cyan-900/50"
+                  className="text-xs px-2 text-sky-200 border-sky-300/30 bg-sky-400/10 hover:bg-sky-400/20"
                 >
                   #1
                 </Button>
@@ -860,7 +860,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                   size="small"
                   icon={<EditOutlined />}
                   onClick={() => openQuickEditTask(task)}
-                  className="text-xs px-2 text-slate-300 border-slate-700 bg-slate-900/60 hover:bg-slate-800"
+                  className="text-xs px-2 text-slate-200 border-white/20 bg-white/[0.06] hover:bg-white/[0.12]"
                 >
                   Sửa
                 </Button>
@@ -897,7 +897,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                   size="small"
                   loading={resolvingReviewId === task.id}
                   onClick={() => handleReviewResolve(task.id, 'COMPLETE')}
-                  className="text-xs px-2 text-emerald-300 border-emerald-800/60 bg-emerald-950/30 hover:bg-emerald-900/50"
+                  className="text-xs px-2 text-emerald-200 border-emerald-300/30 bg-emerald-400/10 hover:bg-emerald-400/20"
                 >
                   Xong
                 </Button>
@@ -910,7 +910,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
               <Button
                 size="small"
                 onClick={() => onRetry(task.id)}
-                className="text-xs px-2.5 text-amber-300 border-amber-800/60 bg-amber-950/40 hover:bg-amber-900/50"
+                className="text-xs px-2.5 text-amber-200 border-amber-300/30 bg-amber-400/10 hover:bg-amber-400/20"
               >
                 Thử lại
               </Button>

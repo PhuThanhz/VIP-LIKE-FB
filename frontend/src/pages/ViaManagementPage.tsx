@@ -1411,42 +1411,55 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
   );
 
   return (
-    <div className="space-y-5 max-w-[1440px] mx-auto pb-20">
+    <div className="apple-glass space-y-6 max-w-[1440px] mx-auto pb-20">
       {/* Title + quick actions */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-slate-100 m-0">Via &amp; Fanpage</h2>
-          <p className="text-xs text-slate-400 m-0 mt-0.5">
-            Bước 1: Thêm Cookie Via · Bước 2: Quét Fanpage tự động · Bước 3: Chạy Buff Like.
+      <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4">
+        <div className="min-w-0 2xl:shrink">
+          <h2 className="text-2xl font-bold tracking-tight text-white m-0">Via &amp; Fanpage</h2>
+          <p className="text-[13px] text-slate-300/80 m-0 mt-1 flex items-center gap-1.5 flex-nowrap whitespace-nowrap overflow-x-auto scrollbar-none">
+            <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/[0.12]">1 · Thêm Cookie Via</span>
+            <span className="text-slate-500">→</span>
+            <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/[0.12]">2 · Quét Fanpage</span>
+            <span className="text-slate-500">→</span>
+            <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/[0.12]">3 · Chạy Buff Like</span>
           </p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            icon={<RocketOutlined className="text-cyan-400" />}
-            loading={isScanningAllPages}
-            disabled={liveViaCount === 0}
-            onClick={() => handleScanAllViaPages(false)}
-            title="Quét Fanpage tự động cho toàn bộ Via đang sống"
-          >
-            Quét tất cả Page
-          </Button>
-          <Button
-            icon={<SafetyCertificateOutlined className="text-emerald-400" />}
-            loading={isCheckingAllVias}
-            onClick={handleCheckAllViasLive}
-            title="Kiểm tra Cookie của mọi tài khoản Via còn hiệu lực không"
-          >
-            Kiểm tra Cookie
-          </Button>
-          <Button
-            icon={<GlobalOutlined className="text-sky-400" />}
-            loading={isTestingAllProxies}
-            onClick={handleTestAllProxies}
-            title="Kiểm tra kết nối & ping tất cả Proxy đang gắn trên Via"
-          >
-            Test Proxy
-          </Button>
-          {onNavigateToBuff && <Button onClick={onNavigateToBuff}>Sang Buff Like</Button>}
+        <div className="flex items-center gap-3 flex-wrap 2xl:flex-nowrap 2xl:shrink-0">
+          <div className="flex items-center gap-0.5 p-1 rounded-full flex-wrap bg-white/[0.06] border border-white/[0.1] backdrop-blur-xl">
+            <Button
+              type="text"
+              icon={<RocketOutlined className="text-sky-300" />}
+              loading={isScanningAllPages}
+              disabled={liveViaCount === 0}
+              onClick={() => handleScanAllViaPages(false)}
+              title="Quét Fanpage tự động cho toàn bộ Via đang sống"
+            >
+              Quét Page
+            </Button>
+            <Button
+              type="text"
+              icon={<SafetyCertificateOutlined className="text-emerald-300" />}
+              loading={isCheckingAllVias}
+              onClick={handleCheckAllViasLive}
+              title="Kiểm tra Cookie của mọi tài khoản Via còn hiệu lực không"
+            >
+              Kiểm tra Cookie
+            </Button>
+            <Button
+              type="text"
+              icon={<GlobalOutlined className="text-sky-300" />}
+              loading={isTestingAllProxies}
+              onClick={handleTestAllProxies}
+              title="Kiểm tra kết nối & ping tất cả Proxy đang gắn trên Via"
+            >
+              Test Proxy
+            </Button>
+            {onNavigateToBuff && (
+              <Button type="text" onClick={onNavigateToBuff}>
+                Sang Buff Like
+              </Button>
+            )}
+          </div>
           <Button
             type="primary"
             icon={<PlusOutlined />}
@@ -1489,17 +1502,17 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
 
       {/* Overview stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="app-surface p-4 rounded-xl">
-          <div className="text-xs text-slate-400">Via</div>
-          <div className="text-2xl font-semibold text-slate-100 mt-1 tabular-nums">{motherVias.length}</div>
+        <div className="app-surface p-5 rounded-2xl">
+          <div className="text-xs font-medium text-slate-400">Via</div>
+          <div className="text-4xl font-bold tracking-tight text-white mt-1.5 tabular-nums">{motherVias.length}</div>
           <div className="text-xs text-slate-500 mt-1">
             <span className="text-emerald-400">{liveViaCount}</span> đang chạy
           </div>
         </div>
 
-        <div className="app-surface p-4 rounded-xl">
-          <div className="text-xs text-slate-400">Fanpage</div>
-          <div className="text-2xl font-semibold text-slate-100 mt-1 tabular-nums">{totalPagesCount}</div>
+        <div className="app-surface p-5 rounded-2xl">
+          <div className="text-xs font-medium text-slate-400">Fanpage</div>
+          <div className="text-4xl font-bold tracking-tight text-white mt-1.5 tabular-nums">{totalPagesCount}</div>
           <div className="text-xs text-slate-500 mt-1 tabular-nums">
             {totalDbPagesCount} đã lưu{totalDbGroupsCount > 0 ? ` · ${totalDbGroupsCount} group` : ''}
           </div>
@@ -1509,7 +1522,7 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
           type="button"
           onClick={onCheckDb}
           title="Bấm để kiểm tra lại"
-          className="app-surface p-4 rounded-xl text-left cursor-pointer hover:border-slate-600 transition-colors"
+          className="app-surface p-5 rounded-2xl text-left cursor-pointer transition-colors"
         >
           <div className="text-xs text-slate-400">Lưu trữ</div>
           <div className="text-base font-semibold text-slate-100 mt-1.5 flex items-center gap-2">
@@ -1608,7 +1621,7 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
           loading={loading}
           scroll={{ x: 860 }}
           pagination={{ pageSize: 10, showSizeChanger: true }}
-          className="border border-white/[0.07] rounded-xl overflow-hidden"
+          className="border border-white/[0.1] rounded-2xl overflow-hidden"
           locale={{
             emptyText: (
               <div className="py-10 px-4 flex flex-col items-center justify-center space-y-4">

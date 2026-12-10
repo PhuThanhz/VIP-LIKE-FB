@@ -304,7 +304,7 @@ export const WallpaperModal: React.FC<WallpaperModalProps> = ({ open, onClose })
                 </span>
               </div>
               <Slider
-                min={0.25}
+                min={0.05}
                 max={0.9}
                 step={0.05}
                 value={config.overlayOpacity}

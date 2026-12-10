@@ -15,6 +15,14 @@ export const AutoUpdateModal: React.FC = () => {
   const [downloadedBytes, setDownloadedBytes] = useState<number>(0);
   const [isReadyToRestart, setIsReadyToRestart] = useState<boolean>(false);
   const [updateHandle, setUpdateHandle] = useState<any>(null);
+  const [open, setOpen] = useState<boolean>(true);
+
+  // The sidebar version badge can reopen this dialog after it was dismissed
+  useEffect(() => {
+    const reopen = () => setOpen(true);
+    window.addEventListener('viplike:open-update', reopen);
+    return () => window.removeEventListener('viplike:open-update', reopen);
+  }, []);
 
   useEffect(() => {
     if (!isTauri()) return;
@@ -100,10 +108,10 @@ export const AutoUpdateModal: React.FC = () => {
 
   return (
     <Modal
-      open={updateAvailable}
+      open={open}
       closable={!isDownloading}
       maskClosable={false}
-      onCancel={() => setUpdateAvailable(false)}
+      onCancel={() => setOpen(false)}
       footer={null}
       width={460}
       centered
@@ -216,7 +224,7 @@ export const AutoUpdateModal: React.FC = () => {
                 color: '#94a3b8',
                 background: 'transparent',
               }}
-              onClick={() => setUpdateAvailable(false)}
+              onClick={() => setOpen(false)}
             >
               Để sau
             </Button>

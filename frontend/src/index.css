@@ -3,14 +3,14 @@
 @tailwind utilities;
 
 :root {
-  --bg-primary: #070b13;
-  --bg-secondary: #0c1220;
-  --glass-bg: rgba(14, 23, 40, 0.72);
-  --glass-border: rgba(56, 189, 248, 0.14);
+  --bg-primary: #0b0c10;
+  --bg-secondary: #14161c;
+  --glass-bg: rgba(22, 26, 38, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.14);
   --glass-blur: blur(20px);
   --glass-shadow: 0 12px 36px 0 rgba(0, 0, 0, 0.45);
-  --accent-cyan: #38bdf8;
-  --accent-blue: #3b82f6;
+  --accent-cyan: #64d2ff;
+  --accent-blue: #0a84ff;
   --accent-emerald: #10b981;
 
   /* Token giao diện dùng chung (Tối) */
@@ -18,32 +18,32 @@
   --text-strong: #f8fafc;
   --text-body: #e2e8f0;
   --text-muted: #94a3b8;
-  --accent: #38bdf8;
-  --accent-soft: rgba(56, 189, 248, 0.2);
-  --border: rgba(255, 255, 255, 0.08);
+  --accent: #4da3ff;
+  --accent-soft: rgba(10, 132, 255, 0.25);
+  --border: rgba(255, 255, 255, 0.11);
   --border-soft: rgba(255, 255, 255, 0.05);
-  --border-input: rgba(255, 255, 255, 0.13);
-  --surface-grad: linear-gradient(180deg, rgba(15, 23, 42, 0.82) 0%, rgba(10, 15, 29, 0.86) 100%);
-  --surface-shadow: 0 10px 30px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --border-input: rgba(255, 255, 255, 0.16);
+  --surface-grad: linear-gradient(180deg, rgba(34, 40, 58, 0.4) 0%, rgba(18, 22, 34, 0.5) 100%);
+  --surface-shadow: 0 12px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   --surface-hover-border: rgba(255, 255, 255, 0.14);
-  --card-bg: rgba(13, 20, 36, 0.82);
-  --table-head-bg: rgba(15, 23, 42, 0.72);
+  --card-bg: rgba(24, 29, 44, 0.42);
+  --table-head-bg: rgba(255, 255, 255, 0.05);
   --row-hover: rgba(255, 255, 255, 0.035);
-  --modal-bg: #0c1322;
+  --modal-bg: rgba(26, 30, 42, 0.92);
   --modal-border: rgba(255, 255, 255, 0.1);
   --modal-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
-  --input-bg: rgba(8, 13, 24, 0.85);
+  --input-bg: rgba(255, 255, 255, 0.06);
   --scroll-track: rgba(7, 11, 19, 0.6);
   --scroll-thumb: rgba(59, 130, 246, 0.3);
   --scroll-thumb-hover: rgba(59, 130, 246, 0.5);
   --menu-hover-bg: rgba(255, 255, 255, 0.05);
-  --menu-selected-bg: #2563eb;
-  --menu-selected-border: #3b82f6;
-  --menu-selected-shadow: 0 4px 14px rgba(37, 99, 235, 0.38);
+  --menu-selected-bg: rgba(255, 255, 255, 0.12);
+  --menu-selected-border: rgba(255, 255, 255, 0.18);
+  --menu-selected-shadow: none;
 }
 
 body {
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', 'Plus Jakarta Sans', 'Segoe UI', Roboto, sans-serif;
   background-color: var(--bg-primary);
   color: var(--text);
   margin: 0;
@@ -56,9 +56,9 @@ body {
 .app-surface {
   background: var(--surface-grad);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  backdrop-filter: blur(18px) saturate(135%);
-  -webkit-backdrop-filter: blur(18px) saturate(135%);
+  border-radius: 20px;
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
   box-shadow: var(--surface-shadow);
   transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
@@ -68,13 +68,13 @@ body {
 }
 
 .ant-btn {
-  border-radius: 9px !important;
-  font-weight: 500 !important;
+  border-radius: 999px !important;
+  font-weight: 600 !important;
 }
 
 .ant-btn-default {
-  background: rgba(255, 255, 255, 0.04) !important;
-  border-color: rgba(255, 255, 255, 0.1) !important;
+  background: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
   color: #e2e8f0 !important;
 }
 
@@ -85,9 +85,10 @@ body {
 }
 
 .ant-layout-sider {
-  background: rgba(8, 13, 24, 0.92) !important;
-  backdrop-filter: blur(20px) saturate(140%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(140%) !important;
+  background: linear-gradient(180deg, rgba(30, 36, 54, 0.5) 0%, rgba(14, 18, 30, 0.6) 100%) !important;
+  backdrop-filter: blur(28px) saturate(170%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(170%) !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .app-stat-label {
@@ -122,7 +123,9 @@ body {
   background: var(--card-bg) !important;
   border-color: var(--border) !important;
   color: var(--text) !important;
-  border-radius: 16px !important;
+  border-radius: 22px !important;
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
 }
 
 .ant-card-head {
@@ -177,7 +180,9 @@ body {
   background: var(--modal-bg) !important;
   border: 1px solid var(--modal-border) !important;
   box-shadow: var(--modal-shadow) !important;
-  border-radius: 20px !important;
+  border-radius: 26px !important;
+  backdrop-filter: blur(30px) saturate(160%);
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
   color: var(--text-strong) !important;
 }
 
@@ -195,7 +200,7 @@ body {
   background: var(--input-bg) !important;
   border-color: var(--border-input) !important;
   color: var(--text-strong) !important;
-  border-radius: 10px !important;
+  border-radius: 12px !important;
 }
 
 /* Input có icon (prefix/suffix, ô mật khẩu): khung ngoài giữ nền & viền,
@@ -203,7 +208,7 @@ body {
 .ant-input-affix-wrapper {
   background: var(--input-bg) !important;
   border-color: var(--border-input) !important;
-  border-radius: 10px !important;
+  border-radius: 12px !important;
 }
 
 .ant-input-affix-wrapper > input.ant-input {
@@ -237,13 +242,20 @@ body {
 }
 
 .ant-segmented {
+  border-radius: 999px !important;
   background: var(--input-bg) !important;
   border: 1px solid var(--border) !important;
 }
 
+.ant-segmented-item,
+.ant-segmented-thumb,
 .ant-segmented-item-selected {
-  background: var(--accent-soft) !important;
-  color: var(--accent) !important;
+  border-radius: 999px !important;
+}
+
+.ant-segmented-item-selected {
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
 }
 
 /* Ant Design Menu & Sider Enhancements */
@@ -268,9 +280,9 @@ body {
 :is(.ant-menu-dark, .ant-menu-light) .ant-menu-item {
   color: var(--text-muted) !important;
   font-weight: 500;
-  border-radius: 10px !important;
-  height: 40px !important;
-  line-height: 40px !important;
+  border-radius: 14px !important;
+  height: 42px !important;
+  line-height: 42px !important;
   margin-inline: 4px !important;
   margin-block: 2px !important;
   border: 1px solid transparent !important;
@@ -316,14 +328,15 @@ body {
 :is(.ant-menu-dark, .ant-menu-light) .ant-menu-item-selected:active,
 :is(.ant-menu-dark, .ant-menu-light) .ant-menu-item-selected:focus {
   position: relative;
-  background: rgba(59, 130, 246, 0.14) !important;
-  color: #f1f5f9 !important;
-  font-weight: 500 !important;
+  background: rgba(255, 255, 255, 0.13) !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
   border: 1px solid transparent !important;
   box-shadow: none !important;
 }
 
 :is(.ant-menu-dark, .ant-menu-light) .ant-menu-item-selected::before {
+  display: none;
   content: '';
   position: absolute;
   left: 0;
@@ -335,13 +348,13 @@ body {
 }
 
 :is(.ant-menu-dark, .ant-menu-light) .ant-menu-item-selected .anticon {
-  color: #60a5fa !important;
+  color: #4da3ff !important;
 }
 
 /* Wallpaper Modal Customization */
 .wallpaper-modal .ant-modal-content {
-  background: rgba(11, 18, 33, 0.94) !important;
-  border: 1px solid rgba(59, 130, 246, 0.28) !important;
+  background: rgba(26, 30, 42, 0.92) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
   backdrop-filter: blur(24px) !important;
   -webkit-backdrop-filter: blur(24px) !important;
   box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85) !important;
@@ -354,3 +367,214 @@ body {
 .ant-tabs-content:focus-visible {
   outline: none;
 }
+
+/* ===== Apple glass refinements for the Buff pages =====
+   Palette remap scoped to `.apple-glass`: the near-black slate-950/900 inner boxes become
+   lighter translucent navy glass, divider borders soften, and cyan accents become Apple blue. */
+.apple-glass,
+.ant-modal-root,
+.ant-drawer-root,
+.ant-popover,
+.ant-dropdown,
+.ant-select-dropdown {
+  --c-slate-950: 20 24 36;
+  --c-slate-900: 30 36 52;
+  --c-slate-800: 70 80 104;
+  --c-slate-700: 104 116 144;
+  --c-cyan-300: 140 200 255;
+  --c-cyan-400: 90 170 255;
+  --c-cyan-500: 10 132 255;
+  --c-cyan-600: 10 110 225;
+}
+
+.apple-glass .rounded-xl,
+.ant-modal-root .rounded-xl,
+.ant-drawer-root .rounded-xl { border-radius: 16px; }
+.apple-glass .rounded-2xl,
+.ant-modal-root .rounded-2xl,
+.ant-drawer-root .rounded-2xl { border-radius: 20px; }
+
+/* Inner boxes: hairline border + top highlight like macOS vibrancy */
+.apple-glass [class*="bg-slate-950"],
+.apple-glass [class*="bg-slate-900"],
+.ant-modal-root [class*="bg-slate-950"],
+.ant-modal-root [class*="bg-slate-900"],
+.ant-drawer-root [class*="bg-slate-950"],
+.ant-drawer-root [class*="bg-slate-900"] {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* Link buttons were rendering dark blue on dark glass: force readable Apple blue */
+.ant-btn-link,
+.ant-btn-link .anticon {
+  color: #6cb4ff !important;
+}
+.ant-btn-link:hover:not(:disabled),
+.ant-btn-link:hover:not(:disabled) .anticon {
+  color: #a8d4ff !important;
+}
+
+/* Status tags: soft translucent pills with readable text */
+.ant-tag {
+  border-radius: 999px !important;
+  font-weight: 600;
+  border-width: 1px;
+}
+.ant-tag-success {
+  background: rgba(48, 209, 88, 0.16) !important;
+  border-color: rgba(48, 209, 88, 0.4) !important;
+  color: #7ff0a0 !important;
+}
+.ant-tag-error {
+  background: rgba(255, 69, 58, 0.16) !important;
+  border-color: rgba(255, 69, 58, 0.4) !important;
+  color: #ff9a92 !important;
+}
+.ant-tag-warning {
+  background: rgba(255, 159, 10, 0.16) !important;
+  border-color: rgba(255, 159, 10, 0.4) !important;
+  color: #ffc766 !important;
+}
+.ant-tag-processing,
+.ant-tag-blue,
+.ant-tag-cyan {
+  background: rgba(10, 132, 255, 0.18) !important;
+  border-color: rgba(10, 132, 255, 0.45) !important;
+  color: #8ec8ff !important;
+}
+
+/* Primary buttons: Apple blue gradient with soft glow */
+.ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
+  background: linear-gradient(180deg, #2f9bff 0%, #0a84ff 100%) !important;
+  border-color: transparent !important;
+  box-shadow: 0 6px 18px rgba(10, 132, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+}
+.ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+/* Switch + checkbox in Apple green/blue */
+.ant-switch-checked { background: #30d158 !important; }
+
+/* ===== Modals & drawers: macOS sheet look ===== */
+.ant-modal-mask,
+.ant-drawer-mask {
+  background: rgba(3, 8, 22, 0.55) !important;
+  backdrop-filter: blur(10px) saturate(120%);
+  -webkit-backdrop-filter: blur(10px) saturate(120%);
+}
+
+.ant-modal-content {
+  background: linear-gradient(180deg, rgba(38, 44, 62, 0.92) 0%, rgba(22, 26, 38, 0.95) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+  padding: 26px 28px !important;
+}
+
+.ant-modal-header { margin-bottom: 18px !important; }
+.ant-modal-title { font-size: 19px !important; font-weight: 700 !important; letter-spacing: -0.01em; }
+.ant-modal-close { border-radius: 999px !important; top: 18px !important; inset-inline-end: 18px !important; }
+.ant-modal-close:hover { background: rgba(255, 255, 255, 0.12) !important; }
+
+.ant-drawer-content {
+  background: linear-gradient(180deg, rgba(36, 42, 60, 0.92) 0%, rgba(18, 22, 34, 0.96) 100%) !important;
+  backdrop-filter: blur(30px) saturate(160%);
+  -webkit-backdrop-filter: blur(30px) saturate(160%);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.5) !important;
+}
+.ant-drawer-header { border-bottom-color: rgba(255, 255, 255, 0.1) !important; background: transparent !important; }
+.ant-drawer-title { font-weight: 700 !important; }
+
+/* Form controls inside overlays: soft filled glass, Apple radius */
+.ant-modal .ant-input,
+.ant-modal .ant-input-number,
+.ant-modal .ant-input-number-input,
+.ant-modal .ant-select-selector,
+.ant-modal .ant-input-affix-wrapper,
+.ant-drawer .ant-input,
+.ant-drawer .ant-input-affix-wrapper,
+.ant-drawer .ant-select-selector {
+  background: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  border-radius: 12px !important;
+}
+.ant-modal .ant-input-number { overflow: hidden; }
+.ant-modal .ant-input-number-input { background: transparent !important; }
+
+/* Select popups */
+.ant-select-dropdown {
+  background: rgba(30, 35, 50, 0.96) !important;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px !important;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5) !important;
+}
+.ant-select-item { border-radius: 10px !important; }
+.ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+  background: rgba(10, 132, 255, 0.28) !important;
+}
+
+.ant-dropdown .ant-dropdown-menu,
+.ant-popover .ant-popover-inner {
+  background: rgba(30, 35, 50, 0.96) !important;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px !important;
+}
+
+/* Modal footer buttons a bit taller */
+.ant-modal .ant-btn { height: 38px; padding-inline: 18px; }
+.ant-modal .ant-btn-sm { height: 30px; padding-inline: 12px; }
+
+/* Text-type buttons inside glass capsules: pill hover, no border */
+.ant-btn-text {
+  color: #e8ecf5 !important;
+}
+.ant-btn-text:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12) !important;
+  color: #fff !important;
+}
+
+/* Tables: airy rows, quiet header, pill pagination */
+.ant-table-thead > tr > th {
+  font-size: 12px !important;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.ant-table-tbody > tr > td { padding-block: 16px !important; }
+.ant-pagination-item,
+.ant-pagination-item-active {
+  border-radius: 999px !important;
+}
+.ant-pagination-item-active {
+  background: rgba(10, 132, 255, 0.25) !important;
+  border-color: rgba(10, 132, 255, 0.6) !important;
+}
+
+/* Checkboxes & radios: visible on glass, Apple blue when checked */
+.ant-checkbox-inner {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.4) !important;
+  border-radius: 7px !important;
+  width: 18px !important;
+  height: 18px !important;
+}
+.ant-checkbox-checked .ant-checkbox-inner,
+.ant-checkbox-indeterminate .ant-checkbox-inner {
+  background: #0a84ff !important;
+  border-color: #0a84ff !important;
+}
+.ant-checkbox-wrapper:hover .ant-checkbox-inner { border-color: #6cb4ff !important; }
+
+/* No stray focus frame around panels that receive programmatic focus */
+[role="tabpanel"]:focus,
+[role="tabpanel"]:focus-visible,
+[tabindex="-1"]:focus,
+[tabindex="-1"]:focus-visible,
+.ant-layout-content:focus-visible { outline: none !important; box-shadow: none !important; }
+div:focus-visible,
+main:focus-visible,
+section:focus-visible { outline: none !important; }
