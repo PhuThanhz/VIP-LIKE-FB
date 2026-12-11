@@ -115,6 +115,9 @@ jobs:
   upload-drive:
     needs: [version, build-tauri]
     runs-on: ubuntu-latest
+    # Drive is only a convenience mirror; the GitHub Release (latest.json) is what the app updates from.
+    # A Drive failure (e.g. quota exceeded) must not turn the whole release run red.
+    continue-on-error: true
     env:
       VERSION: ${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
