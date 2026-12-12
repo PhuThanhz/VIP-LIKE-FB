@@ -3181,16 +3181,68 @@ function addBuffQueueTask(taskPayload) {
   return { task: newTask };
 }
 
+/**
+ * Re-verify Vias currently marked EXPIRED/CHECKPOINT and restore the live ones to OK.
+ * Older builds wrote EXPIRED on network errors, so customers can have healthy Vias stuck as dead.
+ * Rate-limited per Via so repeated queue clicks don't open a browser every time.
+ */
+const deadViaRecheckAt = new Map();
+const DEAD_VIA_RECHECK_COOLDOWN_MS = 10 * 60 * 1000;
+async function reviveMisMarkedVias({ max = 3 } = {}) {
+  const all = await db.getLiveVias({ includeDead: true }).catch(() => []);
+  const now = Date.now();
+  const candidates = all
+    .filter((v) => typeof v.id === 'number' && (v.tokenStatus === 'EXPIRED' || v.tokenStatus === 'CHECKPOINT'))
+    .filter((v) => now - (deadViaRecheckAt.get(v.id) || 0) > DEAD_VIA_RECHECK_COOLDOWN_MS)
+    .slice(0, max);
+  let revived = 0;
+  // At most 3 browsers at a time so a customer's machine is not overloaded
+  for (let i = 0; i < candidates.length; i += 3) {
+  await Promise.all(
+    candidates.slice(i, i + 3).map(async (via) => {
+      deadViaRecheckAt.set(via.id, Date.now());
+      try {
+        const status = await fbBuffTool.validateViaSession(via.cookieString, { proxyUrl: via.proxyUrl, timeoutMs: 18000 });
+        if (status.isLive) {
+          await db.updateTokenStatus(via.id, 'OK').catch(() => {});
+          revived++;
+          console.log(`[ViaHealth] ♻️ Via ${via.viaName} is live again, restored to OK`);
+        }
+      } catch (e) {
+        console.warn(`[ViaHealth] ⚠️ Could not re-check Via ${via.viaName}: ${e.message}`);
+      }
+    })
+  );
+  }
+  if (revived > 0) accountsMutationEpoch++;
+  return revived;
+}
+
 async function ensureQueueHasUsableVia(cookieString) {
   const customCookie = cookieString && cookieString !== 'ALL_VIAS' ? String(cookieString) : '';
   if (customCookie && /c_user=/.test(customCookie)) {
     return { ok: true };
   }
-  const liveVias = await db.getLiveVias();
+  let liveVias = await db.getLiveVias();
   if (!liveVias || liveVias.length === 0) {
+    // Every Via is marked dead: re-check them before rejecting, in case they were marked by mistake
+    if ((await reviveMisMarkedVias()) > 0) {
+      liveVias = await db.getLiveVias();
+    }
+  }
+  if (!liveVias || liveVias.length === 0) {
+    // Tell "no Via saved" apart from "Vias saved but all marked dead" so the user knows what to fix
+    const allVias = await db.getLiveVias({ includeDead: true }).catch(() => []);
+    if (allVias.length > 0) {
+      const names = [...new Set(allVias.map((v) => v.viaName))].slice(0, 5).join(', ');
+      return {
+        ok: false,
+        error: `Có ${allVias.length} Via đã lưu nhưng đều đang bị đánh dấu hết hạn/checkpoint (${names}). Vào Quản lý Via bấm "Kiểm tra" để kiểm tra lại, hoặc cập nhật Cookie mới.`,
+      };
+    }
     return {
       ok: false,
-      error: 'Chưa có tài khoản Via nào còn sống được lưu trong Quản lý Via (Database). Vui lòng vào Quản lý Via lưu Cookie trước khi thêm vào Hàng đợi!',
+      error: 'Chưa có tài khoản Via nào được lưu trong Quản lý Via. Vui lòng vào Quản lý Via lưu Cookie trước khi thêm vào Hàng đợi!',
     };
   }
   return { ok: true };
@@ -5721,7 +5773,8 @@ app.post('/api/buff-vias/health-check', async (req, res) => {
         proxyUrl: typeof proxyUrl === 'string' ? proxyUrl.trim() : '',
       });
     } else {
-      targetVias = await db.getLiveVias();
+      // Include Vias already marked EXPIRED/CHECKPOINT so ones marked dead by mistake can recover
+      targetVias = await db.getLiveVias({ includeDead: true });
     }
 
     console.log(`[ViaHealth] 🩺 Starting health check of ${targetVias.length} Via accounts...`);
@@ -5734,12 +5787,16 @@ app.post('/api/buff-vias/health-check', async (req, res) => {
           timeoutMs: 18000,
         });
 
-        if (typeof via.id === 'number') {
-          const dbStatus = status.isLive ? 'OK' : status.status === 'CHECKPOINT' ? 'CHECKPOINT' : 'EXPIRED';
-          await db.updateTokenStatus(via.id, dbStatus).catch(() => {});
+        // Only write a dead status when Facebook really says so. NETWORK_ERROR / ERROR (slow network,
+        // dead proxy, timeout) must not mark the Via EXPIRED, or getLiveVias drops it and queueing fails.
+        const confirmedDead = status.status === 'EXPIRED' || status.status === 'CHECKPOINT';
+        const wasDead = via.tokenStatus === 'EXPIRED' || via.tokenStatus === 'CHECKPOINT';
+        if (typeof via.id === 'number' && (status.isLive || confirmedDead)) {
+          await db.updateTokenStatus(via.id, status.isLive ? 'OK' : status.status).catch(() => {});
         }
 
-        if (!status.isLive) {
+        // Alert only on a confirmed new death, not on network errors or Vias already known dead
+        if (confirmedDead && !wasDead) {
           notifyViaDead(
             {
               uid: via.uid || fbBuffTool.getUserIdFromCookie(via.cookieString),
@@ -5817,6 +5874,8 @@ async function runScheduledViaHealthCheck() {
   isViaHealthScanning = true;
   lastScheduledViaHealthCheckAt = Date.now();
   try {
+    // Give Vias marked dead (possibly by a network error in an older build) a chance to recover
+    await reviveMisMarkedVias({ max: 10 }).catch(() => 0);
     // getLiveVias only returns Vias not yet marked as failing → each Via is alerted only once when it turns bad
     const vias = (await db.getLiveVias()).filter((v) => typeof v.id === 'number');
     if (vias.length === 0) return;

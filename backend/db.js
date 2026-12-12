@@ -284,9 +284,11 @@ async function getSocialAccounts() {
 }
 
 /**
- * Gets the live Vias (with c_user in access_token/cookie)
+ * Gets the live Vias (with c_user in access_token/cookie).
+ * includeDead: also return rows marked EXPIRED/CHECKPOINT, one per row (no c_user dedupe),
+ * so a manual health check can re-verify them and restore Vias that were marked dead by mistake.
  */
-async function getLiveVias() {
+async function getLiveVias({ includeDead = false } = {}) {
   try {
     const p = getPool();
     const [rows] = await p.execute(`
@@ -300,7 +302,7 @@ async function getLiveVias() {
       FROM social_accounts 
       WHERE platform IN ('FACEBOOK', 'FACEBOOK_PAGE', 'FACEBOOK_PROFILE') 
         AND access_token LIKE '%c_user%' 
-        AND (token_status IS NULL OR (token_status != 'EXPIRED' AND token_status != 'CHECKPOINT')) 
+        ${includeDead ? '' : "AND (token_status IS NULL OR (token_status != 'EXPIRED' AND token_status != 'CHECKPOINT'))"}
       ORDER BY 
         CASE WHEN account_type = 'PERSONAL_PROFILE_COOKIE' THEN 0 ELSE 1 END,
         id ASC
@@ -311,7 +313,7 @@ async function getLiveVias() {
     for (const row of rows || []) {
       const m = (row.cookieString || '').match(/(?:^|;\s*)c_user=([^;]+)/);
       const uid = m ? m[1] : `id_${row.id}`;
-      if (seenCUsers.has(uid)) continue;
+      if (!includeDead && seenCUsers.has(uid)) continue;
       seenCUsers.add(uid);
       vias.push({
         id: row.id,
@@ -337,10 +339,10 @@ async function getLiveVias() {
     for (const row of sortedCache) {
       const cookieStr = row.cookieString || row.accessToken || '';
       if (!cookieStr.includes('c_user=')) continue;
-      if (row.tokenStatus === 'EXPIRED' || row.tokenStatus === 'CHECKPOINT') continue;
+      if (!includeDead && (row.tokenStatus === 'EXPIRED' || row.tokenStatus === 'CHECKPOINT')) continue;
       const m = cookieStr.match(/(?:^|;\s*)c_user=([^;]+)/);
       const uid = m ? m[1] : `id_${row.id}`;
-      if (seenCUsers.has(uid)) continue;
+      if (!includeDead && seenCUsers.has(uid)) continue;
       seenCUsers.add(uid);
       vias.push({
         id: row.id,
