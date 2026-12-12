@@ -134,16 +134,20 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
   const autoBuffMutation = useMutation({
     mutationFn: async () => {
       if (bmOverview?.system?.isEmergencyStopped) {
-        throw new Error('The system is in EMERGENCY STOP! Click the green "Resume operations" button at the top of the toolbar before starting.');
+        throw new Error('Hệ thống đang DỪNG KHẨN CẤP. Bấm nút "Tiếp tục hoạt động" ở thanh trên cùng rồi chạy lại.');
       }
       if (!activeCookie) {
-        throw new Error('Please choose an account or paste a Facebook Cookie!');
+        throw new Error(
+          fbAccounts.length > 0
+            ? `Chưa có Via nào có Cookie (${fbAccounts.length} Via đang trống Cookie). Vào "Via & Fanpage" bấm "Đổi Cookie" để dán Cookie rồi chạy lại.`
+            : 'Chưa có Via nào. Vào "Via & Fanpage" thêm Via và dán Cookie trước khi chạy.'
+        );
       }
       if (!isFacebookPostUrl(targetPostUrl)) {
-        throw new Error('Please enter a valid Facebook post link (https://facebook.com/...)');
+        throw new Error('Link bài viết chưa hợp lệ, dán link Facebook dạng https://facebook.com/...');
       }
       if (selectedPageIds.length === 0) {
-        throw new Error('Please choose at least 1 Fanpage to like with!');
+        throw new Error('Chọn ít nhất 1 Page để chạy.');
       }
 
       let pagesToBuff = scannedPages.filter((p) => selectedPageIdsSet.has(p.id));
@@ -151,7 +155,7 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
       if (autoSkipAlreadyLiked && alreadyLikedPageIdsSet.size > 0) {
         const filtered = pagesToBuff.filter((p) => !alreadyLikedPageIdsSet.has(p.id));
         if (filtered.length === 0) {
-          throw new Error('Every Page you selected has already liked this post! Choose other Pages or turn off "Automatically skip Pages that already liked".');
+          throw new Error('Tất cả Page đã chọn đều đã like bài này. Chọn Page khác hoặc tắt "Tự bỏ qua Page đã like".');
         }
         pagesToBuff = filtered;
       }
@@ -639,7 +643,8 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
     onError: (err: any) => {
       buffAbortRef.current = null;
       setAutoBuffProgress((prev) => ({ ...prev, status: 'ERROR', currentRunningPageName: undefined }));
-      message.error(`Lỗi hệ thống: ${err.response?.data?.error || err.message}`);
+      // One toast at a time: repeated clicks replace the message instead of stacking
+      message.error({ content: err.response?.data?.error || err.message, key: 'single-run-error', duration: 6 });
     },
   });
 

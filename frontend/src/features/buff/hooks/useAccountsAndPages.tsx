@@ -172,7 +172,11 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
   const activeCookie = useMemo(() => {
     if (selectedAccountId === 'CUSTOM') return customCookie.trim();
     if (selectedAccountId === 'ALL_VIAS') {
-      return fbAccounts[0]?.cookieString || fbAccounts[0]?.accessToken || '';
+      // Use the first Via that actually has a cookie (prefer one not marked dead); seed Vias can have none
+      const withCookie = fbAccounts.filter((a: any) => /c_user=/.test(a.cookieString || a.accessToken || ''));
+      const live = withCookie.find((a: any) => a.tokenStatus !== 'EXPIRED' && a.tokenStatus !== 'CHECKPOINT');
+      const pick = live || withCookie[0];
+      return pick?.cookieString || pick?.accessToken || '';
     }
     const acc = fbAccounts.find((a: any) => a.id === selectedAccountId);
     return acc?.cookieString || acc?.accessToken || '';
