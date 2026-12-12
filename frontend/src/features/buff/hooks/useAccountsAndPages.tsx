@@ -141,16 +141,22 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
         accessToken: account.cookieString || account.accessToken || savedCookie || '',
       };
       const existing = byCUser.get(cUser);
-      const accountIsProfile =
-        effectiveAccount.platform === 'FACEBOOK_PROFILE' || effectiveAccount.accountType === 'PERSONAL_PROFILE_COOKIE';
-      const existingIsProfile =
-        existing?.platform === 'FACEBOOK_PROFILE' || existing?.accountType === 'PERSONAL_PROFILE_COOKIE';
-      if (
-        !existing ||
-        (accountIsProfile && !existingIsProfile) ||
-        (accountIsProfile === existingIsProfile && existing.tokenStatus !== 'OK' && effectiveAccount.tokenStatus === 'OK') ||
-        (accountIsProfile === existingIsProfile && existing.tokenStatus === effectiveAccount.tokenStatus && effectiveAccount.id > existing.id)
-      ) {
+      // Rank duplicates of the same UID. A row with a real cookie must always beat a cookie-less one
+      // (sample seed Vias have status OK but no cookie and used to hide the customer's real cookie row).
+      const rank = (a: any) => [
+        /c_user=/.test(a.cookieString || '') ? 1 : 0,
+        a.platform === 'FACEBOOK_PROFILE' || a.accountType === 'PERSONAL_PROFILE_COOKIE' ? 1 : 0,
+        a.tokenStatus === 'EXPIRED' || a.tokenStatus === 'CHECKPOINT' ? 0 : 1,
+        a.tokenStatus === 'OK' ? 1 : 0,
+        Number(a.id) || 0,
+      ];
+      const beats = (a: any, b: any) => {
+        const ra = rank(a);
+        const rb = rank(b);
+        for (let i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return ra[i] > rb[i];
+        return false;
+      };
+      if (!existing || beats(effectiveAccount, existing)) {
         byCUser.set(cUser, effectiveAccount);
       }
     }
