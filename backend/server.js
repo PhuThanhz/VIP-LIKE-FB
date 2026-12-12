@@ -3240,6 +3240,17 @@ async function ensureQueueHasUsableVia(cookieString) {
         error: `Có ${allVias.length} Via đã lưu nhưng đều đang bị đánh dấu hết hạn/checkpoint (${names}). Vào Quản lý Via bấm "Kiểm tra" để kiểm tra lại, hoặc cập nhật Cookie mới.`,
       };
     }
+    // Vias that exist but have no cookie yet (e.g. loaded from the sample seed): name them
+    const noCookieVias = (await db.getSocialAccounts().catch(() => [])).filter(
+      (a) => a.platform === 'FACEBOOK_PROFILE' && !/c_user=/.test(a.cookieString || '')
+    );
+    if (noCookieVias.length > 0) {
+      const names = [...new Set(noCookieVias.map((a) => a.pageName || a.platformAccountId))].slice(0, 5).join(', ');
+      return {
+        ok: false,
+        error: `Có ${noCookieVias.length} Via chưa có Cookie (${names}). Vào Quản lý Via bấm "Đổi Cookie" để dán Cookie rồi chạy lại.`,
+      };
+    }
     return {
       ok: false,
       error: 'Chưa có tài khoản Via nào được lưu trong Quản lý Via. Vui lòng vào Quản lý Via lưu Cookie trước khi thêm vào Hàng đợi!',

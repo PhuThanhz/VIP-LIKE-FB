@@ -319,9 +319,15 @@ export const CookieAlertProvider: React.FC<{
                 key: 'checkHealth',
                 duration: 4,
               });
+            } else if (first?.status !== 'EXPIRED' && first?.status !== 'CHECKPOINT') {
+              message.warning({
+                content: `Chưa kiểm tra được Cookie (lỗi mạng hoặc proxy)${first?.error ? `: ${first.error}` : ''}`,
+                key: 'checkHealth',
+                duration: 5,
+              });
             } else {
               message.error({
-                content: `❌ Cookie HẾT HẠN hoặc CHECKPOINT: ${first?.error || first?.status}`,
+                content: `Cookie ${first.status === 'CHECKPOINT' ? 'bị checkpoint' : 'hết hạn'}`,
                 key: 'checkHealth',
                 duration: 5,
               });

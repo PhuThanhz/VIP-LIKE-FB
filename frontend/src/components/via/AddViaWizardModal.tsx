@@ -275,8 +275,10 @@ export const AddViaWizardModal: React.FC<AddViaWizardModalProps> = ({
             setViaName(first.name);
           }
           message.success(first.name ? `Cookie SỐNG! Tài khoản: ${first.name}` : 'Cookie còn SỐNG!');
+        } else if (first.status !== 'EXPIRED' && first.status !== 'CHECKPOINT') {
+          message.warning(`Chưa kiểm tra được Cookie (lỗi mạng hoặc proxy)${first.error ? `: ${first.error}` : ''}. Thử lại sau.`);
         } else {
-          message.error(`Cookie không dùng được (${first.status || 'Lỗi'}): ${first.error || 'Hết hạn / Checkpoint'}`);
+          message.error(`Cookie ${first.status === 'CHECKPOINT' ? 'bị checkpoint' : 'hết hạn'}, lấy Cookie mới rồi dán lại`);
         }
       }
     } catch (e: any) {
@@ -942,8 +944,23 @@ export const AddViaWizardModal: React.FC<AddViaWizardModalProps> = ({
                             </Tag>
                           )}
                           {liveCheckResult && (
-                            <Tag color={liveCheckResult.isLive ? 'success' : 'error'} className="!m-0 text-[10px]">
-                              {liveCheckResult.isLive ? 'Cookie SỐNG' : liveCheckResult.status || 'Hết hạn'}
+                            <Tag
+                              color={
+                                liveCheckResult.isLive
+                                  ? 'success'
+                                  : liveCheckResult.status === 'EXPIRED' || liveCheckResult.status === 'CHECKPOINT'
+                                  ? 'error'
+                                  : 'default'
+                              }
+                              className="!m-0 text-[10px]"
+                            >
+                              {liveCheckResult.isLive
+                                ? 'Cookie SỐNG'
+                                : liveCheckResult.status === 'CHECKPOINT'
+                                ? 'Checkpoint'
+                                : liveCheckResult.status === 'EXPIRED'
+                                ? 'Hết hạn'
+                                : 'Chưa kiểm tra được'}
                             </Tag>
                           )}
                         </div>

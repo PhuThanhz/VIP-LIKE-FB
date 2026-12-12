@@ -712,8 +712,13 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
             : `Cookie của tài khoản [${via.pageName}] còn SỐNG và ổn định!`
         );
         onRefresh();
+      } else if (result?.status !== 'EXPIRED' && result?.status !== 'CHECKPOINT') {
+        // Network error / timeout / dead proxy: the cookie may still be fine, so keep the current status
+        message.warning(
+          `Chưa kiểm tra được Cookie [${via.pageName}] (lỗi mạng hoặc proxy). Trạng thái giữ nguyên, thử lại sau.`
+        );
       } else {
-        const nextStatus = result?.status === 'CHECKPOINT' ? 'CHECKPOINT' : 'EXPIRED';
+        const nextStatus = result.status;
         await api.put(`/connections/${via.id}`, { tokenStatus: nextStatus }).catch(() => {});
         message.error(
           `Cookie của tài khoản [${via.pageName}] ${nextStatus === 'CHECKPOINT' ? 'dính CHECKPOINT' : 'đã hết hạn'}!`
@@ -1347,10 +1352,17 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
         key: 'tokenStatus',
         width: 205,
         render: (_: any, record: MotherViaAccount) => {
-          const isLive = record.tokenStatus === 'OK';
+          // Same rule as the backend (getLiveVias): only EXPIRED / CHECKPOINT are dead
+          const hasCookie = /c_user=/.test(record.cookieString || '');
+          const isDead = !hasCookie || record.tokenStatus === 'EXPIRED' || record.tokenStatus === 'CHECKPOINT';
+          const isLive = !isDead;
           const isTesting = testingCookieIds.has(record.id);
-          const statusText = isLive
-            ? 'Hoạt động'
+          const statusText = !hasCookie
+            ? 'Chưa có Cookie'
+            : !isDead
+            ? record.tokenStatus === 'OK'
+              ? 'Hoạt động'
+              : 'Chưa kiểm tra'
             : record.tokenStatus === 'CHECKPOINT'
             ? 'Checkpoint'
             : 'Hết hạn';
