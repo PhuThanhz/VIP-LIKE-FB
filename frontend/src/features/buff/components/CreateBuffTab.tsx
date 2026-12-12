@@ -1063,46 +1063,27 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 message.success(`Đã cập nhật: ${fbAccounts.length} Via sẵn sàng!`);
                                 handleScanPages();
                               }}
-                              className="text-slate-300 hover:text-blue-400 text-xs px-2.5 h-7 rounded-lg border border-slate-700 hover:border-blue-500 bg-slate-800/80 font-semibold cursor-pointer"
+                              className="!text-slate-400 hover:!text-white text-xs"
                               title="Làm mới Via & quét Facebook tìm thêm Fanpage"
                             >
                               Quét lại
                             </Button>
                             <Button
-                              type="primary"
+                              type="text"
                               size="small"
-                              icon={<SettingOutlined />}
                               onClick={() => handleOpenManagePages(selectedAccountId)}
-                              className="bg-blue-600 hover:bg-blue-500 text-on-accent font-bold rounded-lg text-xs h-7 px-2.5 shadow-sm border-none cursor-pointer"
+                              className="!text-[#409cff] text-xs"
                             >
-                              Quản lý Page ({scannedPages.length})
+                              Quản lý Page
                             </Button>
                           </div>
                         </div>
 
                         {/* Parent account dropdown */}
                         <div>
-                          <div className="flex items-center justify-between mb-1.5">
-                            <label className="text-xs font-semibold text-slate-300">
-                              Tài khoản Facebook sở hữu Page:
-                            </label>
-                            {currentViaAccount && (
-                              <span className="text-[11px] text-blue-400 font-mono">
-                                c_user: {extractCUser(currentViaAccount.cookieString || currentViaAccount.accessToken) || 'N/A'}
-                              </span>
-                            )}
-                            {selectedAccountId === 'ALL_VIAS' && (
-                              <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
-                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                                {actorMode === 'VIAS'
-                                  ? `Gộp ${fbAccounts.length} tài khoản Via (${selectedPageIds.length}/${scannedPages.length})`
-                                  : `Gộp ${fbAccounts.length} Via (${scannedPages.length} Fanpage)`}
-                              </span>
-                            )}
-                          </div>
+                          <label className="block text-[12px] text-slate-400 mb-1.5">Via sở hữu Page</label>
                           <Select
                             className="w-full"
-                            size="large"
                             loading={loadingAccounts}
                             value={selectedAccountId}
                             onChange={(val) => {
@@ -1117,22 +1098,16 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 ? [
                                     {
                                       value: 'ALL_VIAS',
-                                      label: `Tất cả tài khoản (${fbAccounts.length}): ${
-                                        fbAccounts
-                                          .slice(0, 4)
-                                          .map((a) => a.pageName || `Via ${String(a.platformAccountId || a.id).slice(-4)}`)
-                                          .join(' + ') +
-                                        (fbAccounts.length > 4 ? ` + ${fbAccounts.length - 4} khác` : '')
-                                      }`,
+                                      label: `Tất cả ${fbAccounts.length} Via`,
                                     },
                                   ]
                                 : []),
                               { value: 'CUSTOM', label: 'Nhập cookie thủ công' },
                               ...fbAccounts.map((a) => ({
                                 value: a.id,
-                                label: `${a.pageName || `Via ${String(a.platformAccountId || a.id).slice(-4)}`} (${
-                                  a.tokenStatus === 'OK' ? 'Cookie còn sống' : 'Cần kiểm tra'
-                                })`,
+                                label: `${a.pageName || `Via ${String(a.platformAccountId || a.id).slice(-4)}`}${
+                                  a.tokenStatus === 'OK' ? '' : ' · cần kiểm tra'
+                                }`,
                               })),
                             ]}
                           />
@@ -1230,230 +1205,150 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                         )}
 
                         {/* CHOOSE: SATELLITE FANPAGES OR PERSONAL VIAS */}
-                        <div className="p-1 rounded-xl bg-slate-950/80 border border-slate-800 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setActorMode('FANPAGES')}
-                            className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                              actorMode === 'FANPAGES'
-                                ? 'bg-blue-600 text-on-accent'
-                                : 'text-slate-400 hover:text-white hover:bg-slate-900'
-                            }`}
-                          >
-                            <span>Page</span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-950 border border-blue-700 text-blue-300">
-                              {scannedPages.length}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActorMode('VIAS')}
-                            className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                              actorMode === 'VIAS'
-                                ? 'bg-blue-600 text-on-accent'
-                                : 'text-slate-400 hover:text-white hover:bg-slate-900'
-                            }`}
-                          >
-                            <span>Tài khoản cá nhân</span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-950 border border-emerald-700 text-emerald-300">
-                              {fbAccounts.length}
-                            </span>
-                          </button>
-                        </div>
+                        <Segmented
+                          block
+                          value={actorMode}
+                          onChange={(v) => setActorMode(v as typeof actorMode)}
+                          options={[
+                            { value: 'FANPAGES', label: `Page · ${scannedPages.length}` },
+                            { value: 'VIAS', label: `Tài khoản cá nhân · ${fbAccounts.length}` },
+                          ]}
+                        />
 
                         {/* Fanpage / Via list with interactive grid cards */}
                         {scannedPages.length > 0 ? (
                           <div className="space-y-2.5 pt-1">
-                            <div className="flex items-center justify-between">
-                              <span className="text-xs font-bold text-slate-200">
-                                {actorMode === 'VIAS' ? 'Chọn tài khoản Via thực hiện:' : 'Chọn Fanpage thực hiện:'}{' '}
-                                <span className="text-blue-400 font-mono font-bold">
-                                  ({selectedPageIds.length}/{scannedPages.length})
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[12px] text-slate-400">
+                                Đã chọn{' '}
+                                <span className={selectedPageIds.length ? 'text-white font-medium' : ''}>
+                                  {selectedPageIds.length}/{scannedPages.length}
                                 </span>
                               </span>
-                              <Checkbox
-                                checked={
-                                  selectedPageIds.length > 0 &&
-                                  selectedPageIds.length === (autoSkipAlreadyLiked ? unlikedScannedPages.length : scannedPages.length)
-                                }
-                                indeterminate={
-                                  selectedPageIds.length > 0 &&
-                                  selectedPageIds.length < (autoSkipAlreadyLiked ? unlikedScannedPages.length : scannedPages.length)
-                                }
-                                onChange={(e) => {
-                                  if (e.target.checked) {
-                                    handleSelectAllUnliked();
-                                  } else {
-                                    setSelectedPageIds([]);
+                              <div className="flex items-center gap-1">
+                                {scannedPages.length > 5 && (() => {
+                                  const cap = viaFilter !== 'ALL' ? (viaGroupCounts[viaFilter] || scannedPages.length) : scannedPages.length;
+                                  const cmtCount = commentListText.split('\n').filter((x) => x.trim()).length;
+                                  const allLabel =
+                                    autoSkipAlreadyLiked && combinedAlreadyLikedIds.size > 0
+                                      ? `Tất cả chưa like (${viaFilter !== 'ALL' ? filteredPages.filter((p) => !combinedAlreadyLikedIds.has(p.id)).length : unlikedScannedPages.length})`
+                                      : `Tất cả (${viaFilter !== 'ALL' ? filteredPages.length : scannedPages.length})`;
+                                  return (
+                                    <Dropdown
+                                      trigger={['click']}
+                                      menu={{
+                                        items: [
+                                          ...[20, 50, 100, 200, 300, 400, 500]
+                                            .filter((n) => n <= cap)
+                                            .map((n) => ({ key: `n${n}`, label: `${n} Page ngẫu nhiên`, onClick: () => handleSelectRandomPages(n) })),
+                                          ...(cmtCount > 0
+                                            ? [{ key: 'cmt', label: `${cmtCount} Page (theo số bình luận)`, onClick: () => handleSelectRandomPages(cmtCount) }]
+                                            : []),
+                                          { type: 'divider' as const },
+                                          { key: 'all', label: allLabel, onClick: handleSelectAllUnliked },
+                                          ...(selectedPageIds.length > 0
+                                            ? [{ key: 'none', label: 'Bỏ chọn', onClick: () => setSelectedPageIds([]) }]
+                                            : []),
+                                        ],
+                                      }}
+                                    >
+                                      <Button type="text" size="small" className="!text-[#409cff] text-xs">
+                                        Chọn nhanh <DownOutlined className="text-[9px]" />
+                                      </Button>
+                                    </Dropdown>
+                                  );
+                                })()}
+                                <Checkbox
+                                  checked={
+                                    selectedPageIds.length > 0 &&
+                                    selectedPageIds.length === (autoSkipAlreadyLiked ? unlikedScannedPages.length : scannedPages.length)
                                   }
-                                }}
-                              >
-                                <span className="text-xs text-slate-300 font-semibold">
-                                  {autoSkipAlreadyLiked && combinedAlreadyLikedIds.size > 0
-                                    ? `Chọn tất cả chưa like (${unlikedScannedPages.length})`
-                                    : 'Chọn tất cả'}
-                                </span>
-                              </Checkbox>
+                                  indeterminate={
+                                    selectedPageIds.length > 0 &&
+                                    selectedPageIds.length < (autoSkipAlreadyLiked ? unlikedScannedPages.length : scannedPages.length)
+                                  }
+                                  onChange={(e) => {
+                                    if (e.target.checked) {
+                                      handleSelectAllUnliked();
+                                    } else {
+                                      setSelectedPageIds([]);
+                                    }
+                                  }}
+                                >
+                                  <span className="text-xs text-slate-300">Chọn tất cả</span>
+                                </Checkbox>
+                              </div>
                             </div>
 
-                            {/* Quick Page count toolbar (20, 50, 100, 200, 300, 400, 500, All) */}
-                            {scannedPages.length > 5 && (
-                              <div className="flex items-center gap-1.5 flex-wrap p-2 rounded-xl bg-slate-950/70 border border-slate-800/80">
-                                <span className="text-[11px] text-slate-400 font-semibold">Chọn nhanh:</span>
-                                {[20, 50, 100, 200, 300, 400, 500]
-                                  .filter((n) => n <= (viaFilter !== 'ALL' ? (viaGroupCounts[viaFilter] || scannedPages.length) : scannedPages.length))
-                                  .map((num) => (
-                                    <Button
-                                      key={num}
-                                      size="small"
-                                      onClick={() => handleSelectRandomPages(num)}
-                                      className="bg-slate-900 border-slate-700/80 hover:border-cyan-500 text-slate-200 text-[11px] font-semibold rounded-lg px-2 h-6"
-                                    >
-                                      {num} Page
-                                    </Button>
-                                  ))}
-                                {commentListText.split('\n').filter((s) => s.trim()).length > 0 && (
-                                  <Button
-                                    size="small"
-                                    icon={<CommentOutlined className="text-xs" />}
-                                    onClick={() => handleSelectRandomPages(commentListText.split('\n').filter((s) => s.trim()).length)}
-                                    className="bg-blue-950/90 border-blue-600/90 hover:border-blue-400 text-blue-200 text-[11px] font-bold rounded-lg px-2 h-6"
-                                  >
-                                    {commentListText.split('\n').filter((s) => s.trim()).length} Page (Theo cmt)
-                                  </Button>
+                            {/* Filters: Via, like status, search, all on one row */}
+                            {(scannedPages.length > 6 ||
+                              combinedAlreadyLikedIds.size > 0 ||
+                              (selectedAccountId === 'ALL_VIAS' && Object.keys(viaGroupCounts).length > 1)) && (
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                {selectedAccountId === 'ALL_VIAS' && Object.keys(viaGroupCounts).length > 1 && (
+                                  <Select
+                                    value={viaFilter}
+                                    onChange={setViaFilter}
+                                    className="sm:w-48 shrink-0"
+                                    popupMatchSelectWidth={false}
+                                    options={[
+                                      { value: 'ALL', label: `Tất cả Via (${scannedPages.length})` },
+                                      ...Object.entries(viaGroupCounts).map(([vName, count]) => ({
+                                        value: vName,
+                                        label: `${vName} (${count})`,
+                                      })),
+                                    ]}
+                                  />
                                 )}
-                                <Button
-                                  size="small"
-                                  onClick={handleSelectAllUnliked}
-                                  className="bg-cyan-950/80 border-cyan-800 text-cyan-300 text-[11px] font-semibold rounded-lg px-2 h-6"
-                                >
-                                  {autoSkipAlreadyLiked && combinedAlreadyLikedIds.size > 0
-                                    ? `Chưa like (${viaFilter !== 'ALL' ? filteredPages.filter(p => !combinedAlreadyLikedIds.has(p.id)).length : unlikedScannedPages.length})`
-                                    : `Tất cả (${viaFilter !== 'ALL' ? filteredPages.length : scannedPages.length})`}
-                                </Button>
-                                {selectedPageIds.length > 0 && (
-                                  <Button
-                                    size="small"
-                                    onClick={() => setSelectedPageIds([])}
-                                    className="bg-slate-900 border-slate-800 text-slate-400 text-[11px] rounded-lg px-2 h-6"
-                                  >
-                                    Bỏ chọn
-                                  </Button>
+                                {combinedAlreadyLikedIds.size > 0 && (
+                                  <Segmented
+                                    value={likeFilter}
+                                    onChange={(v) => setLikeFilter(v as typeof likeFilter)}
+                                    className="shrink-0"
+                                    options={[
+                                      { value: 'ALL', label: 'Tất cả' },
+                                      { value: 'UNLIKED', label: `Chưa like ${unlikedScannedPages.length}` },
+                                      { value: 'LIKED', label: `Đã like ${scannedPages.length - unlikedScannedPages.length}` },
+                                    ]}
+                                  />
+                                )}
+                                {scannedPages.length > 6 && (
+                                  <Input
+                                    allowClear
+                                    prefix={<SearchOutlined className="text-slate-500" />}
+                                    placeholder={actorMode === 'VIAS' ? 'Tìm Via' : 'Tìm Page theo tên hoặc ID'}
+                                    value={pageSearchQuery}
+                                    onChange={(e) => setPageSearchQuery(e.target.value)}
+                                    className="flex-1"
+                                  />
                                 )}
                               </div>
-                            )}
-
-                            {/* Not liked / Liked status filter */}
-                            {combinedAlreadyLikedIds.size > 0 && (
-                              <div className="flex items-center gap-1.5 flex-wrap p-2 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                                <span className="text-[11px] font-semibold text-slate-400">Trạng thái trên bài này:</span>
-                                <button
-                                  type="button"
-                                  onClick={() => setLikeFilter('ALL')}
-                                  className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer border ${
-                                    likeFilter === 'ALL'
-                                      ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                                      : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
-                                  }`}
-                                >
-                                  Tất cả ({scannedPages.length})
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setLikeFilter('UNLIKED')}
-                                  className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer border ${
-                                    likeFilter === 'UNLIKED'
-                                      ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                                      : 'bg-slate-900 text-emerald-300 border-slate-800 hover:border-emerald-700'
-                                  }`}
-                                >
-                                  Chưa like ({unlikedScannedPages.length})
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setLikeFilter('LIKED')}
-                                  className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer border ${
-                                    likeFilter === 'LIKED'
-                                      ? 'bg-amber-600 text-white border-amber-500 shadow-sm'
-                                      : 'bg-slate-900 text-amber-300 border-slate-800 hover:border-amber-700'
-                                  }`}
-                                >
-                                  Đã like ({scannedPages.length - unlikedScannedPages.length})
-                                </button>
-                              </div>
-                            )}
-
-                            {/* Quick filter per Via when ALL_VIAS is combined */}
-                            {selectedAccountId === 'ALL_VIAS' && Object.keys(viaGroupCounts).length > 1 && (
-                              <div className="flex items-center gap-1.5 flex-wrap p-2 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                                <span className="text-[11px] font-semibold text-slate-400">Xem theo Via:</span>
-                                <button
-                                  type="button"
-                                  onClick={() => setViaFilter('ALL')}
-                                  className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer border ${
-                                    viaFilter === 'ALL'
-                                      ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                                      : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
-                                  }`}
-                                >
-                                  Tất cả ({scannedPages.length})
-                                </button>
-                                {Object.entries(viaGroupCounts).map(([vName, count]) => (
-                                  <button
-                                    key={vName}
-                                    type="button"
-                                    onClick={() => setViaFilter(vName)}
-                                    className={`text-xs px-2.5 py-1 rounded-lg font-semibold transition-all cursor-pointer border ${
-                                      viaFilter === vName
-                                        ? 'bg-blue-600 text-white border-blue-500 shadow-sm'
-                                        : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
-                                    }`}
-                                  >
-                                    {vName} ({count})
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-
-                            {/* Page/Via search box */}
-                            {scannedPages.length > 6 && (
-                              <Input
-                                prefix={<SearchOutlined className="text-slate-400" />}
-                                placeholder={actorMode === 'VIAS' ? 'Tìm Via theo tên hoặc UID...' : 'Tìm Fanpage theo tên hoặc ID...'}
-                                size="middle"
-                                value={pageSearchQuery}
-                                onChange={(e) => setPageSearchQuery(e.target.value)}
-                                className="text-xs rounded-xl bg-slate-950/70 border-slate-700 text-slate-100"
-                              />
                             )}
 
                             {/* Warning: Pages belonging to a cookie-expired Via */}
                             {expiredPagesSelectedCount > 0 && (
-                              <div className="p-2.5 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 shadow-sm">
-                                <span className="text-rose-300 font-medium flex items-center gap-1.5 text-[11px]">
-                                  <ExclamationCircleOutlined className="text-rose-400 text-sm shrink-0" />
-                                  <span>
-                                    Phát hiện <b>{expiredPagesSelectedCount} Page</b> thuộc Via hết hạn cookie (không like được).
-                                  </span>
+                              <div className="flex items-center justify-between gap-2 text-[12px]">
+                                <span className="text-slate-400 flex items-center gap-1.5">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
+                                  {expiredPagesSelectedCount} Page đã chọn thuộc Via hết hạn, sẽ không like được
                                 </span>
                                 <Button
                                   size="small"
+                                  type="text"
                                   onClick={handleReplaceExpiredPagesWithLiveOnes}
-                                  className="text-[11px] h-6 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 border-none text-white font-semibold cursor-pointer shrink-0"
+                                  className="!text-[#409cff] text-xs shrink-0"
                                 >
-                                  ⚡ Thay bằng Page từ Via live
+                                  Thay bằng Page live
                                 </Button>
                               </div>
                             )}
 
                             {/* Warning: Pages that already engaged with this post */}
                             {combinedAlreadyLikedIds.size > 0 && (
-                              <div className="p-2.5 rounded-xl bg-amber-950/30 border border-amber-500/30 text-xs flex items-center justify-between gap-2">
-                                <span className="text-amber-300 font-medium flex items-center gap-1.5 text-[11px]">
-                                  <InfoCircleOutlined className="text-amber-400" />
-                                  <span>
-                                    <b>{combinedAlreadyLikedIds.size} Page</b> đã like bài này (<b>{unlikedScannedPages.length} Page</b> chưa like). Các nút "Chọn nhanh" tự chọn Page chưa like!
-                                  </span>
+                              <div className="flex items-center justify-between gap-2 text-[12px]">
+                                <span className="text-slate-400 flex items-center gap-1.5">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
+                                  {combinedAlreadyLikedIds.size} Page đã like bài này, Chọn nhanh sẽ bỏ qua chúng
                                 </span>
                                 <Button
                                   size="small"
@@ -1461,7 +1356,8 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     setSelectedPageIds((prev) => prev.filter((id) => !combinedAlreadyLikedIds.has(id)));
                                     message.success('Đã tự bỏ chọn các Page đã like bài này!');
                                   }}
-                                  className="text-[11px] h-6 px-2 rounded-lg bg-amber-900/60 border-amber-600/50 text-amber-200 cursor-pointer shrink-0"
+                                  type="text"
+                                  className="!text-[#409cff] text-xs shrink-0"
                                 >
                                   Bỏ chọn Page đã like
                                 </Button>
@@ -1469,7 +1365,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             )}
 
                             {/* Via/Fanpage card grid (memoized component to avoid laggy re-renders) */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[360px] overflow-y-auto pr-1">
+                            <div className="apple-list p-1 grid grid-cols-1 sm:grid-cols-2 gap-0.5 max-h-[360px] overflow-y-auto">
                               {filteredPages.slice(0, pageDisplayLimit).map((page) => {
                                 const isChecked = selectedPageIdsSet.has(page.id);
                                 const isAlreadyLiked = combinedAlreadyLikedIds.has(page.id);
@@ -1496,22 +1392,24 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
 
                               {/* Load more / show all when there are many Pages */}
                               {filteredPages.length > pageDisplayLimit && (
-                                <div className="sm:col-span-2 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-300">
+                                <div className="sm:col-span-2 px-2.5 py-2 flex items-center justify-between gap-2 text-xs text-slate-500 border-t border-white/[0.06]">
                                   <span>
-                                    Đang hiện <b className="text-white">{pageDisplayLimit}</b> / <b className="text-white">{filteredPages.length}</b> tài khoản
+                                    {pageDisplayLimit} / {filteredPages.length}
                                   </span>
                                   <div className="flex items-center gap-2">
                                     <Button
                                       size="small"
                                       onClick={() => setPageDisplayLimit((prev) => prev + 60)}
-                                      className="text-xs h-7 rounded-lg bg-slate-800 border-slate-700 text-blue-400 hover:text-blue-300 cursor-pointer font-semibold"
+                                      type="text"
+                                      className="!text-[#409cff] text-xs"
                                     >
                                       Hiện thêm 60
                                     </Button>
                                     <Button
                                       size="small"
                                       onClick={() => setPageDisplayLimit(filteredPages.length)}
-                                      className="text-xs h-7 rounded-lg bg-slate-800 border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                                      type="text"
+                                      className="!text-slate-400 text-xs"
                                     >
                                       Hiện tất cả ({filteredPages.length})
                                     </Button>

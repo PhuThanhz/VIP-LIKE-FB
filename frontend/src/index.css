@@ -578,3 +578,92 @@ body {
 div:focus-visible,
 main:focus-visible,
 section:focus-visible { outline: none !important; }
+
+/* ===== Apple-style sign-in page ===== */
+.apple-auth {
+  background: transparent;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.apple-segmented {
+  display: flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(118, 128, 160, 0.22);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+.apple-segmented button {
+  flex: 1;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+.apple-segmented button.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12), 0 3px 1px rgba(0, 0, 0, 0.04);
+}
+.apple-field-group {
+  border-radius: 12px;
+  background: rgba(22, 30, 52, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  overflow: hidden;
+}
+.apple-field-divider {
+  height: 1px;
+  margin-left: 16px;
+  background: rgba(255, 255, 255, 0.10);
+}
+.apple-auth .apple-auth-input,
+.apple-auth .apple-auth-input.ant-input-affix-wrapper {
+  height: 50px;
+  padding: 0 16px;
+  font-size: 17px;
+  color: #fff;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.apple-auth .apple-auth-input input { font-size: 17px; color: #fff; background: transparent; }
+.apple-auth .apple-auth-input::placeholder,
+.apple-auth .apple-auth-input input::placeholder { color: rgba(235, 235, 245, 0.3); }
+.apple-auth .apple-auth-input .ant-input-password-icon { color: rgba(235, 235, 245, 0.45); }
+.apple-auth .ant-form-item-explain { padding: 0 16px 8px; font-size: 12px; }
+.apple-auth .apple-primary-btn.ant-btn {
+  height: 50px;
+  border: 0;
+  border-radius: 12px;
+  background: #0a84ff !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  font-size: 17px;
+  font-weight: 600;
+}
+.apple-auth .apple-primary-btn.ant-btn:not(:disabled):hover { background: #409cff !important; }
+.apple-auth .apple-primary-btn.ant-btn:not(:disabled):active { background: #0071e3 !important; }
+.apple-auth .apple-primary-btn.ant-btn:disabled { background: rgba(10, 132, 255, 0.35) !important; color: rgba(255,255,255,0.6); }
+
+/* ===== Apple-style sheet modal + grouped list ===== */
+.apple-sheet .ant-modal-content {
+  border-radius: 20px !important;
+  padding: 20px 24px !important;
+}
+.apple-sheet .ant-modal-header { margin-bottom: 8px; }
+.apple-sheet .ant-tabs-nav { margin-bottom: 16px !important; }
+.apple-sheet .ant-tabs-tab { padding: 8px 0 !important; font-size: 13px; }
+.apple-sheet .ant-tabs-tab + .ant-tabs-tab { margin-left: 24px !important; }
+.apple-list {
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.apple-list-row { padding: 10px 14px; }
+.apple-list-row + .apple-list-row { border-top: 1px solid rgba(255, 255, 255, 0.06); }

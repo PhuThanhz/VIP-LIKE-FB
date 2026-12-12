@@ -71,6 +71,7 @@ export default function PostScanTab({ workerBaseUrl, onBuffUrl, onMonitorUrl, on
   const [dateRange, setDateRange] = useState<any[] | null>(null);
   const [sortViral, setSortViral] = useState(false);
   const [minReactions, setMinReactions] = useState<number>(0);
+  const [showOptions, setShowOptions] = useState(false);
   const [vias, setVias] = useState<{ id: number | string; name: string; uid: string | null }[]>([]);
   const [viaId, setViaId] = useState<string | number | undefined>(undefined);
 
@@ -417,16 +418,18 @@ export default function PostScanTab({ workerBaseUrl, onBuffUrl, onMonitorUrl, on
     },
   ];
 
+  const activeOptionCount =
+    (limit !== 20 ? 1 : 0) +
+    (dateRange && (dateRange[0] || dateRange[1]) ? 1 : 0) +
+    (minReactions > 0 ? 1 : 0) +
+    (sortViral ? 1 : 0) +
+    (mode !== 'KEYWORD' && keyword.trim() ? 1 : 0) +
+    (viaId !== undefined && viaId !== null ? 1 : 0);
+  const showResults = scanning || Boolean(result);
+
   return (
     <div className="space-y-4">
       <div className="app-surface p-4 space-y-3">
-        <div>
-          <div className="text-[15px] font-semibold text-slate-100">Quét bài viết</div>
-          <p className="text-xs text-slate-500 mt-0.5 mb-0">
-            Quét bài từ Group, Fanpage hoặc từ khóa (chỉ đọc) rồi chọn buff.
-          </p>
-        </div>
-
         <div className="flex flex-col lg:flex-row gap-2">
           <Segmented<Mode>
             value={mode}
@@ -457,6 +460,13 @@ export default function PostScanTab({ workerBaseUrl, onBuffUrl, onMonitorUrl, on
           ) : (
             <Input allowClear placeholder="VD: áo polo nam, nhà đất Thủ Đức..." value={keyword} onChange={(e) => setKeyword(e.target.value)} onPressEnter={() => runScan(false)} />
           )}
+          <Button
+            type="text"
+            onClick={() => setShowOptions((v) => !v)}
+            className={showOptions || activeOptionCount ? '!text-slate-100' : '!text-slate-400'}
+          >
+            Tùy chọn{activeOptionCount ? ` · ${activeOptionCount}` : ''}
+          </Button>
           <Button type="primary" icon={<SearchOutlined />} loading={scanning} onClick={() => runScan(false)}>
             Quét
           </Button>
@@ -467,7 +477,8 @@ export default function PostScanTab({ workerBaseUrl, onBuffUrl, onMonitorUrl, on
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400">
+        {showOptions && (
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-400 pt-3 border-t border-white/[0.06]">
           <span className="flex items-center gap-2">
             Số bài
             <Select
@@ -510,6 +521,13 @@ export default function PostScanTab({ workerBaseUrl, onBuffUrl, onMonitorUrl, on
             />
           </span>
         </div>
+        )}
+
+        {!showResults && !scanError && vias.length > 0 && (
+          <p className="text-xs text-slate-500 m-0">
+            Dán link Fanpage, Group hoặc gõ từ khóa rồi bấm Quét. Chỉ đọc bài, không tương tác.
+          </p>
+        )}
 
         {scanning && <div className="text-xs text-slate-400">Đang quét bài viết từ Facebook...</div>}
         {!scanning && scanError && (
@@ -522,6 +540,7 @@ export default function PostScanTab({ workerBaseUrl, onBuffUrl, onMonitorUrl, on
         )}
       </div>
 
+      {showResults && (
       <div className="app-surface overflow-hidden">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 px-4 py-3 border-b border-slate-800/80">
           <div className="min-w-0">
@@ -681,6 +700,7 @@ export default function PostScanTab({ workerBaseUrl, onBuffUrl, onMonitorUrl, on
           }}
         />
       </div>
+      )}
     </div>
   );
 }

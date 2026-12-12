@@ -88,37 +88,25 @@ export default function AppVersion({ compact = false, className = '' }: AppVersi
   return (
     <Tooltip title={<span style={{ whiteSpace: 'pre-line' }}>{tip}</span>} placement="top">
       <div
-        className={`rounded-2xl border px-3 py-2.5 select-none transition-colors ${
-          latest
-            ? 'border-emerald-300/40 bg-emerald-400/10'
-            : 'border-white/[0.12] bg-white/[0.05]'
-        } ${className}`}
+        className={`flex items-center justify-between gap-2 h-8 px-3 select-none text-[12px] ${className}`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Phiên bản</div>
-            <div className="text-[17px] leading-tight font-bold text-white tracking-tight">{label}</div>
-          </div>
-          {latest ? (
-            <button
-              type="button"
-              onClick={openUpdate}
-              className="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-emerald-400 hover:bg-emerald-300 text-emerald-950 text-xs font-bold shadow-lg shadow-emerald-500/30 cursor-pointer transition-colors"
-            >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-900 opacity-50"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-900"></span>
-              </span>
-              Cập nhật v{latest}
-            </button>
-          ) : (
-            <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 bg-emerald-400/15 border border-emerald-300/30 px-2.5 py-1 rounded-full">
-              ✓ Mới nhất
-            </span>
+        <span className="inline-flex items-center gap-2 min-w-0 text-slate-400">
+          <span
+            className={`h-1.5 w-1.5 rounded-full shrink-0 ${latest ? 'bg-amber-400' : 'bg-emerald-400/80'}`}
+          />
+          <span className="truncate font-medium text-slate-300">{label}</span>
+          {!latest && builtAt && builtAt.isValid() && (
+            <span className="truncate text-slate-500">· {builtAt.format('DD/MM')}</span>
           )}
-        </div>
-        {builtAt && builtAt.isValid() && (
-          <div className="text-[10px] text-slate-400 font-mono mt-1.5">Build {builtAt.format('HH:mm DD/MM/YYYY')}</div>
+        </span>
+        {latest && (
+          <button
+            type="button"
+            onClick={openUpdate}
+            className="shrink-0 h-6 px-2.5 rounded-full bg-[#0a84ff] hover:bg-[#409cff] text-white text-[11px] font-semibold cursor-pointer transition-colors"
+          >
+            Cập nhật v{latest}
+          </button>
         )}
       </div>
     </Tooltip>

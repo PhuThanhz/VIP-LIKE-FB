@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Card, Form, Input, Button, Tabs, Avatar, message } from 'antd';
-import { UserOutlined, LockOutlined, ThunderboltFilled, KeyOutlined } from '@ant-design/icons';
+import { Form, Input, Button, message } from 'antd';
 import api from '../../config/axios';
 import { getMachineHwid } from '../../utils/tauriBridge';
 import { CurrentUser, parseAuthResponse, saveSession } from '../../auth/session';
@@ -91,160 +90,140 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     }
   };
 
+  const inputClass = 'apple-auth-input';
+
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-slate-950 text-slate-100">
-      {/* Top Bar */}
-      <header className="px-6 py-4 flex items-center justify-between border-b bg-slate-900/60 border-slate-800/80 backdrop-blur-xl">
-        <div className="flex items-center gap-3">
-          <img src="/logo.png" alt="VIP LIKE RADIANT" className="w-9 h-9 rounded-xl shadow-md border border-slate-800 object-cover shrink-0" />
-          <div>
-            <div className="font-extrabold text-sm tracking-wider uppercase text-slate-100 flex items-center gap-1.5">
-              <span>VIP LIKE</span>
-              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800/60">
-                RADIANT
-              </span>
-            </div>
-            <div className="text-[10px] text-slate-400">Hệ thống tương tác Meta &amp; săn bài</div>
-          </div>
-        </div>
-
-      </header>
-
-      {/* Center Auth Card */}
-      <main className="flex-1 flex items-center justify-center p-4">
-        <div className="w-full max-w-md">
-          <Card
-            variant="outlined"
-            className="shadow-2xl rounded-3xl !bg-slate-900/90 !border-slate-800 shadow-slate-950/40"
-          >
-            {/* Header Badge & Brand */}
-            <div className="text-center pb-4 pt-2">
-              <div className="flex justify-center mb-3">
-                <img src="/logo.png" alt="VIP LIKE RADIANT" className="w-16 h-16 rounded-2xl shadow-2xl border border-slate-800 object-cover" />
-              </div>
-              <h1 className="text-xl font-bold tracking-tight mb-1 text-white">
-                ĐĂNG NHẬP HỆ THỐNG
-              </h1>
-              <p className="text-xs text-slate-400">
-                Vui lòng xác thực tài khoản để dùng Fanpage &amp; công cụ Buff
-              </p>
-            </div>
-
-            {/* Ant Design Tabs */}
-            <Tabs
-              activeKey={activeTab}
-              onChange={(key) => setActiveTab(key as LoginTab)}
-              centered
-              className="custom-auth-tabs"
-              items={[
-                {
-                  key: 'login',
-                  label: <span className="font-semibold px-2">Đăng nhập</span>,
-                  children: (
-                    <Form
-                      form={form}
-                      layout="vertical"
-                      onFinish={handleLoginSubmit}
-                      initialValues={{ username: lastUsername }}
-                      className="pt-2 space-y-2"
-                    >
-                      <Form.Item
-                        name="username"
-                        label={<span className="text-xs font-semibold">Tên đăng nhập hoặc Email</span>}
-                        rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập' }]}
-                      >
-                        <Input
-                          prefix={<UserOutlined className="text-slate-400 mr-1" />}
-                          placeholder="Tên đăng nhập hoặc email"
-                          autoComplete="username"
-                          autoFocus={!lastUsername}
-                          size="large"
-                          className="rounded-xl text-sm"
-                        />
-                      </Form.Item>
-
-                      <Form.Item
-                        name="password"
-                        label={<span className="text-xs font-semibold">Mật khẩu</span>}
-                        rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}
-                      >
-                        <Input.Password
-                          prefix={<LockOutlined className="text-slate-400 mr-1" />}
-                          placeholder="Nhập mật khẩu"
-                          autoComplete="current-password"
-                          autoFocus={Boolean(lastUsername)}
-                          size="large"
-                          className="rounded-xl text-sm"
-                        />
-                      </Form.Item>
-
-                      <Button
-                        type="primary"
-                        htmlType="submit"
-                        loading={loading}
-                        disabled={lockoutSec > 0}
-                        block
-                        size="large"
-                        className="h-11 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 font-bold border-0 shadow-lg shadow-cyan-500/20 mt-2"
-                      >
-                        {lockoutSec > 0 ? `Thử lại sau ${lockoutSec} giây` : 'ĐĂNG NHẬP'}
-                      </Button>
-
-                    </Form>
-                  ),
-                },
-                {
-                  key: 'license',
-                  label: <span className="font-semibold px-2">Bản quyền</span>,
-                  children: (
-                    <Form
-                      form={licenseForm}
-                      layout="vertical"
-                      onFinish={handleActivateLicense}
-                      className="pt-2 space-y-2"
-                    >
-                      <div className="p-3 rounded-2xl border text-xs space-y-1 bg-slate-950/80 border-slate-800">
-                        <div className="text-slate-400 font-medium">Mã máy (HWID):</div>
-                        <div className="font-mono text-cyan-300 font-bold text-xs truncate">
-                          {hwid || 'Đang lấy HWID...'}
-                        </div>
-                      </div>
-
-                      <Form.Item
-                        name="licenseKey"
-                        label={<span className="text-xs font-semibold">Key kích hoạt</span>}
-                        rules={[{ required: true, message: 'Vui lòng nhập license key' }]}
-                      >
-                        <Input
-                          prefix={<KeyOutlined className="text-slate-400 mr-1" />}
-                          placeholder="VIPLIKE-XXXX-XXXX-XXXX"
-                          size="large"
-                          className="rounded-xl font-mono text-xs uppercase"
-                        />
-                      </Form.Item>
-
-                      <Button
-                        type="primary"
-                        htmlType="submit"
-                        loading={loading}
-                        block
-                        size="large"
-                        className="h-11 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 font-bold border-0 shadow-lg shadow-amber-500/25"
-                      >
-                        KÍCH HOẠT &amp; VÀO
-                      </Button>
-                    </Form>
-                  ),
-                },
-              ]}
+    <div className="apple-auth min-h-screen flex flex-col text-white">
+      <main className="flex-1 flex items-center justify-center px-5 py-12">
+        <div className="w-full max-w-[380px]">
+          {/* Brand */}
+          <div className="flex flex-col items-center text-center mb-8">
+            <img
+              src="/logo.png"
+              alt="VIP LIKE RADIANT"
+              className="w-[72px] h-[72px] rounded-[18px] object-cover shadow-[0_8px_24px_rgba(0,0,0,0.35)] mb-5"
             />
-          </Card>
+            <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.02em] text-white">
+              {activeTab === 'login' ? 'Đăng nhập VIP LIKE' : 'Kích hoạt bản quyền'}
+            </h1>
+            <p className="mt-2 text-[15px] text-white/55">
+              {activeTab === 'login'
+                ? 'Dùng tài khoản của bạn để tiếp tục.'
+                : 'Nhập key để kích hoạt trên máy này.'}
+            </p>
+          </div>
+
+          {/* Segmented control */}
+          <div className="apple-segmented mb-6" role="tablist">
+            {(['login', 'license'] as LoginTab[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === key}
+                onClick={() => setActiveTab(key)}
+                className={activeTab === key ? 'is-active' : ''}
+              >
+                {key === 'login' ? 'Đăng nhập' : 'Bản quyền'}
+              </button>
+            ))}
+          </div>
+
+          {activeTab === 'login' ? (
+            <Form
+              key="login"
+              form={form}
+              layout="vertical"
+              onFinish={handleLoginSubmit}
+              initialValues={{ username: lastUsername }}
+              requiredMark={false}
+            >
+              <div className="apple-field-group">
+                <Form.Item
+                  name="username"
+                  rules={[{ required: true, message: 'Vui lòng nhập tên đăng nhập' }]}
+                  className="!mb-0"
+                >
+                  <Input
+                    placeholder="Tên đăng nhập hoặc email"
+                    autoComplete="username"
+                    autoFocus={!lastUsername}
+                    variant="borderless"
+                    className={inputClass}
+                  />
+                </Form.Item>
+                <div className="apple-field-divider" />
+                <Form.Item
+                  name="password"
+                  rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}
+                  className="!mb-0"
+                >
+                  <Input.Password
+                    placeholder="Mật khẩu"
+                    autoComplete="current-password"
+                    autoFocus={Boolean(lastUsername)}
+                    variant="borderless"
+                    className={inputClass}
+                  />
+                </Form.Item>
+              </div>
+
+              <Button
+                type="primary"
+                htmlType="submit"
+                loading={loading}
+                disabled={lockoutSec > 0}
+                block
+                className="apple-primary-btn mt-6"
+              >
+                {lockoutSec > 0 ? `Thử lại sau ${lockoutSec} giây` : 'Tiếp tục'}
+              </Button>
+            </Form>
+          ) : (
+            <Form
+              key="license"
+              form={licenseForm}
+              layout="vertical"
+              onFinish={handleActivateLicense}
+              requiredMark={false}
+            >
+              <div className="apple-field-group">
+                <div className="px-4 py-3">
+                  <div className="text-[12px] text-white/50">Mã máy (HWID)</div>
+                  <div className="font-mono text-[13px] text-white/85 truncate mt-0.5">
+                    {hwid || 'Đang lấy HWID…'}
+                  </div>
+                </div>
+                <div className="apple-field-divider" />
+                <Form.Item
+                  name="licenseKey"
+                  rules={[{ required: true, message: 'Vui lòng nhập license key' }]}
+                  className="!mb-0"
+                >
+                  <Input
+                    placeholder="VIPLIKE-XXXX-XXXX-XXXX"
+                    variant="borderless"
+                    className={`${inputClass} font-mono uppercase`}
+                  />
+                </Form.Item>
+              </div>
+
+              <Button
+                type="primary"
+                htmlType="submit"
+                loading={loading}
+                block
+                className="apple-primary-btn mt-6"
+              >
+                Kích hoạt
+              </Button>
+            </Form>
+          )}
         </div>
       </main>
 
-      {/* Footer */}
-      <footer className="py-3 px-6 text-center text-xs text-slate-400 border-t border-slate-800/60">
-        VIP LIKE • Phát triển bởi <span className="text-slate-200 font-medium">thanhphu</span>
+      <footer className="pb-6 text-center text-[12px] text-white/35">
+        VIP LIKE Radiant · Phát triển bởi thanhphu
       </footer>
     </div>
   );

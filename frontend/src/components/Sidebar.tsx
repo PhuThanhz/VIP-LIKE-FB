@@ -186,7 +186,7 @@ const SidebarComponent: React.FC<SidebarProps> = ({
         </div>
 
         {/* Version number + build time + update status */}
-        <div className="p-2.5 border-t border-white/[0.08] shrink-0 flex flex-col gap-2">
+        <div className="p-2.5 border-t border-white/[0.08] shrink-0 flex flex-col gap-1">
           <SidebarAccount
             currentUser={currentUser}
             collapsed={collapsed}

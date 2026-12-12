@@ -147,6 +147,102 @@ export const WALLPAPER_PRESETS: WallpaperPreset[] = [
     category: 'apple',
   },
   {
+    id: 'dark-midnight-ink',
+    name: 'Midnight Ink',
+    description: 'Xanh mực đêm sâu',
+    url: '/wallpapers/dark-midnight-ink.svg',
+    thumbnail: '/wallpapers/dark-midnight-ink.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-deep-space',
+    name: 'Deep Space',
+    description: 'Tím than vũ trụ',
+    url: '/wallpapers/dark-deep-space.svg',
+    thumbnail: '/wallpapers/dark-deep-space.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-obsidian',
+    name: 'Obsidian',
+    description: 'Đen xanh obsidian',
+    url: '/wallpapers/dark-obsidian.svg',
+    thumbnail: '/wallpapers/dark-obsidian.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-carbon',
+    name: 'Carbon',
+    description: 'Xám than carbon',
+    url: '/wallpapers/dark-carbon.svg',
+    thumbnail: '/wallpapers/dark-carbon.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-nightfall',
+    name: 'Nightfall',
+    description: 'Chàm đêm buông',
+    url: '/wallpapers/dark-nightfall.svg',
+    thumbnail: '/wallpapers/dark-nightfall.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-abyss',
+    name: 'Abyss',
+    description: 'Xanh biển vực sâu',
+    url: '/wallpapers/dark-abyss.svg',
+    thumbnail: '/wallpapers/dark-abyss.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-eclipse',
+    name: 'Eclipse',
+    description: 'Đen tím đỏ nhật thực',
+    url: '/wallpapers/dark-eclipse.svg',
+    thumbnail: '/wallpapers/dark-eclipse.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-dark-aurora',
+    name: 'Dark Aurora',
+    description: 'Lục lam cực quang tối',
+    url: '/wallpapers/dark-dark-aurora.svg',
+    thumbnail: '/wallpapers/dark-dark-aurora.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-plum-night',
+    name: 'Plum Night',
+    description: 'Mận tím đêm',
+    url: '/wallpapers/dark-plum-night.svg',
+    thumbnail: '/wallpapers/dark-plum-night.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-ember-dark',
+    name: 'Ember Dark',
+    description: 'Nâu đỏ than hồng tối',
+    url: '/wallpapers/dark-ember-dark.svg',
+    thumbnail: '/wallpapers/dark-ember-dark.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-slate-storm',
+    name: 'Slate Storm',
+    description: 'Xám xanh bão đêm',
+    url: '/wallpapers/dark-slate-storm.svg',
+    thumbnail: '/wallpapers/dark-slate-storm.svg',
+    category: 'apple',
+  },
+  {
+    id: 'dark-void',
+    name: 'Void',
+    description: 'Gần như đen tuyền',
+    url: '/wallpapers/dark-void.svg',
+    thumbnail: '/wallpapers/dark-void.svg',
+    category: 'apple',
+  },
+  {
     id: 'alpine-mist',
     name: 'Rừng thông & Núi sương',
     description: 'Dãy núi sương mù & rừng thông yên bình (mặc định PhuSocial)',
@@ -211,10 +307,10 @@ export interface WallpaperConfig {
   blurAmount: number; // 0 - 16px
 }
 
-const STORAGE_KEY = 'viplike_wallpaper_config_v9';
+const STORAGE_KEY = 'viplike_wallpaper_config_v10';
 
 const DEFAULT_CONFIG: WallpaperConfig = {
-  wallpaperId: 'apple-sonoma',
+  wallpaperId: 'dark-midnight-ink',
   overlayOpacity: 0.06,
   blurAmount: 0,
 };
