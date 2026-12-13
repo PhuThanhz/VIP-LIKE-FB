@@ -5,7 +5,7 @@ import PageCardItem from './PageCardItem';
 import PasteLinkInput from '../../../components/common/PasteLinkInput';
 const BuffViewModal = lazy(() => import('./BuffViewModal'));
 import { REACTIONS, SPEED_PRESETS } from '../constants';
-import { cleanPageName, extractCUser, formatDelaySeconds, formatDuration, getSpeedLabel } from '../utils';
+import { cleanPageName, extractCUser, formatDelaySeconds, formatDuration, getSpeedLabel, isUsableActor } from '../utils';
 import { parseFacebookCookie } from '../../../utils/cookieHelper';
 import type { BuffController } from '../hooks/useBuffEngagementController';
 import LikeCapacityCard from './LikeCapacityCard';
@@ -136,6 +136,18 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
 
   // "Other" box in the quick like-count row (debounced 350ms on typing and immediate on Enter/blur)
   const QUICK_LIKE_COUNTS = [10, 30, 50, 100, 200, 300];
+  // Buttons that fit the real like ceiling: 1…N when fewer than 10 can run, otherwise 5/10/30/…
+  const quickLikeButtons = (ceiling: number): number[] =>
+    ceiling <= 0
+      ? []
+      : ceiling < 10
+      ? Array.from({ length: ceiling }, (_, i) => i + 1)
+      : [5, ...QUICK_LIKE_COUNTS.filter((n) => n <= ceiling)];
+  const actorUnit = actorMode === 'VIAS' ? 'tài khoản' : 'Page';
+  // Real like ceiling for this post: runnable Pages/Vias, minus already-liked ones when dedupe is on
+  const likeCeiling = autoSkipAlreadyLiked
+    ? usableUnlikedCount
+    : scannedPages.filter((p) => isUsableActor(p)).length;
   const [customLikeCount, setCustomLikeCount] = useState<number | null>(null);
   const [buffViewModalOpen, setBuffViewModalOpen] = useState(false);
   const customCountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -281,7 +293,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 <span className="text-rose-200 flex items-center gap-2 min-w-0">
                                   <ExclamationCircleOutlined className="text-rose-300 text-sm shrink-0" />
                                   <span className="truncate">
-                                    Chỉ <b>{usableUnlikedCount}</b> Page dùng được · {deadViaSummary.length} Via cần cập nhật Cookie
+                                    Chỉ <b>{usableUnlikedCount}</b> {actorUnit} dùng được · {deadViaSummary.length} Via cần cập nhật Cookie
                                   </span>
                                 </span>
                                 <Button size="small" onClick={() => openCookieModal()} className="shrink-0">
@@ -295,8 +307,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                               <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                 <span className="text-xs font-semibold text-slate-300">Like</span>
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  {QUICK_LIKE_COUNTS
-                                    .filter((n) => n <= scannedPages.length)
+                                  {quickLikeButtons(likeCeiling)
                                     .map((num) => {
                                       const isSelected = selectedPageIds.length === num;
                                       return (
@@ -324,7 +335,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   <InputNumber
                                     size="small"
                                     min={1}
-                                    max={scannedPages.length}
+                                    max={Math.max(1, likeCeiling)}
                                     precision={0}
                                     placeholder="Khác"
                                     value={customLikeCount}
@@ -347,7 +358,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     className={`!w-[88px] ${
                                       selectedPageIds.length > 0 &&
                                       selectedPageIds.length === customLikeCount &&
-                                      !QUICK_LIKE_COUNTS.includes(customLikeCount)
+                                      !quickLikeButtons(likeCeiling).includes(customLikeCount)
                                         ? '!border-blue-500'
                                         : ''
                                     }`}
@@ -357,16 +368,35 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     onClick={handleSelectAllUnliked}
                                     className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
                                       selectedPageIds.length > 0 &&
-                                      selectedPageIds.length === (autoSkipAlreadyLiked ? unlikedScannedPages.length : scannedPages.length)
+                                      selectedPageIds.length === likeCeiling
                                         ? 'bg-cyan-600 text-white border-cyan-500 shadow-md'
                                         : 'bg-cyan-950/60 text-cyan-300 border-cyan-800/80 hover:border-cyan-400'
                                     }`}
                                   >
                                     {autoSkipAlreadyLiked && combinedAlreadyLikedIds.size > 0
-                                      ? `Chưa like (${unlikedScannedPages.length})`
-                                      : `Tất cả (${scannedPages.length})`}
+                                      ? `Chưa like (${usableUnlikedCount})`
+                                      : `Tất cả (${likeCeiling})`}
                                   </button>
                                 </div>
+                              </div>
+                            )}
+
+                            {/* Personal accounts like once each: say why the ceiling is tiny and offer Pages */}
+                            {actorMode === 'VIAS' && scannedPages.length > 0 && likeCeiling <= 3 && (
+                              <div className="mt-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-400/25 text-xs flex items-center justify-between gap-2">
+                                <span className="text-amber-200 min-w-0">
+                                  Tài khoản cá nhân: mỗi Via chỉ like 1 lần → tối đa <b>{likeCeiling}</b> like. Muốn nhiều hơn, dùng Page của Via.
+                                </span>
+                                <Button
+                                  size="small"
+                                  onClick={() => {
+                                    setActorMode('FANPAGES');
+                                    message.success('Đã chuyển sang Page của Via.');
+                                  }}
+                                  className="shrink-0"
+                                >
+                                  Dùng Page
+                                </Button>
                               </div>
                             )}
                           </div>
@@ -456,7 +486,10 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                               {/* Quick-pick buttons */}
                               <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-slate-800/60">
                                 <span className="text-[11px] text-slate-400 font-medium mr-1">Chọn nhanh:</span>
-                                {[10, 20, 50, 100, 200].map((n) => (
+                                {(scannedPages.length > 0 && scannedPages.length < 10
+                                  ? Array.from({ length: scannedPages.length }, (_, i) => i + 1)
+                                  : [10, 20, 50, 100, 200]
+                                ).map((n) => (
                                   <button
                                     key={n}
                                     type="button"
@@ -1210,7 +1243,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                           value={actorMode}
                           onChange={(v) => setActorMode(v as typeof actorMode)}
                           options={[
-                            { value: 'FANPAGES', label: `Page · ${scannedPages.length}` },
+                            { value: 'FANPAGES', label: actorMode === 'FANPAGES' ? `Page · ${scannedPages.length}` : 'Page' },
                             { value: 'VIAS', label: `Tài khoản cá nhân · ${fbAccounts.length}` },
                           ]}
                         />

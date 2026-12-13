@@ -349,3 +349,16 @@ export function saveStoredPagesForVia(viaKey: string, pages: FanpageItem[]) {
 export function isDeadViaStatus(status?: string | null): boolean {
   return status === 'EXPIRED' || status === 'CHECKPOINT';
 }
+
+/**
+ * A Page/Via item whose parent Via has no usable cookie: the item carries a cookie field but it is empty
+ * or has no c_user (sample/seed Vias). Items without a cookie field at all (custom-cookie mode) are not judged.
+ */
+export function isCookielessVia(p: { viaCookie?: string | null }): boolean {
+  return typeof p.viaCookie === 'string' && !/c_user=/.test(p.viaCookie);
+}
+
+/** Can this Page/Via actually run right now: parent Via is not expired/checkpointed and has a cookie */
+export function isUsableActor(p: { viaStatus?: string | null; viaCookie?: string | null }): boolean {
+  return !isDeadViaStatus(p.viaStatus) && !isCookielessVia(p);
+}

@@ -9,6 +9,8 @@ import {
   isPersonalCookieAccount,
   saveStoredPagesForVia,
   isDeadViaStatus,
+  isUsableActor,
+  isCookielessVia,
 } from '../utils';
 import { getInitialSeedVias, getStoredCookieForVia, seedLocalStorageIfEmpty } from '../../../config/seedHelper';
 import {
@@ -352,7 +354,12 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
       // SMART LOAD BALANCER:
       // Vias with smaller page pools (Hồng Phước 92, Phú 28) go first to spread the load evenly,
       // then the large Via (Thành An 514) takes the rest, reducing strain on every parent account.
+      // Vias that can actually run (cookie + not expired) claim shared Pages first, so a Page listed
+      // under both a live Via and a cookie-less/dead one stays usable.
       const sortedAccounts = [...fbAccounts].sort((a, b) => {
+        const liveA = isUsableActor({ viaStatus: a.tokenStatus, viaCookie: a.cookieString || a.accessToken || '' }) ? 1 : 0;
+        const liveB = isUsableActor({ viaStatus: b.tokenStatus, viaCookie: b.cookieString || b.accessToken || '' }) ? 1 : 0;
+        if (liveA !== liveB) return liveB - liveA;
         const countA = viaPageMaps.get(a.id)?.length || 0;
         const countB = viaPageMaps.get(b.id)?.length || 0;
         return countA - countB;
@@ -664,9 +671,10 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
   const deadViaSummary = useMemo(() => {
     const byVia = new Map<string, { viaName: string; status: string; lostPages: number }>();
     for (const p of unlikedScannedPages) {
-      if (!isDeadViaStatus(p.viaStatus)) continue;
+      if (isUsableActor(p)) continue;
       const key = p.viaName || 'Via';
-      const cur = byVia.get(key) || { viaName: key, status: String(p.viaStatus), lostPages: 0 };
+      const status = isDeadViaStatus(p.viaStatus) ? String(p.viaStatus) : isCookielessVia(p) ? 'NO_COOKIE' : String(p.viaStatus);
+      const cur = byVia.get(key) || { viaName: key, status, lostPages: 0 };
       cur.lostPages++;
       byVia.set(key, cur);
     }
@@ -675,21 +683,21 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
 
   // Not-yet-liked Pages that can actually run right now (live Via) = the real like ceiling for this post
   const usableUnlikedCount = useMemo(
-    () => unlikedScannedPages.filter((p) => !isDeadViaStatus(p.viaStatus)).length,
+    () => unlikedScannedPages.filter((p) => isUsableActor(p)).length,
     [unlikedScannedPages]
   );
 
   const describeDeadVias = useCallback(
     () =>
       deadViaSummary
-        .map((v) => `${v.viaName} (${v.status === 'CHECKPOINT' ? 'checkpoint' : 'cookie hết hạn'}, ${v.lostPages} Page)`)
+        .map((v) => `${v.viaName} (${v.status === 'CHECKPOINT' ? 'checkpoint' : v.status === 'NO_COOKIE' ? 'chưa có cookie' : 'cookie hết hạn'}, ${v.lostPages} Page)`)
         .join(', '),
     [deadViaSummary]
   );
 
   // Count selected Pages that belong to cookie-expired Vias (O(N) instead of O(N^2))
   const expiredPagesSelectedCount = useMemo(() => {
-    return scannedPages.filter((p) => selectedPageIdsSet.has(p.id) && isDeadViaStatus(p.viaStatus)).length;
+    return scannedPages.filter((p) => selectedPageIdsSet.has(p.id) && !isUsableActor(p)).length;
   }, [scannedPages, selectedPageIdsSet]);
 
   // Pick N Pages spread evenly across parent Vias (round-robin)
@@ -733,7 +741,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
       (p) =>
         !combinedAlreadyLikedIds.has(p.id) &&
         !keptSet.has(p.id) &&
-        (!autoFailoverLiveVia || !isDeadViaStatus(p.viaStatus))
+        (!autoFailoverLiveVia || isUsableActor(p))
     );
     const fallbackUnliked =
       availableUnliked.length >= overlapCount
@@ -758,7 +766,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
   // Automatically replace every Page of a cookie-expired Via with Pages from LIVE Vias
   const handleReplaceExpiredPagesWithLiveOnes = () => {
     const expiredSelected = scannedPages.filter(
-      (p) => selectedPageIdsSet.has(p.id) && isDeadViaStatus(p.viaStatus)
+      (p) => selectedPageIdsSet.has(p.id) && !isUsableActor(p)
     );
     if (expiredSelected.length === 0) {
       message.info('Không có Page nào đã chọn thuộc Via hết hạn cookie.');
@@ -766,7 +774,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
     }
     const unselectedLivePages = scannedPages.filter(
       (p) =>
-        !isDeadViaStatus(p.viaStatus) &&
+        isUsableActor(p) &&
         !selectedPageIdsSet.has(p.id) &&
         !combinedAlreadyLikedIds.has(p.id)
     );
@@ -796,7 +804,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
     if (currentScanned.length === 0) return;
     const currentUnliked = currentScanned.filter((p) => !combinedAlreadyLikedIds.has(p.id));
     const basePool = autoSkipAlreadyLiked ? currentUnliked : currentScanned;
-    const livePool = basePool.filter((p) => !isDeadViaStatus(p.viaStatus));
+    const livePool = basePool.filter((p) => isUsableActor(p));
     const finalPool = autoFailoverLiveVia && livePool.length > 0 ? livePool : basePool;
 
     if (finalPool.length === 0) {
@@ -832,7 +840,7 @@ export function useAccountsAndPages(deps: UseAccountsAndPagesDeps) {
       return;
     }
     // AUTO-REPLACE WITH LIVE VIAS: pick 100% from LIVE Vias, dropping cookie-expired ones
-    const liveFreshPages = freshPages.filter((p) => !isDeadViaStatus(p.viaStatus));
+    const liveFreshPages = freshPages.filter((p) => isUsableActor(p));
     const pool = autoFailoverLiveVia && liveFreshPages.length > 0 ? liveFreshPages : freshPages;
     const selectedList = viaFilter !== 'ALL'
       ? pool.slice(0, count)
