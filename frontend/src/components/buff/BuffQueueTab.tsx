@@ -1,53 +1,35 @@
 import { RunBreakdown } from '../../features/buff/components/RunBreakdown';
-import { outcomeLabel } from '../../features/buff/runCounts';
+import { PageResults } from '../../features/buff/components/PageResults';
 import React, { useState, useMemo, useEffect } from 'react';
 import axios from 'axios';
 import {
-  Card,
   Row,
   Col,
   Button,
   Tag,
-  Table,
   Progress,
-  Tooltip,
   Modal,
   Input,
   InputNumber,
   Select,
   Segmented,
-  Badge,
   App,
-  Switch,
-  TimePicker,
-  Radio,
+  Dropdown,
 } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
 import dayjs, { Dayjs } from 'dayjs';
 import {
   ThunderboltOutlined,
-  PlayCircleOutlined,
-  PauseCircleOutlined,
   DeleteOutlined,
   ReloadOutlined,
   PlusOutlined,
   ExportOutlined,
-  CheckCircleOutlined,
-  ClockCircleOutlined,
-  CloseCircleOutlined,
-  FieldTimeOutlined,
-  RocketOutlined,
   SearchOutlined,
   LoadingOutlined,
-  EyeOutlined,
   CopyOutlined,
   StopOutlined,
-  UserOutlined,
-  SmileOutlined,
   UnorderedListOutlined,
   HistoryOutlined,
-  EditOutlined,
-  VerticalAlignTopOutlined,
+  MoreOutlined,
 } from '@ant-design/icons';
 
 const { TextArea } = Input;
@@ -93,6 +75,7 @@ export interface QueueTask {
   source?: string;
   monitorName?: string;
   customerTag?: string;
+  priority?: string;
   topic?: string;
   targetLikes?: number | 'ALL';
   reactionType?: string;
@@ -163,12 +146,21 @@ function reviewSuccess(task: QueueTask) {
     task.pageDetails?.filter(row => row.status === 'SUCCESS').length || 0);
 }
 
+const isHunterTask = (task: QueueTask) => String(task.source || '').startsWith('POST_HUNTER');
+const PRIORITY_WEIGHT: Record<string, number> = { HIGH: 3, NORMAL: 2, LOW: 1 };
+/** Same order as the backend worker: posts added by hand before automatic ones, then by priority */
+const compareRunOrder = (a: QueueTask, b: QueueTask) => {
+  const auto = (t: QueueTask) => Number(isHunterTask(t) || t.source === 'AUTO_OWN_POST');
+  const weight = (t: QueueTask) => PRIORITY_WEIGHT[t.priority || ''] || 2;
+  return auto(a) - auto(b) || weight(b) - weight(a);
+};
+
 function canResumeReview(task: QueueTask) {
   return task.source !== 'LIVE_SNAPSHOT' &&
     (task.targetLikes === 'ALL' || reviewSuccess(task) < (Number(task.targetLikes) || 30));
 }
 
-type FilterStatus = 'ALL' | 'RUNNING' | 'QUEUED' | 'COMPLETED' | 'FAILED' | 'NEEDS_REVIEW' | 'STOPPED';
+type FilterStatus = 'ALL' | 'RUNNING' | 'QUEUED' | 'ATTENTION' | 'COMPLETED';
 
 export const REACTION_CONFIG: Record<
   string,
@@ -221,6 +213,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
   // Search & Filter state
   const [filterStatus, setFilterStatus] = useState<FilterStatus>('ALL');
   const [searchKeyword, setSearchKeyword] = useState<string>('');
+  const [groupLimit, setGroupLimit] = useState<Record<string, number>>({ RUNNING: 50, QUEUED: 20 });
 
   // Quick-add posts to the queue modal
   const [isQuickAddModalOpen, setIsQuickAddModalOpen] = useState(false);
@@ -368,11 +361,15 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
       queueItems
         .filter((i) => i.status === 'QUEUED')
         .sort((a, b) => {
+          // Posts scheduled for later wait behind the ones that can run now
+          const later = (t: QueueTask) => Number(new Date(t.runAfter || 0).getTime() > now);
+          const order = later(a) - later(b) || (later(a) ? 0 : compareRunOrder(a, b));
+          if (order !== 0) return order;
           const runDiff = new Date(a.runAfter || a.addedAt || 0).getTime() - new Date(b.runAfter || b.addedAt || 0).getTime();
           if (runDiff !== 0) return runDiff;
           return new Date(a.addedAt || 0).getTime() - new Date(b.addedAt || 0).getTime();
         }),
-    [queueItems]
+    [queueItems, now]
   );
   const completedItems = useMemo(() => queueItems.filter((i) => i.status === 'COMPLETED' || i.status === 'PARTIAL'), [queueItems]);
   const partialItems = useMemo(() => queueItems.filter((i) => i.status === 'PARTIAL'), [queueItems]);
@@ -500,479 +497,158 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     return 0;
   };
 
-  // Filtered items (always sorted newest first so they're easy to check)
-  const filteredItems = useMemo(() => {
-    return queueItems
-      .filter((item) => {
-        if (filterStatus === 'RUNNING' && item.status !== 'RUNNING') return false;
-        if (filterStatus === 'QUEUED' && item.status !== 'QUEUED') return false;
-        if (filterStatus === 'COMPLETED' && item.status !== 'COMPLETED' && item.status !== 'PARTIAL') return false;
-        if (filterStatus === 'FAILED' && item.status !== 'FAILED' && item.status !== 'DEAD_LETTER') return false;
-        if (filterStatus === 'NEEDS_REVIEW' && item.status !== 'NEEDS_REVIEW') return false;
-        if (filterStatus === 'STOPPED' && item.status !== 'STOPPED' && item.status !== 'CANCELLED') return false;
-
-        if (searchKeyword.trim()) {
-          const kw = searchKeyword.trim().toLowerCase();
-          const matchUrl = (item.targetUrl || '').toLowerCase().includes(kw);
-          const matchMonitor = (item.monitorName || '').toLowerCase().includes(kw);
-          const matchId = (item.id || '').toLowerCase().includes(kw);
-          if (!matchUrl && !matchMonitor && !matchId) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
-  }, [queueItems, filterStatus, searchKeyword]);
-
   const handleCopyLink = (url: string) => {
     navigator.clipboard.writeText(url);
     message.success('Đã sao chép link bài!');
   };
 
-  const formatScheduleTime = (runAfterStr?: string) => {
-    if (!runAfterStr) return '—';
-    const runTime = new Date(runAfterStr).getTime();
-    const now = Date.now();
-    const diffSec = Math.round((runTime - now) / 1000);
+  const waitText = (task: QueueTask, position: number) => {
+    if (isEmergencyStopped) return 'Đang tạm dừng';
+    if (quietHoursStatus?.active) return 'Chờ hết giờ nghỉ đêm';
+    const ms = task.runAfter ? new Date(task.runAfter).getTime() - now : 0;
+    if (ms > 0) {
+      const at = new Date(task.runAfter!).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+      return `Chạy lúc ${at} · còn ${formatDuration(ms / 1000)}`;
+    }
+    return position === 0 ? 'Tiếp theo' : 'Chờ tới lượt';
+  };
 
-    if (diffSec <= 0) {
-      return (
-        <span className="text-emerald-400 font-semibold flex items-center gap-1">
-          Sẵn sàng chạy
-        </span>
-      );
-    }
-    if (diffSec < 60) {
-      return (
-        <span className="text-amber-400 font-mono font-semibold flex items-center gap-1">
-          Sau {diffSec}s
-        </span>
-      );
-    }
-    const diffMin = Math.round(diffSec / 60);
+  /** One post. The left mark and the middle line say what state it is in; rare actions sit in the "..." menu. */
+  const renderTask = (task: QueueTask, position: number) => {
+    const reaction = REACTION_CONFIG[task.reactionType || 'RANDOM_POSITIVE'] || { label: task.reactionType || 'Like', emoji: '👍' };
+    const running = task.status === 'RUNNING';
+    const queued = task.status === 'QUEUED';
+    const stoppable = (running || queued) && onStop;
+    const success = task.result?.success ?? reviewSuccess(task);
+    const goal = task.targetLikes === 'ALL' ? task.result?.total ?? task.progress?.total ?? 'tất cả' : task.targetLikes || 30;
+    const done = task.progress?.done || 0;
+    const total = task.progress?.total || 1;
+    const pct = Math.min(100, Math.round((done / total) * 100));
+    const timing = running ? getRunTiming(task, now) : null;
+    const source = isHunterTask(task)
+      ? `Săn bài${task.monitorName ? `: ${task.monitorName}` : ''}`
+      : task.source === 'AUTO_OWN_POST'
+      ? 'Tự đăng'
+      : task.source === 'BATCH_MANUAL'
+      ? 'Thêm hàng loạt'
+      : 'Thủ công';
+    const failed = task.status === 'FAILED' || task.status === 'DEAD_LETTER';
+    const [dot, state, tone] = running
+      ? ['bg-blue-400 animate-pulse', task.stopRequested ? 'Đang dừng' : 'Đang chạy', 'text-blue-300']
+      : queued
+      ? ['bg-amber-400', waitText(task, position), 'text-amber-300']
+      : task.status === 'COMPLETED'
+      ? ['bg-emerald-400', 'Hoàn tất', 'text-emerald-300']
+      : task.status === 'PARTIAL'
+      ? ['bg-amber-400', 'Xong một phần', 'text-amber-300']
+      : task.status === 'NEEDS_REVIEW'
+      ? ['bg-purple-400', 'Gián đoạn', 'text-purple-300']
+      : failed
+      ? ['bg-rose-400', 'Thất bại', 'text-rose-300']
+      : ['bg-slate-400', 'Đã dừng', 'text-slate-300'];
+
+    const menu = [
+      { key: 'detail', label: 'Chi tiết', onClick: () => setDetailModalTask(task) },
+      { key: 'open', label: 'Mở bài trên Facebook', onClick: () => window.open(task.targetUrl, '_blank') },
+      { key: 'copy', label: 'Sao chép link', onClick: () => handleCopyLink(task.targetUrl) },
+      ...(queued
+        ? [
+            { key: 'top', label: 'Đưa lên đầu hàng', disabled: movingTopId === task.id, onClick: () => handleMoveTop(task.id) },
+            { key: 'edit', label: 'Sửa', onClick: () => openQuickEditTask(task) },
+          ]
+        : []),
+      ...(!queued && !running && onViewHistory
+        ? [{ key: 'history', label: 'Xem trong Lịch sử', onClick: () => onViewHistory(task.targetUrl) }]
+        : []),
+      ...(task.status === 'NEEDS_REVIEW' && canResumeReview(task)
+        ? [{ key: 'complete', label: 'Đánh dấu đã xong', onClick: () => handleReviewResolve(task.id, 'COMPLETE') }]
+        : []),
+      ...(queued && stoppable ? [{ key: 'stop', label: 'Dừng bài này', onClick: () => onStop!(task.id) }] : []),
+      { type: 'divider' as const },
+      { key: 'remove', label: 'Xóa khỏi hàng đợi', danger: true, onClick: () => onRemove(task.id) },
+    ];
+
     return (
-      <span className="text-amber-400 font-mono font-semibold flex items-center gap-1">
-        Sau ~{diffMin}p ({new Date(runAfterStr).toLocaleTimeString()})
-      </span>
+      <div key={task.id} className="flex items-start gap-3 border-t border-white/[0.06] px-4 py-3">
+        <div className="flex h-5 w-6 shrink-0 items-center justify-center text-[13px] font-semibold tabular-nums text-amber-300">
+          {queued ? position + 1 : <span className={`h-2.5 w-2.5 rounded-full ${dot}`} />}
+        </div>
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <button
+            type="button"
+            onClick={() => setDetailModalTask(task)}
+            title={task.targetUrl}
+            className="block max-w-full truncate text-left text-[13px] font-medium text-slate-100 hover:text-blue-300 cursor-pointer"
+          >
+            {task.targetUrl.replace(/^https?:\/\/(www\.)?/, '')}
+          </button>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-400 tabular-nums">
+            <span className={`font-medium ${tone}`}>{state}</span>
+            {!queued && !running && <span>{success}/{goal} thành công</span>}
+            <span title={reaction.label}>
+              {reaction.emoji} {task.targetLikes === 'ALL' ? 'Tất cả Page' : `${task.targetLikes || 30} Page`}
+            </span>
+            {task.enableComment && <span>Có bình luận</span>}
+            {task.enableShare && <span>Có chia sẻ</span>}
+            <span>{source}</span>
+            {task.customerTag && <span>{task.customerTag}</span>}
+          </div>
+          {running && (
+            <div className="flex items-center gap-3 pt-0.5">
+              <Progress percent={pct} size="small" showInfo={false} strokeColor="#3b82f6" className="m-0 max-w-md flex-1" />
+              <span className="shrink-0 text-xs text-slate-300 tabular-nums">
+                {done}/{total} Page
+                {timing && timing.remaining !== null && ` · còn ~${formatDuration(timing.remaining)}`}
+              </span>
+            </div>
+          )}
+          {!running && !queued && task.status !== 'COMPLETED' && (task.error || task.result?.note) && (
+            <div className="truncate text-xs text-slate-500" title={task.error || task.result?.note}>
+              {task.error || task.result?.note}
+            </div>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1">
+          {queued && (
+            <Button size="small" onClick={() => onRunNow(task.id)}>Chạy ngay</Button>
+          )}
+          {running && onStop && (
+            <Button size="small" danger loading={Boolean(task.stopRequested)} disabled={Boolean(task.stopRequested)} onClick={() => onStop(task.id)}>
+              {task.stopRequested ? 'Đang dừng' : 'Dừng'}
+            </Button>
+          )}
+          {task.status === 'NEEDS_REVIEW' && (
+            <Button
+              size="small"
+              loading={resolvingReviewId === task.id}
+              onClick={() => handleReviewResolve(task.id, canResumeReview(task) ? 'RESUME' : 'COMPLETE')}
+            >
+              {canResumeReview(task) ? 'Chạy bù' : 'Xong'}
+            </Button>
+          )}
+          {(failed || task.status === 'STOPPED' || task.status === 'PARTIAL') && (
+            <Button size="small" onClick={() => onRetry(task.id)}>Thử lại</Button>
+          )}
+          <Dropdown trigger={['click']} menu={{ items: menu }}>
+            <Button size="small" type="text" icon={<MoreOutlined />} aria-label="Thao tác khác" />
+          </Dropdown>
+        </div>
+      </div>
     );
   };
 
-  // Queue table columns
-  const columns: ColumnsType<QueueTask> = [
-    {
-      title: 'Trạng thái',
-      key: 'status',
-      width: 140,
-      render: (_, task) => {
-        if (task.status === 'RUNNING') {
-          return (
-            <div className="space-y-1">
-              <Tag className="font-medium text-xs py-0.5 px-2 rounded-md m-0 bg-blue-500/10 border-blue-500/30 text-blue-300">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse mr-1.5 align-middle" />
-                Đang chạy
-              </Tag>
-              {task.progress && (
-                <div className="text-[11px] font-mono text-cyan-300">
-                  {task.progress.done} / {task.progress.total} Page
-                </div>
-              )}
-            </div>
-          );
-        }
-        if (task.status === 'QUEUED') {
-          const queueIndex = queuedItems.findIndex((it) => it.id === task.id);
-          return (
-            <div className="space-y-1">
-              <Tag className="font-medium text-xs py-0.5 px-2 rounded-md m-0 bg-amber-500/10 border-amber-500/30 text-amber-300">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 mr-1.5 align-middle" />
-                {queueIndex >= 0 ? `Xếp hàng #${queueIndex + 1}` : 'Đang chờ'}
-              </Tag>
-              <div className="text-[10px] text-slate-400 font-mono">
-                {formatScheduleTime(task.runAfter)}
-              </div>
-            </div>
-          );
-        }
-        if (task.status === 'COMPLETED') {
-          return (
-            <Tag className="font-medium text-xs py-0.5 px-2 rounded-md m-0 bg-emerald-500/10 border-emerald-500/30 text-emerald-300">
-              <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5 align-middle" />
-              Hoàn tất
-            </Tag>
-          );
-        }
-        if (task.status === 'PARTIAL') {
-          return (
-            <Tag className="font-medium text-xs py-0.5 px-2 rounded-md m-0 bg-amber-500/10 border-amber-500/30 text-amber-300">
-              <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 mr-1.5 align-middle" />
-              Xong một phần
-            </Tag>
-          );
-        }
-        if (task.status === 'STOPPED' || task.status === 'CANCELLED') {
-          return (
-            <Tag className="font-medium text-xs py-0.5 px-2 rounded-md m-0 bg-slate-500/10 border-slate-500/30 text-slate-300">
-              <span className="inline-block w-1.5 h-1.5 rounded-full bg-slate-400 mr-1.5 align-middle" />
-              Đã dừng
-            </Tag>
-          );
-        }
-        if (task.status === 'NEEDS_REVIEW') {
-          return (
-            <Tag className="font-medium text-xs py-0.5 px-2 rounded-md m-0 bg-purple-500/10 border-purple-500/30 text-purple-300">
-              <span className="inline-block w-1.5 h-1.5 rounded-full bg-purple-400 mr-1.5 align-middle" />
-              Gián đoạn
-            </Tag>
-          );
-        }
-        return (
-          <Tag className="font-medium text-xs py-0.5 px-2 rounded-md m-0 bg-rose-500/10 border-rose-500/30 text-rose-300">
-            <span className="inline-block w-1.5 h-1.5 rounded-full bg-rose-400 mr-1.5 align-middle" />
-            Thất bại
-          </Tag>
-        );
-      },
-    },
-    {
-      title: 'Bài Facebook & Nguồn',
-      dataIndex: 'targetUrl',
-      key: 'targetUrl',
-      render: (url: string, task) => {
-        const isHunter = String(task.source || '').startsWith('POST_HUNTER');
-        const isAutoOwn = task.source === 'AUTO_OWN_POST';
-        const isBatch = task.source === 'BATCH_MANUAL';
-
-        return (
-          <div className="space-y-1 max-w-md">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <Tag
-                color={isHunter ? 'cyan' : isAutoOwn ? 'purple' : isBatch ? 'geekblue' : 'default'}
-                className="text-[10px] m-0 font-medium border-0 rounded px-1.5 py-0"
-              >
-                {isHunter
-                  ? `Săn bài${task.monitorName ? `: ${task.monitorName}` : ''}`
-                  : isAutoOwn
-                  ? `Tự đăng`
-                  : isBatch
-                  ? `Thêm hàng loạt`
-                  : `Thủ công`}
-              </Tag>
-              {task.speedMode && (
-                <Tag
-                  color={task.speedMode === 'SMART' ? 'cyan' : task.speedMode === 'TURBO' ? 'red' : task.speedMode === 'SAFE' ? 'gold' : 'green'}
-                  className="text-[9px] m-0 font-mono px-1.5 py-0 rounded border-0"
-                >
-                  {task.speedMode === 'SMART' ? '🛡️ SMART' : task.speedMode}
-                </Tag>
-              )}
-              {task.customerTag && (
-                <Tag color="magenta" className="text-[10px] m-0 font-medium border-0 rounded px-1.5 py-0">
-                  {task.customerTag}
-                </Tag>
-              )}
-              {task.addedAt && (
-                <span className="text-[10px] text-slate-500 font-mono">
-                  {new Date(task.addedAt).toLocaleTimeString()}
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <a
-                href={url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs text-blue-400 hover:text-cyan-300 font-mono block truncate max-w-xs hover:underline"
-                title={url}
-              >
-                {url}
-              </a>
-              <Tooltip title="Sao chép link">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<CopyOutlined className="text-slate-400 hover:text-cyan-400 text-xs" />}
-                  onClick={() => handleCopyLink(url)}
-                />
-              </Tooltip>
-              <Tooltip title="Mở bài trên Facebook">
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<ExportOutlined className="text-slate-400 hover:text-blue-400 text-xs" />}
-                  onClick={() => window.open(url, '_blank')}
-                />
-              </Tooltip>
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      title: 'Cảm xúc & Số Page',
-      key: 'config',
-      width: 200,
-      render: (_, task) => {
-        const reactionObj = REACTION_CONFIG[task.reactionType || 'RANDOM_POSITIVE'] || {
-          label: task.reactionType || 'Like',
-          emoji: '👍',
-          color: 'blue',
-        };
-
-        const commentCount = Array.isArray(task.comments) ? task.comments.length : 0;
-
-        return (
-          <div className="space-y-1">
-            <div className="flex items-center gap-1.5">
-              <span className="text-base">{reactionObj.emoji}</span>
-              <span className="text-xs font-semibold text-slate-200 truncate">
-                {reactionObj.label}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <Tag color="blue" className="text-[10px] m-0 font-mono border-0 rounded px-1.5 py-0">
-                {task.targetLikes === 'ALL' ? 'Tất cả Page' : `${task.targetLikes || 30} Page`}
-              </Tag>
-              {task.enableComment && (
-                <Tag color="purple" className="text-[10px] m-0 font-mono border-0 rounded px-1.5 py-0">
-                  {commentCount > 0 ? `${commentCount} comments` : 'Bình luận'}
-                </Tag>
-              )}
-              {task.enableShare && (
-                <Tag color="green" className="text-[10px] m-0 font-mono border-0 rounded px-1.5 py-0">
-                  Chia sẻ
-                </Tag>
-              )}
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      title: 'Tiến độ / Kết quả',
-      key: 'progress',
-      width: 180,
-      render: (_, task) => {
-        if (task.status === 'RUNNING') {
-          const done = task.progress?.done || 0;
-          const total = task.progress?.total || 1;
-          const pct = Math.min(100, Math.round((done / total) * 100));
-
-          return (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-cyan-400 font-bold font-mono">
-                  {done} / {total} Page
-                </span>
-                <span className="text-cyan-300 font-mono font-semibold">{pct}%</span>
-              </div>
-              <Progress
-                percent={pct}
-                size="small"
-                status="active"
-                strokeColor={{
-                  '0%': '#06b6d4',
-                  '100%': '#3b82f6',
-                }}
-              />
-              {(() => {
-                const t = getRunTiming(task, now);
-                return t ? (
-                  <div className="text-[11px] text-slate-500 tabular-nums">
-                    Đã chạy {formatDuration(t.elapsed)}
-                    {t.remaining !== null && ` · còn khoảng ${formatDuration(t.remaining)}`}
-                  </div>
-                ) : null;
-              })()}
-            </div>
-          );
-        }
-
-        if ((task.status === 'COMPLETED' || task.status === 'PARTIAL') && task.result) {
-          const duration = task.result.durationSec ? formatDuration(task.result.durationSec) : '';
-          const targetKpi = (task.result as any).targetKpi || (task.targetLikes === 'ALL' ? task.result.total : task.targetLikes);
-          const autoRefilled = (task.result as any).autoRefilledCount || 0;
-          const isPartial = task.status === 'PARTIAL';
-          return (
-            <div className="space-y-1">
-              <div className="text-xs text-slate-200">
-                <span className={`font-semibold ${isPartial ? 'text-amber-400' : 'text-emerald-400'}`}>{task.result.success}</span>
-                <span className="text-slate-500"> / {targetKpi || task.result.total} like</span>
-              </div>
-              {autoRefilled > 0 && (
-                <div className="text-[10px] text-amber-400/90 font-medium">
-                  ⚡ Tự thay {autoRefilled} Page lỗi
-                </div>
-              )}
-              {duration && (
-                <div className="text-[11px] text-slate-500">Thời lượng: {duration}</div>
-              )}
-              {task.result?.note && (
-                <div className="text-[10px] text-slate-400 italic truncate max-w-[170px]" title={task.result.note}>
-                  {task.result.note}
-                </div>
-              )}
-            </div>
-          );
-        }
-
-        if ((task.status === 'FAILED' || task.status === 'DEAD_LETTER') && task.error) {
-          return (
-            <Tooltip title={task.error}>
-              <div className="text-rose-400 text-xs truncate max-w-[180px] bg-rose-950/20 p-1.5 rounded border border-rose-800/30 cursor-pointer">
-                {task.error}
-              </div>
-            </Tooltip>
-          );
-        }
-
-        if (task.status === 'NEEDS_REVIEW') {
-          const doneLikes = reviewSuccess(task);
-          const target = task.targetLikes === 'ALL' ? 'ALL' : (task.targetLikes || 30);
-          return (
-            <Tooltip title={task.error || 'Bị gián đoạn khi app tắt/khởi động lại. Chọn Bù tiếp hoặc Hoàn tất.'}>
-              <div className="text-purple-200 text-xs truncate max-w-[180px] bg-purple-400/10 px-2.5 py-1.5 rounded-full border border-purple-300/30 cursor-pointer">
-                Đã lưu {doneLikes}/{target} · Gián đoạn
-              </div>
-            </Tooltip>
-          );
-        }
-
-        if (task.status === 'STOPPED') {
-          return <span className="text-slate-400 text-xs">Task đã dừng</span>;
-        }
-
-        return <span className="text-slate-500 text-xs">Chờ tới lượt</span>;
-      },
-    },
-    {
-      title: 'Thao tác',
-      key: 'actions',
-      width: 280,
-      align: 'right',
-      render: (_, task) => (
-        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-          {/* Details button */}
-          <Tooltip title="Chi tiết">
-            <Button size="small" type="text" icon={<EyeOutlined />} onClick={() => setDetailModalTask(task)} className="text-slate-300" />
-          </Tooltip>
-
-          {task.status !== 'QUEUED' && task.status !== 'RUNNING' && onViewHistory && (
-            <Tooltip title="Xem chi tiết ở tab Lịch sử">
-              <Button
-                size="small"
-                icon={<HistoryOutlined />}
-                onClick={() => onViewHistory(task.targetUrl)}
-                className="text-xs px-2 text-sky-200 border-sky-300/30 bg-sky-400/10 hover:bg-sky-400/20"
-              >
-                Lịch sử
-              </Button>
-            </Tooltip>
-          )}
-
-          {task.status === 'QUEUED' && (
-            <>
-              <Tooltip title="Đưa lên ưu tiên #1">
-                <Button
-                  size="small"
-                  loading={movingTopId === task.id}
-                  icon={<VerticalAlignTopOutlined />}
-                  onClick={() => handleMoveTop(task.id)}
-                  className="text-xs px-2 text-sky-200 border-sky-300/30 bg-sky-400/10 hover:bg-sky-400/20"
-                >
-                  #1
-                </Button>
-              </Tooltip>
-              <Tooltip title="Sửa nhanh số like, cảm xúc hoặc thời gian chờ">
-                <Button
-                  size="small"
-                  icon={<EditOutlined />}
-                  onClick={() => openQuickEditTask(task)}
-                  className="text-xs px-2 text-slate-200 border-white/20 bg-white/[0.06] hover:bg-white/[0.12]"
-                >
-                  Sửa
-                </Button>
-              </Tooltip>
-              <Tooltip title="Đưa lên đầu và chạy ngay">
-                <Button
-                  size="small"
-                  type="primary"
-                  icon={<ThunderboltOutlined />}
-                  onClick={() => onRunNow(task.id)}
-                  className="text-xs px-2.5 bg-amber-600 hover:bg-amber-500 border-none font-semibold text-white shadow-sm flex items-center gap-1"
-                >
-                  Chạy ngay
-                </Button>
-              </Tooltip>
-            </>
-          )}
-
-          {task.status === 'NEEDS_REVIEW' && (
-            <>
-              {canResumeReview(task) && <Tooltip title="Xếp hàng chạy tiếp phần like còn thiếu">
-                <Button
-                  size="small"
-                  type="primary"
-                  loading={resolvingReviewId === task.id}
-                  onClick={() => handleReviewResolve(task.id, 'RESUME')}
-                  className="text-xs px-2.5 bg-purple-600 hover:bg-purple-500 border-none"
-                >
-                  Chạy bù
-                </Button>
-              </Tooltip>}
-              <Tooltip title="Đánh dấu đơn này đã xong">
-                <Button
-                  size="small"
-                  loading={resolvingReviewId === task.id}
-                  onClick={() => handleReviewResolve(task.id, 'COMPLETE')}
-                  className="text-xs px-2 text-emerald-200 border-emerald-300/30 bg-emerald-400/10 hover:bg-emerald-400/20"
-                >
-                  Xong
-                </Button>
-              </Tooltip>
-            </>
-          )}
-
-          {(task.status === 'FAILED' || task.status === 'DEAD_LETTER' || task.status === 'STOPPED' || task.status === 'PARTIAL') && (
-            <Tooltip title="Chạy lại bài này">
-              <Button
-                size="small"
-                onClick={() => onRetry(task.id)}
-                className="text-xs px-2.5 text-amber-200 border-amber-300/30 bg-amber-400/10 hover:bg-amber-400/20"
-              >
-                Thử lại
-              </Button>
-            </Tooltip>
-          )}
-
-          {(task.status === 'RUNNING' || task.status === 'QUEUED') && onStop && (
-            <Tooltip title={task.stopRequested ? 'Chờ dừng sau lượt hiện tại' : 'Chỉ dừng bài này'}>
-              <Button
-                size="small"
-                danger
-                icon={<StopOutlined />}
-                loading={Boolean(task.stopRequested)}
-                disabled={Boolean(task.stopRequested)}
-                onClick={() => onStop(task.id)}
-                className="text-xs px-2.5"
-              >
-                {task.stopRequested ? 'Đang dừng...' : 'Dừng'}
-              </Button>
-            </Tooltip>
-          )}
-
-          <Tooltip title="Xóa khỏi hàng đợi">
-            <Button
-              type="text"
-              size="small"
-              danger
-              icon={<DeleteOutlined />}
-              onClick={() => onRemove(task.id)}
-              className="text-slate-400 hover:text-rose-400"
-            />
-          </Tooltip>
-        </div>
-      ),
-    },
+  const matches = (task: QueueTask) => {
+    const kw = searchKeyword.trim().toLowerCase();
+    return !kw || [task.targetUrl, task.monitorName, task.customerTag, task.id].some((v) => (v || '').toLowerCase().includes(kw));
+  };
+  const newestFirst = (list: QueueTask[]) => [...list].sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
+  const groups = [
+    { key: 'RUNNING' as const, label: 'Đang chạy', dot: 'bg-blue-400', items: runningItems, empty: 'Không có bài nào đang chạy' },
+    { key: 'QUEUED' as const, label: 'Đang chờ', dot: 'bg-amber-400', items: queuedItems, empty: 'Không có bài nào đang chờ' },
+    { key: 'ATTENTION' as const, label: 'Cần xử lý', dot: 'bg-rose-400', items: newestFirst([...interrupted, ...failedItems, ...stopped]), empty: '' },
+    { key: 'COMPLETED' as const, label: 'Đã xong', dot: 'bg-emerald-400', items: newestFirst(completedItems), empty: '' },
   ];
 
   return (
@@ -1010,7 +686,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                 onClick={handleTopUpAllPartial}
                 className="bg-amber-500/15 border-amber-500/40 text-amber-300 hover:!border-amber-400 font-semibold"
               >
-                🔁 Bù tất cả đơn thiếu ({partialItems.length})
+                Bù tất cả đơn thiếu ({partialItems.length})
               </Button>
             )}
             {completedItems.length > 0 && (
@@ -1035,7 +711,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
               onClick={() => setIsQuickAddModalOpen(true)}
               className="font-semibold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 border-none shadow-sm flex items-center gap-1.5"
             >
-              ⚡ Thêm nhanh vào hàng đợi
+              Thêm nhanh vào hàng đợi
             </Button>
             {onCreateNew && (
               <Button
@@ -1050,270 +726,75 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
         </div>
       </div>
 
-      {/* 2. Metric Stat Cards */}
-      <Row gutter={[12, 12]}>
-        <Col xs={12} sm={6}>
-          <div
-            onClick={() => setFilterStatus('RUNNING')}
-            className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
-              filterStatus === 'RUNNING'
-                ? 'bg-slate-800/60 border-blue-500/70'
-                : 'bg-slate-900/60 border-slate-800/80 hover:border-slate-700'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-400">
-                Đang chạy
-              </span>
-              {runningItems.length > 0 && (
-                <span className="relative flex h-2.5 w-2.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-cyan-500"></span>
-                </span>
-              )}
-            </div>
-            <div className="text-2xl font-semibold text-slate-100 mt-1 flex items-baseline gap-2">
-              <span>{runningItems.length}</span>
-              <span className="text-xs font-normal text-slate-400">bài đang chạy</span>
-            </div>
-          </div>
-        </Col>
-
-        <Col xs={12} sm={6}>
-          <div
-            onClick={() => setFilterStatus('QUEUED')}
-            className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
-              filterStatus === 'QUEUED'
-                ? 'bg-slate-800/60 border-amber-500/70'
-                : 'bg-slate-900/60 border-slate-800/80 hover:border-slate-700'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-400">
-                Đang chờ
-              </span>
-            </div>
-            <div className="text-2xl font-semibold text-slate-100 mt-1 flex items-baseline gap-2">
-              <span>{queuedItems.length}</span>
-              <span className="text-xs font-normal text-slate-400">bài trong hàng đợi</span>
-            </div>
-          </div>
-        </Col>
-
-        <Col xs={12} sm={6}>
-          <div
-            onClick={() => setFilterStatus('COMPLETED')}
-            className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
-              filterStatus === 'COMPLETED'
-                ? 'bg-slate-800/60 border-emerald-500/70'
-                : 'bg-slate-900/60 border-slate-800/80 hover:border-slate-700'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-400">
-                Hoàn tất
-              </span>
-            </div>
-            <div className="text-2xl font-semibold text-slate-100 mt-1 flex items-baseline gap-2">
-              <span>{completedItems.length}</span>
-              <span className="text-xs font-normal text-slate-400">bài đã xong</span>
-            </div>
-          </div>
-        </Col>
-
-        <Col xs={12} sm={6}>
-          <div
-            onClick={() => setFilterStatus('FAILED')}
-            className={`p-3.5 rounded-xl border transition-all cursor-pointer ${
-              filterStatus === 'FAILED'
-                ? 'bg-slate-800/60 border-rose-500/70'
-                : 'bg-slate-900/60 border-slate-800/80 hover:border-slate-700'
-            }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-400">
-                Thất bại
-              </span>
-            </div>
-            <div className="text-2xl font-semibold text-slate-100 mt-1 flex items-baseline gap-2">
-              <span>{failedItems.length}</span>
-              <span className="text-xs font-normal text-slate-400">bài lỗi</span>
-            </div>
-          </div>
-        </Col>
-      </Row>
-
-      {interrupted.length > 0 && (
-        <button type="button" className="w-full text-left rounded-xl border border-purple-400/30 bg-purple-950/25 px-4 py-3 text-purple-200"
-          onClick={() => setFilterStatus('NEEDS_REVIEW')}>
-          <b>{interrupted.length} bài gián đoạn</b> · Xem tiến độ đã lưu và kiểm tra lượt cuối trước khi tiếp tục →
-        </button>
-      )}
-      {runningItems.length > 0 && (
-        <Card
-          className="app-surface border border-cyan-500/40 bg-gradient-to-r from-blue-950/30 via-slate-900 to-cyan-950/30 rounded-2xl shadow-md"
-          title={
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="relative flex h-3 w-3">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-3 w-3 bg-cyan-500"></span>
-                </span>
-                <span className="text-sm font-bold text-slate-100">
-                  Tiến độ buff trực tiếp ({runningItems.length} bài)
-                </span>
-              </div>
-              <span className="text-xs font-mono text-cyan-300">Tự cập nhật mỗi 3s</span>
-            </div>
-          }
-        >
-          <div className="space-y-4">
-            {runningItems.map((task) => {
-              const done = task.progress?.done || 0;
-              const total = task.progress?.total || 1;
-              const pct = Math.min(100, Math.round((done / total) * 100));
-              const reactionObj = REACTION_CONFIG[task.reactionType || 'RANDOM_POSITIVE'];
-
-              return (
-                <div
-                  key={task.id}
-                  className="p-4 rounded-xl bg-slate-900/90 border border-cyan-500/30 space-y-3"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Tag color="cyan" className="font-mono text-xs font-bold py-0.5 px-2">
-                        {reactionObj?.emoji} {reactionObj?.label || 'Like'}
-                      </Tag>
-                      <a
-                        href={task.targetUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-sm text-blue-400 hover:text-cyan-300 font-mono font-medium truncate max-w-md block hover:underline"
-                      >
-                        {task.targetUrl}
-                      </a>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button size="small" type="text" onClick={() => setDetailModalTask(task)} className="text-xs text-slate-300">
-                        Chi tiết
-                      </Button>
-                      <div className="text-xs font-mono text-cyan-300 font-bold shrink-0 text-right tabular-nums">
-                        <div>{done} / {total} Page ({pct}%)</div>
-                        {(() => {
-                          const t = getRunTiming(task, now);
-                          return t ? (
-                            <div className="font-normal text-slate-400">
-                              {formatDuration(t.elapsed)}
-                              {t.remaining !== null && ` · còn ~${formatDuration(t.remaining)}`}
-                            </div>
-                          ) : null;
-                        })()}
-                      </div>
-                    </div>
-                  </div>
-
-                  <Progress
-                    percent={pct}
-                    status="active"
-                    strokeColor={{
-                      '0%': '#06b6d4',
-                      '50%': '#3b82f6',
-                      '100%': '#8b5cf6',
-                    }}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
-
-      {/* 4. Posts in the queue */}
-      <Card
-        className="app-surface rounded-2xl border border-slate-800/80 shadow-lg p-0 overflow-hidden"
-        title={
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-1">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold text-slate-100">
-                Bài viết
-              </span>
-              <Badge
-                count={filteredItems.length}
-                overflowCount={999}
-                style={{ backgroundColor: '#0284c7' }}
-              />
-            </div>
-
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <Input
-                placeholder="Tìm link bài..."
-                prefix={<SearchOutlined className="text-slate-400" />}
-                value={searchKeyword}
-                onChange={(e) => setSearchKeyword(e.target.value)}
-                allowClear
-                size="small"
-                className="bg-slate-900 border-slate-700 text-slate-100 rounded-lg text-xs w-full sm:w-56"
-              />
-            </div>
-          </div>
-        }
-      >
-        {/* Filter tabs */}
-        <div className="overflow-x-auto p-3 border-b border-slate-800/80 bg-slate-900/40">
-          <Segmented
-            value={filterStatus}
-            onChange={(val) => setFilterStatus(val as FilterStatus)}
-            options={[
-              { label: `Tất cả (${queueItems.length})`, value: 'ALL' },
-              { label: `Đang chạy (${runningItems.length})`, value: 'RUNNING' },
-              { label: `Đang chờ (${queuedItems.length})`, value: 'QUEUED' },
-              { label: `Đã xong (${completedItems.length})`, value: 'COMPLETED' },
-              { label: 'Gián đoạn (' + interrupted.length + ')', value: 'NEEDS_REVIEW' },
-              { label: 'Đã dừng (' + stopped.length + ')', value: 'STOPPED' },
-              { label: 'Thất bại (' + failedItems.length + ')', value: 'FAILED' },
-            ]}
-            className="bg-slate-950 border border-slate-800 text-xs"
-          />
+      {/* 2. Posts grouped by state: running, waiting in run order, needs attention, done */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1">
+          {[{ key: 'ALL' as const, label: 'Tất cả', dot: '', items: queueItems }, ...groups].map((g) => (
+            <button
+              key={g.key}
+              type="button"
+              aria-pressed={filterStatus === g.key}
+              onClick={() => setFilterStatus(g.key)}
+              className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] cursor-pointer transition-colors ${
+                filterStatus === g.key ? 'bg-white/15 font-medium text-slate-100' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {g.dot && <span className={`h-2 w-2 rounded-full ${g.dot}`} />}
+              {g.label}
+              <span className="tabular-nums">{g.items.length}</span>
+            </button>
+          ))}
         </div>
-
-        {/* Data table */}
-        <Table
-          dataSource={filteredItems}
-          columns={columns}
-          rowKey="id"
-          pagination={{
-            pageSize: 10,
-            showSizeChanger: true,
-            pageSizeOptions: ['10', '20', '50'],
-            showTotal: (total) => `Tổng ${total} bài`,
-          }}
-          scroll={{ x: 920 }}
-          className="ant-table-dark-custom"
-          locale={{
-            emptyText: (
-              <div className="py-16 text-center text-slate-400 text-xs space-y-3">
-                <FieldTimeOutlined className="text-3xl text-slate-600 block mb-1" />
-                <div className="font-semibold text-slate-300 text-sm">Hàng đợi trống</div>
-                <p className="max-w-md mx-auto text-slate-500">
-                  Chưa có bài nào trong hàng đợi. Bạn có thể thêm nhanh ngay tại đây!
-                </p>
-                <div>
-                  <Button
-                    type="primary"
-                    icon={<ThunderboltOutlined />}
-                    onClick={() => setIsQuickAddModalOpen(true)}
-                    className="font-semibold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 border-none shadow-sm text-xs"
-                  >
-                    ⚡ Thêm nhanh bài vào hàng đợi
-                  </Button>
-                </div>
-              </div>
-            ),
-          }}
+        <Input
+          placeholder="Tìm link hoặc khách hàng"
+          prefix={<SearchOutlined className="text-slate-400" />}
+          value={searchKeyword}
+          onChange={(e) => setSearchKeyword(e.target.value)}
+          allowClear
+          className="w-full sm:w-60"
         />
-      </Card>
+      </div>
 
-      {/* 6. POST DETAIL MODAL (EACH PAGE THAT HAS/IS BUFFING) */}
+      {queueItems.length === 0 ? (
+        <div className="app-surface rounded-2xl py-14 text-center">
+          <div className="text-sm font-semibold text-slate-200">Hàng đợi trống</div>
+          <p className="mb-4 mt-1 text-[13px] text-slate-400">Thêm link bài, app sẽ chạy lần lượt từng bài.</p>
+          <Button type="primary" onClick={() => setIsQuickAddModalOpen(true)}>Thêm vào hàng đợi</Button>
+        </div>
+      ) : (
+        groups
+          .filter((g) => (filterStatus === 'ALL' ? g.items.length > 0 || g.empty : g.key === filterStatus))
+          .map((g) => {
+            const items = g.items.map((task, i) => ({ task, i })).filter(({ task }) => matches(task));
+            const limit = groupLimit[g.key] || 10;
+            return (
+              <section key={g.key} className="app-surface overflow-hidden rounded-2xl">
+                <h3 className="m-0 flex items-center gap-2 px-4 py-3 text-sm font-semibold text-slate-100">
+                  <span className={`h-2.5 w-2.5 rounded-full ${g.dot}`} />
+                  {g.label}
+                  <span className="font-normal text-slate-400 tabular-nums">{g.items.length} bài</span>
+                </h3>
+                {items.length === 0 ? (
+                  <div className="border-t border-white/[0.06] px-4 py-4 text-[13px] text-slate-500">
+                    {searchKeyword.trim() ? 'Không có bài nào khớp' : g.empty || 'Chưa có bài nào'}
+                  </div>
+                ) : (
+                  items.slice(0, limit).map(({ task, i }) => renderTask(task, i))
+                )}
+                {items.length > limit && (
+                  <button
+                    type="button"
+                    onClick={() => setGroupLimit((prev) => ({ ...prev, [g.key]: limit + 20 }))}
+                    className="w-full border-t border-white/[0.06] py-2.5 text-[13px] text-blue-300 hover:bg-white/[0.04] cursor-pointer"
+                  >
+                    Xem thêm {Math.min(20, items.length - limit)} bài (còn {items.length - limit})
+                  </button>
+                )}
+              </section>
+            );
+          })
+      )}
+
       <Modal
         title={
           <div className="flex items-center gap-2 text-base font-bold text-slate-100">
@@ -1392,156 +873,70 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
       >
         {detailModalTask && (
           <div className="space-y-4 py-2 text-xs">
-            {/* Post info */}
-            <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-300">Link bài Facebook:</span>
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="small"
-                    icon={<CopyOutlined />}
-                    onClick={() => handleCopyLink(detailModalTask.targetUrl)}
-                    className="text-[11px]"
-                  >
-                    Sao chép
-                  </Button>
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<ExportOutlined />}
-                    onClick={() => window.open(detailModalTask.targetUrl, '_blank')}
-                    className="text-[11px] bg-blue-600"
-                  >
-                    Mở bài
-                  </Button>
-                </div>
+            {/* Post info: link on one line, then status, target and result on the next */}
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-1">
+                <span className="min-w-0 flex-1 truncate text-[13px] text-slate-300" title={detailModalTask.targetUrl}>
+                  {detailModalTask.targetUrl}
+                </span>
+                <Button size="small" type="text" icon={<CopyOutlined />} onClick={() => handleCopyLink(detailModalTask.targetUrl)}>
+                  Sao chép
+                </Button>
+                <Button size="small" type="text" icon={<ExportOutlined />} onClick={() => window.open(detailModalTask.targetUrl, '_blank')}>
+                  Mở bài
+                </Button>
               </div>
-              <div className="font-mono text-cyan-400 break-all bg-slate-950 p-2 rounded border border-slate-800">
-                {detailModalTask.targetUrl}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-slate-300 tabular-nums">
+                <span>
+                {detailModalTask.status === 'RUNNING' ? (
+                  <Tag color="processing" icon={<LoadingOutlined spin />}>Đang buff</Tag>
+                ) : detailModalTask.status === 'QUEUED' ? (
+                  <Tag color="warning">Đã xếp hàng</Tag>
+                ) : detailModalTask.status === 'COMPLETED' ? (
+                  <Tag color="success">Hoàn tất</Tag>
+                ) : detailModalTask.status === 'PARTIAL' ? (
+                  <Tag color="warning">Xong một phần</Tag>
+                ) : detailModalTask.status === 'NEEDS_REVIEW' ? (
+                  <Tag color="purple">Gián đoạn</Tag>
+                ) : detailModalTask.status === 'STOPPED' || detailModalTask.status === 'CANCELLED' ? (
+                  <Tag>Đã dừng</Tag>
+                ) : (
+                  <Tag color="error">Thất bại</Tag>
+                )}
+                </span>
+                <span>
+                  {REACTION_CONFIG[detailModalTask.reactionType || 'RANDOM_POSITIVE']?.emoji}{' '}
+                  {REACTION_CONFIG[detailModalTask.reactionType || 'RANDOM_POSITIVE']?.label || detailModalTask.reactionType}
+                </span>
+                <span>Mục tiêu {detailModalTask.targetLikes === 'ALL' ? 'tất cả Page' : `${detailModalTask.targetLikes || 30} Page`}</span>
+                {detailModalTask.status === 'QUEUED' && detailModalTask.runAfter && (
+                  <span>Chạy lúc {new Date(detailModalTask.runAfter).toLocaleTimeString('vi-VN')}</span>
+                )}
+                {detailModalTask.result && detailModalTask.status !== 'RUNNING' && (
+                  <span title="Tổng các lần chạy">
+                    Thành công {detailModalTask.result.success}/{detailModalTask.result.total}
+                  </span>
+                )}
+                {!!detailModalTask.result?.durationSec && detailModalTask.status !== 'RUNNING' && (
+                  <span>{formatDuration(detailModalTask.result.durationSec)}</span>
+                )}
               </div>
             </div>
-
-            {/* Technical specs */}
-            <Row gutter={[12, 12]}>
-              <Col xs={12} sm={6}>
-                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800">
-                  <div className="text-[10px] text-slate-400 font-bold uppercase">Trạng thái</div>
-                  <div className="mt-1 font-bold">
-                    {detailModalTask.status === 'RUNNING' ? (
-                      <Tag color="processing" icon={<LoadingOutlined spin />}>Đang buff</Tag>
-                    ) : detailModalTask.status === 'QUEUED' ? (
-                      <Tag color="warning">Đã xếp hàng</Tag>
-                    ) : detailModalTask.status === 'COMPLETED' ? (
-                      <Tag color="success">Hoàn tất</Tag>
-                    ) : detailModalTask.status === 'PARTIAL' ? (
-                      <Tag color="warning">Xong một phần</Tag>
-                    ) : detailModalTask.status === 'NEEDS_REVIEW' ? (
-                      <Tag color="purple">Gián đoạn</Tag>
-                    ) : detailModalTask.status === 'STOPPED' || detailModalTask.status === 'CANCELLED' ? (
-                      <Tag>Đã dừng</Tag>
-                    ) : (
-                      <Tag color="error">Thất bại</Tag>
-                    )}
-                  </div>
-                </div>
-              </Col>
-
-              <Col xs={12} sm={6}>
-                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800">
-                  <div className="text-[10px] text-slate-400 font-bold uppercase">Cảm xúc</div>
-                  <div className="mt-1 font-semibold text-slate-200 flex items-center gap-1">
-                    <span>{REACTION_CONFIG[detailModalTask.reactionType || 'RANDOM_POSITIVE']?.emoji}</span>
-                    <span className="truncate">
-                      {REACTION_CONFIG[detailModalTask.reactionType || 'RANDOM_POSITIVE']?.label || detailModalTask.reactionType}
-                    </span>
-                  </div>
-                </div>
-              </Col>
-
-              <Col xs={12} sm={6}>
-                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800">
-                  <div className="text-[10px] text-slate-400 font-bold uppercase">Số like</div>
-                  <div className="mt-1 font-mono font-bold text-blue-400">
-                    {detailModalTask.targetLikes === 'ALL' ? 'Tất cả Page' : `${detailModalTask.targetLikes || 30} Page`}
-                  </div>
-                </div>
-              </Col>
-
-              <Col xs={12} sm={6}>
-                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800">
-                  <div className="text-[10px] text-slate-400 font-bold uppercase">Lịch chạy</div>
-                  <div className="mt-1 font-mono text-amber-400 font-semibold truncate">
-                    {detailModalTask.runAfter ? new Date(detailModalTask.runAfter).toLocaleTimeString() : '—'}
-                  </div>
-                </div>
-              </Col>
-            </Row>
 
             {detailModalTask.status === 'NEEDS_REVIEW' && <div className="p-3 rounded-xl bg-purple-950/30 text-purple-200">
               Đã lưu {reviewSuccess(detailModalTask)} lượt thành công
               {detailModalTask.savedAt && ' · ' + new Date(detailModalTask.savedAt).toLocaleString('vi-VN')}
               {detailModalTask.source === 'LIVE_SNAPSHOT' && ' · Bản lưu trực tiếp để đối chiếu'}
             </div>}
-            {detailModalTask.result && detailModalTask.status !== 'RUNNING' && (
-              <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30 flex items-center justify-between">
-                <div>
-                  <span className="font-bold text-emerald-300">Kết quả:</span>
-                  <span className="text-slate-300 ml-2">
-                    Thành công <strong>{detailModalTask.result.success}</strong> / {detailModalTask.result.total} Page (tổng các lần)
-                  </span>
-                </div>
-                {detailModalTask.result.durationSec && (
-                  <span className="font-mono text-slate-400">
-                    Thời lượng: {formatDuration(detailModalTask.result.durationSec)}
-                  </span>
-                )}
-              </div>
+            {/* One run: the filters below already show the same counts */}
+            {new Set((detailModalTask.pageDetails || []).map((d) => d.runStartedAt || '')).size > 1 && (
+              <RunBreakdown rows={detailModalTask.pageDetails || []} start={detailModalTask.runStartedAt} />
             )}
-
-            <RunBreakdown rows={detailModalTask.pageDetails || []} start={detailModalTask.runStartedAt} />
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-200">
-                  Hoạt động từng Fanpage (
-                  {detailModalTask.pageDetails?.length || 0} mục):
-                </span>
-                <span className="text-[11px] text-slate-400">Ghi nhận theo thời gian thực</span>
-              </div>
+              <span className="font-semibold text-slate-200">Kết quả từng Page</span>
 
               {detailModalTask.pageDetails && detailModalTask.pageDetails.length > 0 ? (
-                <div className="max-h-64 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-900 text-slate-400 text-[11px] uppercase border-b border-slate-800 sticky top-0">
-                      <tr>
-                        <th className="p-2">#</th>
-                        <th className="p-2">Fanpage con</th>
-                        <th className="p-2">Cảm xúc</th>
-                        <th className="p-2">Trạng thái</th>
-                        <th className="p-2">Thời gian</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-mono text-[11px]">
-                      {[...detailModalTask.pageDetails].reverse().map((item, idx) => (
-                        <tr key={idx} className="hover:bg-slate-900/40">
-                          <td className="p-2 text-slate-500">{idx + 1}</td>
-                          <td className="p-2 font-semibold text-slate-200">
-                            {item.pageName || item.pageId || 'Fanpage'}
-                          </td>
-                          <td className="p-2">
-                            <span>{REACTION_CONFIG[item.reaction || '']?.emoji || '👍'}</span>
-                          </td>
-                          <td className="p-2">
-                            <Tag color={item.status === 'SUCCESS' ? 'success' : item.status === 'SKIPPED' ? 'gold' : outcomeLabel(item) === 'Lỗi' ? 'error' : 'blue'}>
-                              {outcomeLabel(item)}
-                            </Tag>
-                            {(item.error || item.message) && item.status !== 'SUCCESS' && <div className="mt-1 whitespace-normal break-words text-slate-400">{item.error || item.message}</div>}
-                          </td>
-                          <td className="p-2 text-slate-400">{item.recordedAt ? new Date(item.recordedAt).toLocaleString('vi-VN') : 'Dữ liệu cũ · ' + (item.time || '—')}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <PageResults key={detailModalTask.id} rows={detailModalTask.pageDetails} />
               ) : (
                 <div className="p-6 text-center text-slate-500 bg-slate-900/40 rounded-lg border border-slate-800/80">
                   {detailModalTask.status === 'QUEUED'

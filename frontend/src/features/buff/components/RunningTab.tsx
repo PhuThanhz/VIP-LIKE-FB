@@ -1,4 +1,5 @@
-import { splitRuns, outcomeLabel, countOutcomes } from '../runCounts';
+import { splitRuns, countOutcomes } from '../runCounts';
+import { PageResults } from './PageResults';
 import React, { useState } from 'react';
 import { App } from 'antd';
 import type { AutoBuffProgress, BatchOrder, BuffLogEntry } from '../types';
@@ -327,7 +328,7 @@ export default function RunningTab({
                                 />
                               </div>
 
-                              {/* Recent Fanpage Activities (Last 10) */}
+                              {/* Results of this run, one cell per Page */}
                               {previous.length > 0 && <div className="text-xs text-slate-400 mt-2">Các lần trước · {old.success} thành công · {old.alreadyLiked} đã thích trước · {old.failed} lỗi · {old.skipped} bỏ qua · {old.unverified} chưa xác minh</div>}
                               {current.length > 0 && (
                                 <div className="space-y-2">
@@ -335,28 +336,7 @@ export default function RunningTab({
                                     <span>Hoạt động lần này ({current.length} lượt)</span>
                                     <span className="text-[11px]">Tự cập nhật theo thời gian thực</span>
                                   </div>
-                                  <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/80 divide-y divide-slate-800/60">
-                                    {[...current].reverse().slice(0, 10).map((p: any, pIdx: number) => (
-                                      <div key={pIdx} className="px-3 py-2 flex items-center justify-between text-xs">
-                                        <div className="flex items-center gap-2 truncate">
-                                          <span className="text-slate-500 font-mono text-[11px]">#{current.length - pIdx}</span>
-                                          <span className="font-semibold text-slate-200 truncate">{p.pageName || p.pageId || 'Fanpage'}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 shrink-0">
-                                          {p.status === 'SUCCESS' ? (
-                                            <Tag color="success" className="text-[10px] m-0 border-0">
-                                              ✅ Thành công
-                                            </Tag>
-                                          ) : (
-                                            <Tag title={p.error || p.message} color={outcomeLabel(p) === 'Lỗi' ? 'error' : p.status === 'SKIPPED' ? 'gold' : 'blue'} className="text-[10px] m-0 border-0">
-                                              {outcomeLabel(p)}
-                                            </Tag>
-                                          )}
-                                          <span className="text-[11px] font-mono text-slate-500">{p.time || 'vừa xong'}</span>
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
+                                  <PageResults rows={current} pending={remainingNeeded} />
                                 </div>
                               )}
                             </div>

@@ -4753,7 +4753,7 @@ async function executeQueueTask(task) {
                     commentStatus: ev.commentStatus,
                     shareStatus: ev.shareStatus,
                     reaction: ev.reaction || task.reactionType,
-                    comment: ev.comment || '',
+                    comment: ev.commentText || ev.comment || '',
                     error: ev.error || null,
                     time: new Date().toLocaleTimeString(),
                   });
