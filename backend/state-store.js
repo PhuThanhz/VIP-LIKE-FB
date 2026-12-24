@@ -39,8 +39,48 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   let lastWarnAt = 0;
   let queueRevision = 0;
   let queueBlocked = false;
-  const validQueue = value => Array.isArray(value?.items) &&
-    value.items.every(item => item && typeof item === 'object' && !Array.isArray(item));
+  const queueStatuses = new Set(['QUEUED', 'RUNNING', 'COMPLETED', 'PARTIAL', 'FAILED',
+    'DEAD_LETTER', 'STOPPED', 'CANCELLED', 'NEEDS_REVIEW', 'PAUSED', 'WAITING']);
+  function validQueue(value) {
+    if (!Array.isArray(value?.items)) return false;
+    const ids = new Set();
+    for (const task of value.items) {
+      if (typeof task?.id !== 'string' || !task.id.trim() || ids.has(task.id) ||
+          typeof task.targetUrl !== 'string' || !task.targetUrl.trim() || !queueStatuses.has(task.status)) return false;
+      if (task.pageDetails != null && (!Array.isArray(task.pageDetails) ||
+          task.pageDetails.some(d => !d || typeof d !== 'object'))) return false;
+      if (task.progress != null && (typeof task.progress !== 'object' || Array.isArray(task.progress))) return false;
+      ids.add(task.id);
+    }
+    return true;
+  }
+
+  // Legacy files have no trusted save timestamp. Keep SQL membership and scheduling,
+  // and recover only confirmed progress for the very same task and post.
+  function mergeLegacyProgress(primary, backup) {
+    const byId = new Map(backup.items.map(t => [t.id, t]));
+    const successes = t => Math.max(0, Number(t.progress?.success) || 0, Number(t.result?.success) || 0,
+      (t.pageDetails || []).filter(d => d.status === 'SUCCESS').length);
+    let changed = false;
+    for (const task of primary.items) {
+      const local = byId.get(task.id);
+      if (!local || local.targetUrl !== task.targetUrl) continue;
+      const success = successes(local);
+      if (!Number.isSafeInteger(success) || success <= successes(task)) continue;
+      task.progress = { ...task.progress, success,
+        done: Math.max(success, Number(task.progress?.done) || 0, Number(local.progress?.done) || 0) };
+      if (task.result) task.result.success = success;
+      // Use one set of successes: the same Page may appear in both copies with different timestamps.
+      const localSuccesses = (local.pageDetails || []).filter(d => d.status === 'SUCCESS');
+      const primarySuccesses = (task.pageDetails || []).filter(d => d.status === 'SUCCESS');
+      if (localSuccesses.length > primarySuccesses.length) {
+        const retained = (task.pageDetails || []).filter(d => d.status !== 'SUCCESS');
+        task.pageDetails = [...retained, ...localSuccesses];
+      }
+      changed = true;
+    }
+    return changed;
+  }
   const revision = value => Number.isSafeInteger(value?._queueSavedMs) && value._queueSavedMs > 0
     ? value._queueSavedMs : 0;
 
@@ -83,7 +123,7 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   }
 
   /** Non-blocking atomic file write serialized per key so Event Loop stays responsive. */
-  function writeFileAsync(key, value) {
+  function writeFileAsync(key, value, strict = false) {
     const prev = writeChains.get(key) || Promise.resolve();
     const fp = filePath(key);
     const tmp = `${fp}.tmp`;
@@ -96,6 +136,7 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
       })
       .catch((e) => {
         log.warn(`[StateStore] ⚠️ Error writing file ${keys[key].file}: ${e.message}`);
+        if (strict) throw e;
       });
     writeChains.set(key, next);
     return next;
@@ -180,13 +221,30 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
         const invalidFile = file && !validQueue(file.value);
         if (invalidFile) file = null;
         if (!validQueue(dbValue)) dbValue = null;
-        queueBlocked = !file && !dbValue && Boolean(row || invalidFile || queueFilePresent);
+        // A previous launch may already have quarantined the only file. Never
+        // interpret a quarantine as a fresh installation on the next launch.
+        const quarantined = !file && !dbValue && fs.readdirSync(dataDir)
+          .some(name => name.startsWith(keys[key].file + '.corrupt-'));
+        queueBlocked = !file && !dbValue && Boolean(row || invalidFile || queueFilePresent || quarantined);
         if (queueBlocked) {
           throw new Error('No valid queue snapshot. Refusing to replace existing data with an empty queue.');
         }
         const dbRevision = dbValue ? revision(dbValue) || Number(row?.updatedMs) || 0 : 0;
         queueRevision = Math.max(revision(file?.value), dbRevision);
         newerQueue = !!dbValue && revision(file?.value) > dbRevision;
+        if (dbValue && file && !revision(dbValue) && !revision(file.value) &&
+            mergeLegacyProgress(dbValue, file.value)) {
+          queueRevision = Math.max(Date.now(), queueRevision + 1);
+          dbValue._queueSavedMs = queueRevision;
+          dirty.add(key);
+        }
+        // Finish refreshing the offline copy before reporting the store ready.
+        if (dbValue && !newerQueue && JSON.stringify(dbValue) !== JSON.stringify(file?.value)) {
+          if (invalidFile) {
+            fs.renameSync(filePath(key), filePath(key) + '.corrupt-' + Date.now());
+          }
+          await writeFileAsync(key, dbValue, true);
+        }
       }
       if (newerQueue) {
         cache.set(key, file.value);
