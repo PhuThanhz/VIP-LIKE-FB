@@ -148,3 +148,63 @@ test('malformed local stats cannot overwrite SQL and invalid runtime writes are 
   assert.throws(() => store.write('buff_queue', queue(-2)), /Invalid queue snapshot/);
   assert.equal(state.sql.items[0].progress.success, 40);
 });
+
+test('one corrupt SQL row does not roll back healthy progress or drop other tasks', async () => {
+  const sql = queue(60, 3), local = queue(40, 1);
+  const b = { ...sql.items[0], id: 'b', targetUrl: 'https://example.test/b' };
+  sql.items.push({ ...b, progress: { success: 'bad' } }, { ...b, id: 'c', progress: {success: 5} });
+  local.items.push({ ...b, status: 'QUEUED', progress: { success: 7 } });
+  const { boot, state, file } = fixture(sql, local);
+  for (let i = 0; i < 2; i++) {
+    const restored = await boot();
+    assert.deepEqual(restored.items.map(t => t.progress.success), [60, 7, 5]);
+    assert.equal(restored.items[1].status, 'NEEDS_REVIEW');
+    assert.equal(state.sql.items[0].progress.success, 60);
+  }
+  assert(fs.readdirSync(path.dirname(file)).some(name => name.includes('.corrupt-sql-')));
+});
+
+test('unrecoverable row is isolated without losing the other SQL rows', async () => {
+  const sql = queue(60, 3);
+  sql.items.push({ id: 'bad', progress: { success: -1 } });
+  const { boot, state } = fixture(sql, queue(40, 1));
+  assert.equal((await boot()).items[0].progress.success, 60);
+  assert.equal(state.sql.items.length, 1);
+});
+
+test('offline startup without backup cannot overwrite SQL and recovers on reconnect', async () => {
+  const { state, create, db } = fixture(queue(60, 2), null);
+  state.offline = true;
+  const store = create();
+  await assert.rejects(store.init(db), { code: 'QUEUE_OFFLINE' });
+  assert.equal(store.isReady(), false);
+  assert.throws(() => store.write('buff_queue', { items: [] }), /recovery required/);
+  state.offline = false;
+  await store.flush();
+  await store.init(db);
+  assert.equal(store.isReady(), true);
+  assert.equal(store.read('buff_queue').items[0].progress.success, 60);
+  assert.equal(state.sql.items[0].progress.success, 60);
+});
+
+test('offline restart uses recovery copy when main backup is blocked', async () => {
+  const { boot, file, state } = fixture(queue(60, 2), queue(40, 1));
+  fs.mkdirSync(file + '.tmp');
+  await boot();
+  assert(fs.existsSync(file + '.recovery'));
+  state.offline = true;
+  assert.equal((await boot()).items[0].progress.success, 60);
+  fs.renameSync(file + '.tmp', file + '.test-blocker');
+  assert.equal((await boot()).items[0].progress.success, 60);
+  assert.equal(JSON.parse(fs.readFileSync(file)).items[0].progress.success, 60);
+  assert(!fs.existsSync(file + '.recovery'));
+});
+
+test('both writes blocked prevents silent offline rollback', async () => {
+  const { boot, file, state } = fixture(queue(60, 2), queue(40, 1));
+  fs.mkdirSync(file + '.tmp');
+  fs.mkdirSync(file + '.recovery.tmp');
+  assert.equal((await boot()).items[0].progress.success, 60);
+  state.offline = true;
+  await assert.rejects(boot(), { code: 'QUEUE_OFFLINE' });
+});

@@ -62,6 +62,37 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
     return true;
   }
 
+  // Isolate broken rows without rolling back healthy tasks in the same snapshot.
+  function repairQueue(value, alternate, source) {
+    if (validQueue(value) || !Array.isArray(value?.items)) return value;
+    const rejected = [];
+    const ids = new Map();
+    const items = [];
+    const replacements = new Map();
+    for (const t of value.items) ids.set(t?.id, (ids.get(t?.id) || 0) + 1);
+    for (const t of Array.isArray(alternate?.items) ? alternate.items : []) {
+      if (validQueue({ items: [t] })) replacements.set(t.id, replacements.has(t.id) ? null : t);
+    }
+    for (const t of value.items) {
+      if (ids.get(t?.id) === 1 && validQueue({ items: [t] })) {
+        items.push(t);
+        continue;
+      }
+      rejected.push(t);
+      const replacement = replacements.get(t?.id);
+      if (replacement && t.targetUrl === replacement.targetUrl) {
+        items.push({ ...replacement, status: 'NEEDS_REVIEW', executionStage: 'NEEDS_REVIEW',
+          reviewReason: 'DAMAGED_ROW', error: 'Đã khôi phục từ bản dự phòng. Kiểm tra tiến độ trước khi tiếp tục.' });
+        replacements.delete(t.id);
+      }
+    }
+    if (!items.length) return value;
+    const quarantine = filePath('buff_queue') + '.corrupt-' + source + '-' + Date.now();
+    fs.writeFileSync(quarantine, JSON.stringify({ items: rejected }), { flag: 'wx', mode: 0o600 });
+    log.warn('[StateStore] Quarantined ' + rejected.length + ' invalid queue rows from ' + source);
+    return { ...value, items };
+  }
+
   // Legacy files have no trusted save timestamp. Keep SQL scheduling,
   // and recover only confirmed progress for the very same task and post.
   function mergeLegacyProgress(primary, backup) {
@@ -119,8 +150,7 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   }
 
   /** Reads the JSON file; a corrupt file is renamed to keep it, never overwritten. */
-  function readFile(key) {
-    const fp = filePath(key);
+  function readFile(key, fp = filePath(key)) {
     if (!fs.existsSync(fp)) return null;
     try {
       return { value: JSON.parse(fs.readFileSync(fp, 'utf-8')), mtimeMs: fs.statSync(fp).mtimeMs };
@@ -153,10 +183,24 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
         await fs.promises.writeFile(tmp, payload, 'utf-8');
         await fs.promises.rename(tmp, fp);
         failedBackups.delete(key);
+        if (key === 'buff_queue') await fs.promises.unlink(fp + '.recovery').catch(() => {});
+
       })
-      .catch((e) => {
+      .catch(async (e) => {
         log.warn(`[StateStore] ⚠️ Error writing file ${keys[key].file}: ${e.message}`);
         failedBackups.add(key);
+        if (key === 'buff_queue') {
+          try {
+            await fs.promises.writeFile(fp + '.recovery.tmp', payload, { mode: 0o600 });
+            await fs.promises.rename(fp + '.recovery.tmp', fp + '.recovery');
+          } catch (err) {
+            log.error('[StateStore] Queue recovery copy failed: ' + err.message);
+            // Do not present an obsolete local file as current on an offline restart.
+            for (const old of [fp, fp + '.recovery']) {
+              await fs.promises.rename(old, old + '.corrupt-stale-' + Date.now()).catch(() => {});
+            }
+          }
+        }
       });
     writeChains.set(key, next);
     return next;
@@ -241,6 +285,21 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
       // File timestamps change on copy. Only a revision written by this app proves freshness.
       let newerQueue = false;
       if (key === 'buff_queue') {
+        const recovery = readFile(key, filePath(key) + '.recovery');
+        let usingRecovery = false;
+        if (recovery && validQueue(recovery.value) && (!validQueue(file?.value) ||
+            revision(recovery.value) >= revision(file.value))) {
+          file = recovery;
+          usingRecovery = true;
+        }
+        const repairedDb = repairQueue(dbValue, file?.value, 'sql');
+        if (repairedDb !== dbValue) dirty.add(key);
+        dbValue = repairedDb;
+        if (file) {
+          const repaired = repairQueue(file.value, dbValue, 'local');
+          if (repaired !== file.value) usingRecovery = true;
+          file.value = repaired;
+        }
         const invalidFile = file && !validQueue(file.value);
         if (invalidFile) file = null;
         if (!validQueue(dbValue)) dbValue = null;
@@ -248,7 +307,11 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
         // interpret a quarantine as a fresh installation on the next launch.
         const quarantined = !file && !dbValue && fs.readdirSync(dataDir)
           .some(name => name.startsWith(keys[key].file + '.corrupt-'));
-        queueBlocked = !file && !dbValue && Boolean(row || invalidFile || queueFilePresent || quarantined);
+        if (!dbOk && !file) {
+          queueBlocked = true;
+          throw Object.assign(new Error('Database offline without a usable queue backup'), { code: 'QUEUE_OFFLINE' });
+        }
+        queueBlocked = !file && !dbValue && Boolean(row || invalidFile || queueFilePresent || quarantined || recovery);
         if (queueBlocked) {
           throw new Error('No valid queue snapshot. Refusing to replace existing data with an empty queue.');
         }
@@ -260,6 +323,9 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
           queueRevision = Math.max(Date.now(), queueRevision + 1);
           dbValue._queueSavedMs = queueRevision;
           dirty.add(key);
+        }
+        if (usingRecovery && file && (!dbValue || newerQueue || JSON.stringify(dbValue) === JSON.stringify(file.value))) {
+          await writeFileAsync(key, file.value);
         }
         // Finish refreshing the offline copy before reporting the store ready.
         if (dbValue && !newerQueue && JSON.stringify(dbValue) !== JSON.stringify(file?.value)) {

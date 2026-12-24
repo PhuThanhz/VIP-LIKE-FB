@@ -77,10 +77,13 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use(telemetry.middleware());
 
+let waitingForQueueDatabase = false;
 // For the first few seconds data is still loading from MySQL: block requests so nothing reads/writes stale data
 app.use((req, res, next) => {
   if (req.method === 'OPTIONS' || store.isReady()) return next();
-  return res.status(503).json({ success: false, error: 'The system is starting up, please try again in a few seconds.' });
+  return res.status(503).json({ success: false, error: waitingForQueueDatabase
+    ? 'Chưa kết nối được cơ sở dữ liệu và không có bản lưu hợp lệ. App sẽ thử lại sau 10 giây.'
+    : 'Hệ thống đang khởi động, vui lòng chờ vài giây.' });
 });
 
 // Make sure the data storage directory exists
@@ -7137,9 +7140,10 @@ app.post('/api/license/admin/update-status', requireAdmin, async (req, res) => {
 // Start the server
 
 // Load data from MySQL (or migrate old JSON to MySQL the first time) before accepting requests
-store
-  .init(db)
+function initializeStore() {
+  return store.init(db)
   .then(async (r) => {
+    waitingForQueueDatabase = false;
     console.log(
       r.dbOk
         ? `[StateStore] ✅ Loaded data from MySQL${r.pendingSync.length ? ` (pending sync: ${r.pendingSync.join(', ')})` : ''}.`
@@ -7155,7 +7159,15 @@ store
     // Background-sync old /share/ links in the dedupe registry to the original post URL to detect duplicates across share links
     backfillShareAliases().catch((err) => console.warn('[PagePostRegistry] ⚠️ Alias backfill error:', err.message));
   })
-  .catch((err) => console.error('[StateStore] ❌ Initialization error:', err.message));
+  .catch((err) => {
+    console.error('[StateStore] ❌ Initialization error:', err.message);
+    waitingForQueueDatabase = err.code === 'QUEUE_OFFLINE';
+    if (waitingForQueueDatabase && !isShuttingDown) {
+      setTimeout(() => { if (!isShuttingDown) initializeStore(); }, 10000).unref();
+    }
+  });
+}
+initializeStore();
 
 function saveInterruptedWork(liveAtExit, queueIds) {
   if (!store.isReady()) return;
