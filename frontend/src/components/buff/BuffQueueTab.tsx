@@ -239,7 +239,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
   const [editingTask, setEditingTask] = useState<QueueTask | null>(null);
   const [editTargetLikes, setEditTargetLikes] = useState<number | 'ALL'>(30);
   const [editReactionType, setEditReactionType] = useState<string>('RANDOM_POSITIVE');
-  const [editDelayMinutes, setEditDelayMinutes] = useState<number>(0);
+  const [editDelayMinutes, setEditDelayMinutes] = useState<number | null>(null);
   const [savingEditTask, setSavingEditTask] = useState(false);
 
   // Post detail modal
@@ -435,8 +435,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     setEditingTask(task);
     setEditTargetLikes(task.targetLikes ?? 30);
     setEditReactionType(task.reactionType || 'RANDOM_POSITIVE');
-    const remainMin = task.runAfter ? Math.max(0, Math.round((new Date(task.runAfter).getTime() - Date.now()) / 60000)) : 0;
-    setEditDelayMinutes(remainMin);
+    setEditDelayMinutes(null);
   };
 
   const handleSaveQuickEdit = async () => {
@@ -446,7 +445,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
       const res = await axios.post(`${workerBaseUrl}/api/buff-queue/update/${editingTask.id}`, {
         targetLikes: editTargetLikes,
         reactionType: editReactionType,
-        delayMinutes: editDelayMinutes,
+        ...(editDelayMinutes === null ? {} : { delayMinutes: editDelayMinutes }),
       });
       if (res.data?.success) {
         message.success('Đã cập nhật đơn trong hàng đợi!');
@@ -1862,12 +1861,14 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
               />
             </div>
             <div>
-              <label className="text-xs text-slate-400 mb-1.5 block">Chờ thêm (phút, đặt 0 để sẵn sàng chạy ngay)</label>
+              <label className="text-xs text-slate-400 mb-1.5 block">Đổi thời gian chờ (để trống để giữ lịch, nhập 0 để chạy ngay)</label>
               <InputNumber
                 min={0}
                 max={240}
                 value={editDelayMinutes}
-                onChange={(v) => setEditDelayMinutes(Number(v) || 0)}
+                precision={0}
+                placeholder={editingTask.runAfter ? new Date(editingTask.runAfter).toLocaleString('vi-VN') : 'Giữ lịch hiện tại'}
+                onChange={(v) => setEditDelayMinutes(v == null ? null : Number(v))}
                 addonAfter="phút"
                 className="w-full"
               />

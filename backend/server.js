@@ -97,8 +97,7 @@ if (!fs.existsSync(DATA_DIR)) {
 function loadBuffQueue() {
   const data = store.read('buff_queue');
   if (data && Array.isArray(data.items)) return data;
-  console.warn('[BuffQueue] ⚠️ Queue data is malformed, reinitializing.');
-  return store.write('buff_queue', { items: [] });
+  throw new Error('Queue data is malformed. Existing records have been preserved.');
 }
 
 let syncQueueMysqlTimer = null;
@@ -7280,6 +7279,5 @@ app.listen(PORT, async () => {
     console.warn(`👉 Check the MySQL Server (Port 3306) or the settings in the .env file`);
   }
 
-  // Automatically check and recover tasks stuck in RUNNING after a server restart
-  recoverStaleRunningQueueTasks();
+  // Queue recovery runs once, after store.init and initFenceEpoch finish.
 });

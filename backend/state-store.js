@@ -37,6 +37,12 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   let ready = false;
   let retryTimer = null;
   let lastWarnAt = 0;
+  let queueRevision = 0;
+  let queueBlocked = false;
+  const validQueue = value => Array.isArray(value?.items) &&
+    value.items.every(item => item && typeof item === 'object' && !Array.isArray(item));
+  const revision = value => Number.isSafeInteger(value?._queueSavedMs) && value._queueSavedMs > 0
+    ? value._queueSavedMs : 0;
 
   const bumpVersion = (key) => {
     const next = (versions.get(key) || 0) + 1;
@@ -147,7 +153,8 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
     }
 
     for (const key of Object.keys(keys)) {
-      const file = readFile(key);
+      const queueFilePresent = key === 'buff_queue' && fs.existsSync(filePath(key));
+      let file = readFile(key);
       let row = null;
       if (dbOk) {
         try {
@@ -167,11 +174,21 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
         }
       }
 
-      // A failed shutdown write can leave the SQL row behind the local queue.
-      // Only restore a valid queue and never replace a newer DB row or unrelated settings.
-      const newerQueue = key === 'buff_queue' && file && Array.isArray(file.value?.items) &&
-        Number.isFinite(row?.updatedMs) && file.mtimeMs > row.updatedMs;
-      if (newerQueue && JSON.stringify(file.value) !== JSON.stringify(dbValue)) {
+      // File timestamps change on copy. Only a revision written by this app proves freshness.
+      let newerQueue = false;
+      if (key === 'buff_queue') {
+        const invalidFile = file && !validQueue(file.value);
+        if (invalidFile) file = null;
+        if (!validQueue(dbValue)) dbValue = null;
+        queueBlocked = !file && !dbValue && Boolean(row || invalidFile || queueFilePresent);
+        if (queueBlocked) {
+          throw new Error('No valid queue snapshot. Refusing to replace existing data with an empty queue.');
+        }
+        const dbRevision = dbValue ? revision(dbValue) || Number(row?.updatedMs) || 0 : 0;
+        queueRevision = Math.max(revision(file?.value), dbRevision);
+        newerQueue = !!dbValue && revision(file?.value) > dbRevision;
+      }
+      if (newerQueue) {
         cache.set(key, file.value);
         dirty.add(key);
         log.log('[StateStore] Restored newer local queue. Synchronizing the database.');
@@ -197,6 +214,7 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
 
   /** Synchronous read. Before init finishes, only read the file (not cached in memory) so data doesn't drift. */
   function read(key) {
+    if (key === 'buff_queue' && queueBlocked) throw new Error('Queue recovery required');
     if (!keys[key]) throw new Error(`Key does not exist: ${key}`);
     if (cache.has(key)) return cache.get(key);
     const file = readFile(key);
@@ -206,6 +224,12 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   /** Write: memory + async file (batched over time) + MySQL. */
   function write(key, value) {
     if (!keys[key]) throw new Error(`Key does not exist: ${key}`);
+    if (key === 'buff_queue') {
+      if (queueBlocked) throw new Error('Queue recovery required');
+      if (!validQueue(value)) throw new Error('Invalid queue snapshot');
+      queueRevision = Math.max(Date.now(), queueRevision + 1);
+      value._queueSavedMs = queueRevision;
+    }
     cache.set(key, value);
     bumpVersion(key);
     dirty.add(key);
