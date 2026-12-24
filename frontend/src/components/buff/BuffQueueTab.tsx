@@ -110,6 +110,8 @@ export interface QueueTask {
   finishedAt?: string;
   status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'DEAD_LETTER' | 'NEEDS_REVIEW' | 'STOPPED' | 'CANCELLED';
   savedAt?: string;
+  progressLikes?: number;
+  progress_likes?: number;
   progress?: {
     done: number;
     total: number;
@@ -153,6 +155,10 @@ export interface BuffQueueTabProps {
 }
 
 function reviewSuccess(task: QueueTask) {
+  // Match queueSuccessCount: explicit results (even zero) take precedence over legacy counters.
+  if (task.progress?.success == null && task.result?.success == null && !task.pageDetails?.length) {
+    return Math.max(0, Number(task.progressLikes) || 0, Number(task.progress_likes) || 0);
+  }
   return Math.max(Number(task.progress?.success) || 0, Number(task.result?.success) || 0,
     task.pageDetails?.filter(row => row.status === 'SUCCESS').length || 0);
 }

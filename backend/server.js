@@ -186,7 +186,8 @@ function syncBuffQueueToMysql(queueData) {
         const targetUrl = it.targetUrl || it.normalizedUrl || '';
         const targetLikes = Number(it.targetLikes) || 30;
         const reactionType = it.reactionType || 'RANDOM_POSITIVE';
-        const delayMinutes = Number(it.delayMinutes) || 5;
+        const delayMinutes = it.delayMinutes != null && Number.isFinite(Number(it.delayMinutes))
+          ? Math.max(0, Number(it.delayMinutes)) : 5;
         const enableComment = it.enableComment ? 1 : 0;
         const commentList = JSON.stringify(it.comments || []);
         let status = 'WAITING';
@@ -210,6 +211,8 @@ function syncBuffQueueToMysql(queueData) {
              target_url = VALUES(target_url),
              target_likes = VALUES(target_likes),
              reaction_type = VALUES(reaction_type),
+             delay_minutes = VALUES(delay_minutes),
+             schedule_time = VALUES(schedule_time),
              status = VALUES(status),
              progress_likes = VALUES(progress_likes),
              completed_at = VALUES(completed_at)`,

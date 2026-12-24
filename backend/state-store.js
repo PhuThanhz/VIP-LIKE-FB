@@ -4,7 +4,7 @@
  *  - Reads are always synchronous, served from memory (keeps the way the old code works).
  *  - Writes: update memory → write the JSON file → push to MySQL (batched over time).
  *  - Startup (init): load from MySQL; if MySQL doesn't have it yet, migrate the old JSON data up;
- *    if the file is newer than MySQL (because MySQL failed before), use the file and push it back to MySQL.
+ *    recover a newer queue file after a failed DB write, then sync it back.
  *  - MySQL failing: keep running on JSON, retrying the sync every minute.
  */
 const fs = require('fs');
@@ -23,7 +23,6 @@ const KEYS = {
   page_usage: { file: 'page_usage.json', default: () => ({}), flushMs: 5000 },
 };
 
-const FILE_NEWER_TOLERANCE_MS = 5000;
 const RETRY_INTERVAL_MS = 60 * 1000;
 
 function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, log = console } = {}) {
@@ -168,7 +167,15 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
         }
       }
 
-      if (dbValue !== null) {
+      // A failed shutdown write can leave the SQL row behind the local queue.
+      // Only restore a valid queue and never replace a newer DB row or unrelated settings.
+      const newerQueue = key === 'buff_queue' && file && Array.isArray(file.value?.items) &&
+        Number.isFinite(row?.updatedMs) && file.mtimeMs > row.updatedMs;
+      if (newerQueue && JSON.stringify(file.value) !== JSON.stringify(dbValue)) {
+        cache.set(key, file.value);
+        dirty.add(key);
+        log.log('[StateStore] Restored newer local queue. Synchronizing the database.');
+      } else if (dbValue !== null) {
         cache.set(key, dbValue);
       } else if (file) {
         cache.set(key, file.value);
