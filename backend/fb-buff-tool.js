@@ -3297,6 +3297,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
 
         let consecutiveVoiceMisses = 0;
         for (let i = 0; i < workerPages.length; i++) {
+          if (options.shouldYield?.()) break;
           if (isStopRequested() || globalStopTriggered) {
             results.stopped = true;
             console.warn(`[FB-Buff]${workerTag} 🛑 Stopping the thread at page ${i + 1}/${workerPages.length}`);
@@ -3688,6 +3689,7 @@ async function buffLikesWithPages(cookieStr, targetUrl, options = {}) {
 
       let consecutiveVoiceMisses = 0;
       for (let i = 0; i < pages.length; i++) {
+        if (options.shouldYield?.()) break;
         if (isStopRequested()) {
           results.stopped = true;
           console.warn(`[FB-Buff] 🛑 EMERGENCY STOP detected! Stopping the loop at page ${i + 1}/${pages.length}`);

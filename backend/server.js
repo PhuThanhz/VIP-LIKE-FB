@@ -2070,6 +2070,18 @@ async function checkLicenseOrReject(req, res) {
 }
 
 // Buff Like & Comment (synchronous)
+let manualRequests = 0;
+function manualWorkDue(items = loadBuffQueue().items, now = Date.now()) {
+  return manualRequests > 0 || hasRunningLiveBuffSession() || items.some(t =>
+    !isPostHunterTask(t) && (t.status === 'RUNNING' ||
+      (t.status === 'QUEUED' && new Date(t.runAfter || 0).getTime() <= now)));
+}
+
+function finishManualRequest() {
+  manualRequests--;
+  if (!manualRequests) setImmediate(runQueueWorker);
+}
+
 app.post('/api/buff-like', async (req, res) => {
   if (!(await checkLicenseOrReject(req, res))) return;
 
@@ -2109,6 +2121,7 @@ app.post('/api/buff-like', async (req, res) => {
     });
   }
 
+  manualRequests++;
   try {
     const sysSettings = loadBuffSettings();
     const proxyPool = Array.isArray(sysSettings.proxyPool) ? sysSettings.proxyPool : [];
@@ -2241,6 +2254,8 @@ app.post('/api/buff-like', async (req, res) => {
   } catch (err) {
     console.error('[Buff API] ❌ Buff Like/Comment error:', err.message);
     return res.status(500).json({ success: false, error: err.message });
+  } finally {
+    finishManualRequest();
   }
 });
 
@@ -2749,6 +2764,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
     };
   }
   activeLiveBuffSessions.set(sessionKey, activeLiveBuffSession);
+  manualRequests++;
 
   try {
     const sysSettings = loadBuffSettings();
@@ -3103,6 +3119,8 @@ app.post('/api/buff-like-stream', async (req, res) => {
     sendEvent('error', { error: err.message });
     res.end();
     setImmediate(() => runQueueWorker());
+  } finally {
+    finishManualRequest();
   }
 });
 
@@ -4057,6 +4075,11 @@ async function executeQueueTask(task) {
     await resolvePostUrlCanonical(task.targetUrl).catch(() => normUrl);
     allAvailablePages = filterAvailablePagesForPost(normUrl, allAvailablePages);
     allAvailablePages = selectedPagesOnly(allAvailablePages, task.selectedPageIds);
+    if (currentTask.yieldedForManual) {
+      const done = new Set((currentTask.pageDetails || []).filter(d =>
+        d.status === 'SUCCESS' || d.status === 'ALREADY_LIKED').map(d => String(d.pageId)));
+      allAvailablePages = allAvailablePages.filter(p => !done.has(String(p.id)));
+    }
     const priorSuccess = queueSuccessCount(currentTask);
     if (!allAvailablePages.length) {
       const qd = loadBuffQueue();
@@ -4163,6 +4186,11 @@ async function executeQueueTask(task) {
       saveBuffQueue(qdDispatch);
     }
 
+    let yielded = false;
+    const shouldYield = () => {
+      if (!yielded && isPostHunterTask(task) && manualWorkDue()) yielded = true;
+      return yielded;
+    };
     const isTaskCancelled = () => cancelledTaskIds.has(task.id) || (isPostHunterPaused() && isPostHunterTask(task));
     const laneErrors = [];
     // Re-read the live ceiling before each reservation, including runs originally configured as ALL.
@@ -4189,7 +4217,7 @@ async function executeQueueTask(task) {
     // Run 1 thread per Via sequentially (avoids the "using this too fast" warning) and allow up to 2 different Vias in parallel
     await runWithConcurrency(viaGroups, maxViaParallel, async (group) => {
       if (isEmergencyStopped() || isTaskCancelled()) return;
-      if (reached()) return;
+      if (reached() || shouldYield()) return;
 
       const laneUid = fbBuffTool.getUserIdFromCookie(group.cookieString);
       const effectiveSpeedMode = task.speedMode || sysSettings.defaultSpeedMode || 'NORMAL';
@@ -4221,6 +4249,7 @@ async function executeQueueTask(task) {
             comments: task.comments || [],
             proxyUrl: group.proxyUrl,
             proxyPool,
+            shouldYield,
             reserveKpiSlot: reserve,
             shouldStop: () => fence?.isStale() || isEmergencyStopped() || isTaskCancelled() || reached(),
             onProgress: (ev) => {
@@ -4323,6 +4352,16 @@ async function executeQueueTask(task) {
     const t = qd.items.find((it) => it.id === task.id);
     if (t) {
       const finalSuccess = Math.max(totalSuccess, queueSuccessCount(t));
+      if (yielded && !cancelled && !isEmergencyStopped() && !t.stopRequested &&
+          t.status === 'RUNNING' && finalSuccess < liveGoal()) {
+        t.status = 'QUEUED';
+        t.executionStage = 'INITIALIZED';
+        t.currentRunningPageName = null;
+        t.yieldedForManual = true;
+        t.progress = { ...t.progress, done: totalDone, success: finalSuccess, failed: totalFailed, total: liveGoal() };
+        saveBuffQueue(qd);
+        return;
+      }
       const finalFailed = (t.pageDetails || []).filter((d) => d.status === 'ERROR' || d.status === 'FAILED').length;
       if (t.progress) t.progress.success = finalSuccess;
       const autoRefilledCount = Math.max(0, (finalSuccess + finalFailed) - desiredLikes);
@@ -4539,7 +4578,7 @@ async function runQueueWorker() {
   if (!store.isReady() || isQueueDispatching) return;
   if (isEmergencyStopped()) return;
   // Wait for any direct Form buff ("Tiến độ trực tiếp") to finish before starting queued posts
-  if (hasRunningLiveBuffSession()) return;
+  if (manualRequests || hasRunningLiveBuffSession()) return;
   const sysSettings = loadBuffSettings();
   if (sysSettings.autoQuietHoursEnabled && isInQuietHours(sysSettings.autoQuietStart, sysSettings.autoQuietEnd)) {
     return;
@@ -4575,6 +4614,7 @@ async function runQueueWorker() {
       .sort((a, b) => {
         const order = Number(isPostHunterTask(a)) - Number(isPostHunterTask(b));
         if (order) return order;
+        if (isPostHunterTask(a) && !!a.yieldedForManual !== !!b.yieldedForManual) return a.yieldedForManual ? -1 : 1;
         const pA = priorityWeight[a.priority] || 2;
         const pB = priorityWeight[b.priority] || 2;
         if (pB !== pA) return pB - pA;
@@ -4602,7 +4642,10 @@ async function runQueueWorker() {
       viaSafeParallel - activeBuffTaskIds.size,
       idleViasCount > 0 ? idleViasCount : 1
     );
-    const tasksToRun = eligibleQueued.slice(0, availableSlots);
+    if (manualRequests || hasRunningLiveBuffSession() || isEmergencyStopped()) return;
+    const holdHunter = manualWorkDue();
+    const tasksToRun = eligibleQueued.filter(t => t.status === 'QUEUED' &&
+      !(isPostHunterTask(t) && (holdHunter || isPostHunterPaused()))).slice(0, availableSlots);
 
     for (const task of tasksToRun) {
       executeQueueTask(task);
@@ -4712,7 +4755,8 @@ app.post('/api/buff-queue/clear-all', async (req, res) => {
 
 app.get('/api/buff-monitors', (req, res) => {
   try {
-    const tagCore = `m:${store.getVersion('buff_monitors')}:${store.getVersion('buff_queue')}:${store.getVersion('buff_history')}:${store.getVersion('system_settings')}`;
+    const hunterWaiting = manualWorkDue();
+    const tagCore = `m:${Number(hunterWaiting)}:${store.getVersion('buff_monitors')}:${store.getVersion('buff_queue')}:${store.getVersion('buff_history')}:${store.getVersion('system_settings')}`;
     if (sendNotModifiedIfMatch(req, res, tagCore)) return;
 
     const data = loadBuffMonitors();
@@ -4727,6 +4771,7 @@ app.get('/api/buff-monitors', (req, res) => {
         skippedLimitCount: Array.isArray(postLog) ? postLog.filter((e) => e.status === 'SKIPPED_LIMIT').length : 0,
       })),
       postHunterPaused: isPostHunterPaused(),
+      hunterWaiting,
       queueCount: (queueData.items || []).filter((it) => it.status === 'QUEUED').length,
       historyCount: Object.keys(history).length,
     });
@@ -5727,7 +5772,7 @@ app.post('/api/buff-monitors/:id/scan-now', async (req, res) => {
 let isHunterScanning = false;
 async function runHunterScheduler() {
   if (!store.isReady()) return;
-  if (isHunterScanning || isEmergencyStopped() || isPostHunterPaused()) return;
+  if (isHunterScanning || isEmergencyStopped() || isPostHunterPaused() || manualWorkDue()) return;
   const data = loadBuffMonitors();
   const activeMonitors = (data.monitors || []).filter((m) => m.status === 'ACTIVE');
   if (activeMonitors.length === 0) return;
@@ -5765,7 +5810,7 @@ async function runHunterScheduler() {
     }).catch(() => null);
 
     for (const mon of dueMonitors) {
-      if (isEmergencyStopped()) break;
+      if (isEmergencyStopped() || isPostHunterPaused() || manualWorkDue()) break;
       try {
         console.log(`[PostHunter Scheduler] ⏰ Time to scan monitor: ${mon.targetName} (${mon.targetUrl})`);
         await scanMonitorTarget(mon.id, { browser: sharedBrowser });

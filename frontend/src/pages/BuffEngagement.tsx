@@ -102,6 +102,7 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
     handleClearAllQueue,
     handleRetryQueueTask,
     monitors,
+    hunterWaiting,
     postHunterPaused,
     fetchBuffMonitors,
     isMonitorModalOpen,
@@ -527,6 +528,7 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                   workerBaseUrl={WORKER_BASE_URL}
                   monitors={monitors as any}
                   queueItems={queueItems}
+                  hunterWaiting={hunterWaiting}
                   postHunterPaused={postHunterPaused}
                   onTogglePostHunterPaused={handleTogglePostHunterPaused}
                   autoBuffOwnPosts={Boolean(bmOverview?.system?.autoBuffOwnPosts)}

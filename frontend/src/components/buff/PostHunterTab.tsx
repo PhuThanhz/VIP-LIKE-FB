@@ -56,6 +56,7 @@ interface PostHunterTabProps {
   workerBaseUrl: string;
   monitors: HunterMonitor[];
   queueItems: any[];
+  hunterWaiting?: boolean;
   postHunterPaused?: boolean;
   onTogglePostHunterPaused?: (paused: boolean) => Promise<void> | void;
   autoBuffOwnPosts: boolean;
@@ -152,6 +153,7 @@ export default function PostHunterTab({
   workerBaseUrl,
   monitors,
   queueItems,
+  hunterWaiting = false,
   postHunterPaused = false,
   onTogglePostHunterPaused,
   autoBuffOwnPosts,
@@ -479,10 +481,10 @@ export default function PostHunterTab({
             <div className="flex items-center gap-2.5">
               <span className="text-[15px] font-semibold text-slate-100">Tự săn bài mới</span>
               <Badge
-                status={postHunterPaused ? 'warning' : 'success'}
+                status={postHunterPaused || hunterWaiting ? 'warning' : 'success'}
                 text={
-                  <span className={`text-xs ${postHunterPaused ? 'text-amber-300' : 'text-emerald-300'}`}>
-                    {postHunterPaused ? 'Tạm dừng' : 'Đang chạy'}
+                  <span className={`text-xs ${postHunterPaused || hunterWaiting ? 'text-amber-300' : 'text-emerald-300'}`}>
+                    {postHunterPaused ? 'Tạm dừng' : hunterWaiting ? 'Nhường đơn thủ công' : 'Đang chạy'}
                   </span>
                 }
               />

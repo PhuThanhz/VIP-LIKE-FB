@@ -96,22 +96,24 @@ export function useBuffQueue() {
 /** Post Hunter monitors + global pause flag; every 15s */
 export function useBuffMonitors() {
   const [monitors, setMonitors] = useState<BuffMonitor[]>([]);
+  const [hunterWaiting, setHunterWaiting] = useState(false);
   const [postHunterPaused, setPostHunterPaused] = useState<boolean>(false);
 
-  const fetchBuffMonitors = usePolledResource<{ paused: boolean; monitors: BuffMonitor[] }>(
+  const fetchBuffMonitors = usePolledResource<{ waiting: boolean; paused: boolean; monitors: BuffMonitor[] }>(
     `${WORKER_BASE_URL}/api/buff-monitors`,
     (data) =>
       data?.success
-        ? { paused: Boolean(data.postHunterPaused), monitors: data.monitors || [] }
+        ? { waiting: Boolean(data.hunterWaiting), paused: Boolean(data.postHunterPaused), monitors: data.monitors || [] }
         : null,
     (next) => {
       setMonitors(next.monitors);
       setPostHunterPaused(next.paused);
+      setHunterWaiting(next.waiting);
     },
     15000
   );
 
-  return { monitors, postHunterPaused, setPostHunterPaused, fetchBuffMonitors };
+  return { monitors, hunterWaiting, postHunterPaused, setPostHunterPaused, fetchBuffMonitors };
 }
 
 /** Via / BM fleet overview (health, dedupe, system status); every 15s */

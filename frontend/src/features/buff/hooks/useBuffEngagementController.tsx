@@ -641,7 +641,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
   // ─────────────────────────────────────────────────────────────────────────────
   // POST HUNTER & AUTO-MONITORS STATE & HANDLERS
   // ─────────────────────────────────────────────────────────────────────────────
-  const { monitors, postHunterPaused, setPostHunterPaused, fetchBuffMonitors } = useBuffMonitors();
+  const { monitors, hunterWaiting, postHunterPaused, setPostHunterPaused, fetchBuffMonitors } = useBuffMonitors();
   const [isMonitorModalOpen, setIsMonitorModalOpen] = useState<boolean>(false);
   const [monitorModalTarget, setMonitorModalTarget] = useState<{ editing?: BuffMonitor; prefillUrl?: string }>({});
 
@@ -1444,6 +1444,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     handleClearAllQueue,
     handleRetryQueueTask,
     monitors,
+    hunterWaiting,
     postHunterPaused,
     fetchBuffMonitors,
     isMonitorModalOpen,
