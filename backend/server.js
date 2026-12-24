@@ -449,6 +449,27 @@ function saveBuffMonitors(data) {
   store.write('buff_monitors', data);
 }
 
+function applyMonitorLimit(task, monitor) {
+  const limit = Number(monitor?.buffConfig?.targetLikes);
+  if (!Number.isSafeInteger(limit) || limit < 1) return;
+  if (task.targetLikes === 'ALL' || Number(task.targetLikes) > limit) {
+    task.targetLikes = limit;
+  }
+}
+
+function refreshPendingLimits(monitors) {
+  const byId = new Map(monitors.map(m => [m.id, m]));
+  const queue = loadBuffQueue();
+  let changed = false;
+  for (const item of queue.items) {
+    if (!item.monitorId || !['QUEUED', 'PARTIAL'].includes(item.status)) continue;
+    const before = item.targetLikes;
+    applyMonitorLimit(item, byId.get(item.monitorId));
+    if (before !== item.targetLikes) changed = true;
+  }
+  if (changed) saveBuffQueue(queue);
+}
+
 function parseTargetLikes(value, fallback = 30) {
   if (value === 'ALL' || value === 0 || value === '0') return 'ALL';
   const n = parseInt(value, 10);
@@ -3882,6 +3903,29 @@ async function executeQueueTask(task) {
     return;
   }
 
+  if (currentTask.monitorId) {
+    const monitor = loadBuffMonitors().monitors.find(m => m.id === currentTask.monitorId);
+    applyMonitorLimit(currentTask, monitor);
+    task.targetLikes = currentTask.targetLikes;
+    const success = Math.max(
+      Number(currentTask.progress?.success) || 0,
+      Number(currentTask.result?.success) || 0,
+      Number(currentTask.progress_likes ?? currentTask.progressLikes) || 0,
+      (currentTask.pageDetails || []).filter(d => d.status === 'SUCCESS').length
+    );
+    currentTask.progress = { ...currentTask.progress, success };
+    if (success >= Number(task.targetLikes)) {
+      currentTask.status = currentTask.executionStage = 'COMPLETED';
+      currentTask.finishedAt = new Date().toISOString();
+      currentTask.currentRunningPageName = null;
+      currentTask.progress.total = currentTask.progress.kpiTarget = task.targetLikes;
+      currentTask.result = { ...currentTask.result, success, targetKpi: task.targetLikes };
+      activeBuffTaskIds.delete(task.id);
+      saveBuffQueue(queueData);
+      return;
+    }
+  }
+
   currentTask.status = 'RUNNING';
   currentTask.executionStage = 'PREPARING';
   currentTask.startedAt = new Date().toISOString();
@@ -4734,12 +4778,12 @@ function evaluateMonitorSmartFilter(post, buffConfig = {}) {
     };
   }
 
-  let finalTargetLikes = buffConfig.targetLikes || 30;
+  let finalTargetLikes = parseTargetLikes(buffConfig.targetLikes, 30);
   if (typeof finalTargetLikes === 'number' && buffConfig.variancePercent) {
     const vPct = Math.min(30, Math.max(5, parseInt(buffConfig.variancePercent, 10)));
     const delta = Math.round(finalTargetLikes * (vPct / 100));
-    const jitter = Math.floor(Math.random() * (delta * 2 + 1)) - delta;
-    finalTargetLikes = Math.max(10, finalTargetLikes + jitter);
+    const jitter = -Math.floor(Math.random() * (delta + 1));
+    finalTargetLikes = Math.max(1, finalTargetLikes + jitter);
   }
 
   if (buffConfig.smartTarget && typeof finalTargetLikes === 'number') {
@@ -4750,7 +4794,7 @@ function evaluateMonitorSmartFilter(post, buffConfig = {}) {
         note: `Đã có ${curReactions} cảm xúc (đạt mục tiêu ${finalTargetLikes})`,
       };
     }
-    finalTargetLikes = Math.max(5, finalTargetLikes - curReactions);
+    finalTargetLikes = Math.max(1, finalTargetLikes - curReactions);
   }
 
   return {
@@ -4889,6 +4933,7 @@ app.post('/api/buff-monitors', (req, res) => {
           updatedAt: new Date().toISOString(),
         };
         saveBuffMonitors(data);
+        refreshPendingLimits(data.monitors);
         return res.json({ success: true, monitor: data.monitors[idx] });
       }
     }
@@ -6918,6 +6963,7 @@ store
     await initFenceEpoch();
     // Automatically check and recover tasks stuck in RUNNING once the MySQL data is fully loaded into memory!
     recoverStaleRunningQueueTasks();
+    refreshPendingLimits(loadBuffMonitors().monitors);
     // Background-sync old /share/ links in the dedupe registry to the original post URL to detect duplicates across share links
     backfillShareAliases().catch((err) => console.warn('[PagePostRegistry] ⚠️ Alias backfill error:', err.message));
   })

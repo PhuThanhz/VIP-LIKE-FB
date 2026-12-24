@@ -573,7 +573,7 @@ export default function MonitorFormModal({
             Nâng cao
             {!monShowAdvanced && (
               <span className="text-slate-600">
-                · quét {monInterval}m · ±{monVariancePercent}% · {monViaMode === 'ALL_VIAS' ? 'tất cả via' : 'via đầu tiên'}
+                · quét {monInterval}m · −{monVariancePercent}% · {monViaMode === 'ALL_VIAS' ? 'tất cả via' : 'via đầu tiên'}
               </span>
             )}
           </button>
@@ -590,17 +590,17 @@ export default function MonitorFormModal({
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-slate-400 mb-1 block">Dao động số like</label>
+                  <label className="text-xs text-slate-400 mb-1 block">Giảm ngẫu nhiên tối đa</label>
                   <Select
                     value={monVariancePercent}
                     onChange={(v) => setMonVariancePercent(v)}
                     className="w-full"
                     options={[
                       { value: 0, label: 'Không' },
-                      { value: 5, label: '±5%' },
-                      { value: 10, label: '±10%' },
-                      { value: 15, label: '±15%' },
-                      { value: 20, label: '±20%' },
+                      { value: 5, label: '−5%' },
+                      { value: 10, label: '−10%' },
+                      { value: 15, label: '−15%' },
+                      { value: 20, label: '−20%' },
                     ]}
                   />
                 </div>
