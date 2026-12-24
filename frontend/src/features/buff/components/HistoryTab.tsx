@@ -1,7 +1,25 @@
 import React, { lazy, Suspense, useMemo, useState } from 'react';
-import { App, Button, Card, Col, Dropdown, Input, Row, Segmented, Select, Table, Tag, Tooltip } from 'antd';
+import {
+  App,
+  Button,
+  Card,
+  Dropdown,
+  Input,
+  Segmented,
+  Select,
+  Table,
+  Tooltip,
+} from 'antd';
 import type { BuffLogEntry } from '../types';
-import { CopyOutlined, ExportOutlined, HistoryOutlined, MoreOutlined, PlayCircleOutlined, RedoOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import {
+  CopyOutlined,
+  ExportOutlined,
+  HistoryOutlined,
+  MoreOutlined,
+  PlayCircleOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
 import { REACTIONS } from '../constants';
 import { TableSkeleton } from '../../../components/common/SaaSLoadingSkeleton';
 import api from '../../../config/axios';
@@ -189,13 +207,13 @@ export default function HistoryTab({
 
   return (
               <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="app-surface w-fit p-1.5">
                   <Segmented<'LOGS' | 'WEEKLY'>
                     value={historyView}
                     onChange={setHistoryView}
                     options={[
-                      { value: 'LOGS', label: 'Nhật ký chi tiết' },
-                      { value: 'WEEKLY', label: 'Báo cáo tuần' },
+                      { value: 'LOGS', label: 'Từng bài' },
+                      { value: 'WEEKLY', label: 'Theo tuần' },
                     ]}
                   />
                 </div>
@@ -206,49 +224,13 @@ export default function HistoryTab({
                   </Suspense>
                 ) : (
                 <>
-                {/* Metric Summary Cards */}
-                <Row gutter={[12, 12]}>
-                  <Col xs={12} sm={6}>
-                    <div className="p-3.5 app-surface text-center">
-                      <div className="text-[11px] font-bold text-slate-400 uppercase">Tổng lượt chạy</div>
-                      <div className="text-2xl font-semibold text-slate-100 mt-1">{buffLogs.length}</div>
-                    </div>
-                  </Col>
-                  <Col xs={12} sm={6}>
-                    <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30 text-center">
-                      <div className="text-[11px] font-bold text-emerald-400 uppercase">Like thành công</div>
-                      <div className="text-2xl font-semibold text-emerald-300 mt-1">
-                        {buffLogs.reduce((acc, l) => acc + getLogCounts(l).success, 0)}
-                      </div>
-                    </div>
-                  </Col>
-                  <Col xs={12} sm={6}>
-                    <div className="p-3.5 rounded-xl bg-blue-950/30 border border-blue-500/30 text-center">
-                      <div className="text-[11px] font-bold text-blue-400 uppercase">Đã like trước</div>
-                      <div className="text-2xl font-semibold text-blue-300 mt-1">
-                        {buffLogs.reduce((acc, l) => acc + getLogCounts(l).alreadyLiked, 0)}
-                      </div>
-                    </div>
-                  </Col>
-                  <Col xs={12} sm={6}>
-                    <div className="p-3.5 rounded-xl bg-rose-950/30 border border-rose-500/30 text-center">
-                      <div className="text-[11px] font-bold text-rose-400 uppercase">Lỗi / Thất bại</div>
-                      <div className="text-2xl font-semibold text-rose-300 mt-1">
-                        {buffLogs.reduce((acc, l) => acc + getLogCounts(l).failed, 0)}
-                      </div>
-                    </div>
-                  </Col>
-                </Row>
-
                 {/* 7-Day KPI Mini Bar Chart */}
                 {buffLogs.length > 0 && (
                   <div className="app-surface px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="shrink-0">
-                      <div className="text-xs font-semibold text-slate-200">Hiệu suất 7 ngày qua</div>
-                      <div className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-                        <b className="text-emerald-300">{daily7Kpi.totalSuccess}</b> like · tỷ lệ thành công{' '}
-                        <b className="text-sky-300">{daily7Kpi.rate}%</b>
-                      </div>
+                      <div className="text-xs text-slate-400">7 ngày qua</div>
+                      <div className="text-2xl font-semibold text-slate-50 tabular-nums">{daily7Kpi.totalSuccess.toLocaleString('vi-VN')} like</div>
+                      <div className="text-xs text-slate-400 tabular-nums">{daily7Kpi.rate}% thành công</div>
                     </div>
                     <div className="flex-1 grid grid-cols-7 gap-2 items-end h-14 pt-1">
                       {daily7Kpi.days.map((d) => {
@@ -283,12 +265,12 @@ export default function HistoryTab({
                 )}
 
                 {/* Filter and Actions Bar */}
-                <Card className="app-surface p-0">
-                  <div className="p-3 space-y-3">
+                <div className="app-surface p-3">
+                  <div className="space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <Input
                         prefix={<SearchOutlined className="text-slate-400" />}
-                        placeholder="Tìm theo link bài, Via hoặc tên Page..."
+                        placeholder="Tìm bài, Via hoặc Page"
                         value={logSearchQuery}
                         onChange={(e) => setLogSearchQuery(e.target.value)}
                         className="flex-1 min-w-[240px]"
@@ -417,7 +399,7 @@ export default function HistoryTab({
                       </div>
                     </div>
                   </div>
-                </Card>
+                </div>
 
                 {/* List / Table of Logs */}
                 {buffLogsLoading && buffLogs.length === 0 ? (
@@ -446,7 +428,8 @@ export default function HistoryTab({
                       dataSource={filteredBuffLogs}
                       rowKey="id"
                       pagination={{ pageSize: 10, showTotal: (t) => `Tổng ${t} lượt buff` }}
-                      scroll={{ x: 1000 }}
+                      scroll={{ x: 760 }}
+                      tableLayout="fixed"
                       className="ant-table-dark-custom"
                       columns={[
                         {
@@ -456,20 +439,13 @@ export default function HistoryTab({
                           width: 160,
                           sorter: (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
                           defaultSortOrder: 'descend',
-                          render: (val: string, log) => (
+                          render: (val: string) => (
                             <div className="leading-tight">
                               <div className="text-sm text-slate-100 tabular-nums font-medium">
                                 {new Date(val).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                               </div>
                               <div className="text-xs text-slate-500 mt-1 tabular-nums whitespace-nowrap flex items-center gap-1.5">
                                 <span>{new Date(val).toLocaleDateString('vi-VN')}</span>
-                                {log.type === 'QUEUE' ? (
-                                  <Tag color="cyan" className="m-0 border-0 text-[10px] px-1.5 py-0 leading-tight">Hàng đợi</Tag>
-                                ) : log.type === 'BATCH' ? (
-                                  <Tag color="purple" className="m-0 border-0 text-[10px] px-1.5 py-0 leading-tight">Hàng loạt</Tag>
-                                ) : (
-                                  <Tag color="blue" className="m-0 border-0 text-[10px] px-1.5 py-0 leading-tight">Đơn lẻ</Tag>
-                                )}
                               </div>
                             </div>
                           ),
@@ -490,75 +466,40 @@ export default function HistoryTab({
                               </a>
                               {log.accountName && (
                                 <div className="text-xs text-slate-500 mt-1 truncate max-w-sm">
-                                  Via: <span className="text-slate-300">{log.accountName}</span>
+                                  {log.accountName}
                                 </div>
                               )}
                             </div>
                           ),
                         },
                         {
-                          title: 'Cảm xúc',
-                          dataIndex: 'reactionType',
-                          key: 'reactionType',
-                          width: 120,
-                          render: (reactionType: string) => {
-                            const reactionObj = REACTIONS.find((r) => r.key === reactionType) || REACTIONS[0];
-                            return (
-                              <span className="inline-flex items-center gap-1.5 text-sm text-slate-200">
-                                <span>{reactionObj.emoji}</span>
-                                {reactionObj.shortLabel}
-                              </span>
-                            );
-                          },
-                        },
-                        {
                           title: 'Kết quả',
                           key: 'counts',
-                          width: 200,
+                          width: 230,
                           render: (_, log) => {
                             const counts = getLogCounts(log);
-                            const extras = [
-                              counts.comments > 0 && { text: `${counts.comments} comments`, cls: 'text-slate-400' },
-                              counts.alreadyLiked > 0 && { text: `${counts.alreadyLiked} đã like trước`, cls: 'text-slate-400' },
-                              counts.unverified > 0 && { text: `${counts.unverified} unverified`, cls: 'text-amber-400' },
-                              counts.failed > 0 && { text: `${counts.failed} errors`, cls: 'text-rose-400' },
-                            ].filter(Boolean) as { text: string; cls: string }[];
+                            const reaction = REACTIONS.find((r) => r.key === log.reactionType) || REACTIONS[0];
+                            const pct = (n: number) => (counts.total > 0 ? `${(n / counts.total) * 100}%` : '0%');
                             return (
-                              <div className="leading-tight">
-                                <div className="text-sm text-slate-200">
-                                  <span className="font-semibold text-emerald-400 tabular-nums">{counts.success}</span> thành công
+                              <div
+                                title={[
+                                  `${counts.success} thành công`,
+                                  `${counts.comments} bình luận`,
+                                  `${counts.alreadyLiked} đã like trước`,
+                                  `${counts.unverified} chưa xác minh`,
+                                  `${counts.failed} lỗi`,
+                                  `${counts.skipped} bỏ qua`,
+                                ].join(' · ')}
+                              >
+                                <div className="text-sm tabular-nums text-slate-200">
+                                  {reaction.emoji} <b className="font-semibold">{counts.success}</b>/{counts.total}
+                                  {counts.failed > 0 && <span className="ml-2 text-xs text-rose-400">{counts.failed} lỗi</span>}
                                 </div>
-                                {extras.length > 0 && (
-                                  <div className="text-xs mt-1">
-                                    {extras.map((e, i) => (
-                                      <span key={e.text} className={e.cls}>
-                                        {i > 0 && <span className="text-slate-600"> · </span>}
-                                        {e.text}
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          },
-                        },
-                        {
-                          title: 'Fanpage',
-                          key: 'details',
-                          width: 150,
-                          render: (_, log) => {
-                            const counts = getLogCounts(log);
-                            const pct = (n: number) => counts.total > 0 ? `${(n / counts.total) * 100}%` : '0%';
-                            return (
-                              <div className="leading-tight">
-                                <div className="text-sm text-slate-200 tabular-nums">{counts.total} lượt</div>
-                                <div className="mt-1 text-xs"><span className="text-rose-400">{counts.failed} lỗi</span> · <span className="text-amber-300">{counts.skipped} bỏ qua</span></div>
-                                <div className="flex h-1 rounded-full overflow-hidden bg-slate-800 w-full max-w-[112px] mt-2">
+                                <div className="mt-1.5 flex h-1.5 w-full max-w-[170px] overflow-hidden rounded-full bg-slate-800">
                                   <div className="bg-emerald-500" style={{ width: pct(counts.success) }} />
                                   <div className="bg-slate-500" style={{ width: pct(counts.alreadyLiked) }} />
-                                  <div className="bg-amber-500" style={{ width: pct(counts.unverified) }} />
+                                  <div className="bg-amber-500" style={{ width: pct(counts.unverified + counts.skipped) }} />
                                   <div className="bg-rose-500" style={{ width: pct(counts.failed) }} />
-                                  <div className="bg-yellow-300" style={{ width: pct(counts.skipped) }} />
                                 </div>
                               </div>
                             );
@@ -573,11 +514,7 @@ export default function HistoryTab({
                             <div className="flex items-center justify-end gap-1.5">
                               <Button
                                 size="small"
-                                type="primary"
-                                ghost
-                                icon={<RedoOutlined />}
                                 onClick={() => onBuffAgain(log)}
-                                className="text-xs font-semibold h-7 px-2"
                               >
                                 Buff thêm
                               </Button>

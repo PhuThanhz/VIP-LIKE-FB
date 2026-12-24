@@ -538,7 +538,7 @@ export default function PostHunterTab({
           <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3 text-xs text-slate-300 space-y-1.5">
             <div className="font-semibold text-slate-100">Cách dùng Săn bài</div>
             <div>
-              <b>1. Chuẩn bị Via:</b> vào <i>Via &amp; Fanpage</i> thêm ít nhất 1 Via còn sống. Theo dõi Group kín thì Via phải là thành viên Group.
+              <b>1. Chuẩn bị Via:</b> vào mục <i>Via</i> thêm ít nhất 1 Via còn sống. Theo dõi Group kín thì Via phải là thành viên Group.
             </div>
             <div>
               <b>2. Thêm monitor:</b> bấm <i>Thêm monitor</i>, dán link Page/Group, chọn số like mỗi bài và số bài mỗi ngày. Có thể bấm
@@ -568,8 +568,8 @@ export default function PostHunterTab({
         )}
 
         {(() => {
-          const remainingCap = bmOverview?.bmHealth?.remainingDailyActions;
-          const totalCap = bmOverview?.bmHealth?.totalDailyCapacity;
+          const remainingCap = bmOverview?.remainingDailyActions;
+          const totalCap = bmOverview?.totalDailyCapacity;
           if (typeof remainingCap !== 'number' || typeof totalCap !== 'number' || totalCap <= 0) return null;
           const estimatedDemand = monitors
             .filter((m) => m.status === 'ACTIVE')

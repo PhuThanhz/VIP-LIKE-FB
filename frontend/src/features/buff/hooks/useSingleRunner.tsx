@@ -140,8 +140,8 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
       if (!activeCookie) {
         throw new Error(
           fbAccounts.length > 0
-            ? `Chưa có Via nào có Cookie (${fbAccounts.length} Via đang trống Cookie). Vào "Via & Fanpage" bấm "Đổi Cookie" để dán Cookie rồi chạy lại.`
-            : 'Chưa có Via nào. Vào "Via & Fanpage" thêm Via và dán Cookie trước khi chạy.'
+            ? `Chưa có Via nào có Cookie (${fbAccounts.length} Via đang trống Cookie). Vào mục "Via" bấm "Đổi Cookie" để dán Cookie rồi chạy lại.`
+            : 'Chưa có Via nào. Vào mục "Via" thêm Via và dán Cookie trước khi chạy.'
         );
       }
       if (!isFacebookPostUrl(targetPostUrl)) {

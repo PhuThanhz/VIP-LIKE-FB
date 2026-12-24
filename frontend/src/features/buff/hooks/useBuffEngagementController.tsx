@@ -34,7 +34,7 @@ import { useAccountsAndPages } from './useAccountsAndPages';
 export function useBuffEngagementController(props: BuffEngagementProps = {}) {
   const [searchParams] = useSearchParams();
   const { message, modal, notification } = App.useApp();
-  const { openModal: openCookieAlertModal } = useCookieAlert();
+  const { openModal: openCookieAlertModal, deadVias: alertDeadVias } = useCookieAlert();
 
   const [internalActiveTabKey, setInternalActiveTabKey] = useState<string>('buff-like');
   const activeTabKey = props.activeTabKey !== undefined ? props.activeTabKey : internalActiveTabKey;
@@ -673,6 +673,11 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
       ).map((v: any) => ({ ...v, tokenStatus: v.sessionWarning || v.tokenStatus })),
     [bmOverview]
   );
+  // The overview skips Vias without a cookie, so add the ones only the alert list knows about
+  const allDeadVias = useMemo(() => {
+    const known = new Set(deadViaList.map((v) => String(v.uid)));
+    return [...deadViaList, ...alertDeadVias.filter((v) => !known.has(String(v.uid)))];
+  }, [deadViaList, alertDeadVias]);
   const notifiedDeadViaRef = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!bmOverview) return;
@@ -680,7 +685,9 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     if (!current.size) notification.destroy('via-dead');
     if (!notifiedDeadViaRef.current || current.size !== notifiedDeadViaRef.current.size ||
         deadViaList.some(v => !notifiedDeadViaRef.current?.has(v.uid))) {
-      const newlyDead = deadViaList;
+      const known = notifiedDeadViaRef.current;
+      // First load: the strip on the page already lists them, only pop up for Vias that die later
+      const newlyDead = known ? deadViaList.filter((v) => !known.has(v.uid)) : [];
       if (newlyDead.length > 0) {
         notification.warning({
           key: 'via-dead',
@@ -695,7 +702,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
             </div>
           ),
           placement: 'bottomRight',
-          duration: 0,
+          duration: 10,
         });
       }
     }
@@ -1353,9 +1360,9 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
         type="primary"
         icon={<StopOutlined />}
         onClick={handleEmergencyStop}
-        className="bg-rose-600 hover:bg-rose-500 text-white font-bold animate-pulse shadow-lg shadow-rose-600/40"
+        className="shrink-0"
       >
-        Dừng khẩn cấp
+        Dừng tất cả
       </Button>
     </Tooltip>
   );
@@ -1469,7 +1476,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     setSystemSettings,
     savingSettings,
     testingTelegram,
-    deadViaList,
+    deadViaList: allDeadVias,
     handleSaveSettings,
     handleTestTelegram,
     handleEmergencyStop,

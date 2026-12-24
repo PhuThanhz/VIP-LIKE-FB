@@ -422,7 +422,7 @@ export const LicenseManagementPage: React.FC = () => {
                 value: 'ADMIN',
               },
             ]}
-            className="bg-slate-900 border border-slate-800 text-slate-300 p-1 rounded-xl self-start"
+            className="glass-bar self-start"
           />
         ) : (
           <div />

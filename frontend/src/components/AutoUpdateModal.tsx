@@ -117,10 +117,8 @@ export const AutoUpdateModal: React.FC = () => {
       centered
       styles={{
         body: {
-          background: 'linear-gradient(145deg, #090d16 0%, #0d1527 100%)',
-          border: '1px solid rgba(59, 130, 246, 0.3)',
+          background: 'transparent',
           borderRadius: 20,
-          boxShadow: '0 25px 60px -12px rgba(0, 0, 0, 0.7), 0 0 40px rgba(59, 130, 246, 0.15)',
           padding: '28px 24px',
         },
       }}
@@ -146,14 +144,14 @@ export const AutoUpdateModal: React.FC = () => {
 
         <Space direction="vertical" size={4}>
           <Space>
-            <Title level={4} style={{ margin: 0, color: '#f8fafc', fontWeight: 700 }}>
+            <Title level={4} style={{ margin: 0, color: '#ffffff', fontWeight: 700 }}>
               {isReadyToRestart ? 'Đã cài đặt!' : 'Đã có bản cập nhật mới!'}
             </Title>
             <Tag color="blue" style={{ borderRadius: 6, fontWeight: 700, padding: '2px 8px' }}>
               v{version}
             </Tag>
           </Space>
-          <Text style={{ color: '#94a3b8', fontSize: 13 }}>
+          <Text style={{ color: '#d3d6e6', fontSize: 13 }}>
             {isReadyToRestart
               ? 'Đã cài bản cập nhật. Khởi động lại để dùng ngay.'
               : 'Đã có phiên bản VIPLIKE RADIANT mới với nhiều cải tiến.'}
@@ -164,8 +162,8 @@ export const AutoUpdateModal: React.FC = () => {
       {!isDownloading && !isReadyToRestart && (
         <div
           style={{
-            background: 'rgba(255, 255, 255, 0.03)',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
+            background: 'rgba(255, 255, 255, 0.08)',
+            border: 'none',
             borderRadius: 12,
             padding: '12px 16px',
             marginBottom: 20,
@@ -176,7 +174,7 @@ export const AutoUpdateModal: React.FC = () => {
           <Text
             style={{
               fontSize: 11,
-              color: '#64748b',
+              color: '#d3d6e6',
               textTransform: 'uppercase',
               letterSpacing: 0.5,
               fontWeight: 700,
@@ -184,7 +182,7 @@ export const AutoUpdateModal: React.FC = () => {
           >
             Có gì mới:
           </Text>
-          <Paragraph style={{ color: '#cbd5e1', fontSize: 13, margin: '6px 0 0', whiteSpace: 'pre-line' }}>
+          <Paragraph style={{ color: '#f3f4fa', fontSize: 13, margin: '6px 0 0', whiteSpace: 'pre-line' }}>
             {notes}
           </Paragraph>
         </div>
@@ -201,11 +199,11 @@ export const AutoUpdateModal: React.FC = () => {
             }}
           />
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}>
-            <Text style={{ color: '#64748b', fontSize: 12 }}>
+            <Text style={{ color: '#d3d6e6', fontSize: 12 }}>
               <SyncOutlined spin style={{ marginRight: 6 }} /> Đang tải...
             </Text>
             {totalBytes > 0 && (
-              <Text style={{ color: '#94a3b8', fontSize: 12 }}>
+              <Text style={{ color: '#d3d6e6', fontSize: 12 }}>
                 {(downloadedBytes / (1024 * 1024)).toFixed(1)} / {(totalBytes / (1024 * 1024)).toFixed(1)} MB
               </Text>
             )}
@@ -220,8 +218,8 @@ export const AutoUpdateModal: React.FC = () => {
               style={{
                 flex: 1,
                 borderRadius: 10,
-                borderColor: 'rgba(255, 255, 255, 0.15)',
-                color: '#94a3b8',
+                borderColor: 'transparent',
+                color: '#d3d6e6',
                 background: 'transparent',
               }}
               onClick={() => setOpen(false)}

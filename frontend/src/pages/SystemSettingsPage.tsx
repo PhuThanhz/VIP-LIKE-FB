@@ -713,8 +713,8 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
 
         {/* Sticky save bar */}
         {canEdit && (
-          <div className="sticky bottom-4 z-10 px-4 py-3 rounded-2xl border border-slate-800 bg-slate-900/95 backdrop-blur flex items-center justify-between gap-3 shadow-2xl">
-            <span className="text-xs text-slate-400">Thay đổi có hiệu lực sau khi lưu.</span>
+          <div className="sticky bottom-4 z-10 px-4 py-3 rounded-2xl glass-float flex items-center justify-between gap-3 shadow-2xl">
+            <span />
             <Button type="primary" loading={savingSettings} onClick={onSaveSettings} className="px-6">
               Lưu
             </Button>

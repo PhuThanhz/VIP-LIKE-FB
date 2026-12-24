@@ -16,11 +16,9 @@ import {
   App,
   Dropdown,
 } from 'antd';
-import dayjs, { Dayjs } from 'dayjs';
 import {
   ThunderboltOutlined,
   DeleteOutlined,
-  ReloadOutlined,
   PlusOutlined,
   ExportOutlined,
   SearchOutlined,
@@ -525,13 +523,6 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
     const total = task.progress?.total || 1;
     const pct = Math.min(100, Math.round((done / total) * 100));
     const timing = running ? getRunTiming(task, now) : null;
-    const source = isHunterTask(task)
-      ? `Săn bài${task.monitorName ? `: ${task.monitorName}` : ''}`
-      : task.source === 'AUTO_OWN_POST'
-      ? 'Tự đăng'
-      : task.source === 'BATCH_MANUAL'
-      ? 'Thêm hàng loạt'
-      : 'Thủ công';
     const failed = task.status === 'FAILED' || task.status === 'DEAD_LETTER';
     const [dot, state, tone] = running
       ? ['bg-blue-400 animate-pulse', task.stopRequested ? 'Đang dừng' : 'Đang chạy', 'text-blue-300']
@@ -587,11 +578,8 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             <span className={`font-medium ${tone}`}>{state}</span>
             {!queued && !running && <span>{success}/{goal} thành công</span>}
             <span title={reaction.label}>
-              {reaction.emoji} {task.targetLikes === 'ALL' ? 'Tất cả Page' : `${task.targetLikes || 30} Page`}
+              {reaction.emoji} {task.targetLikes === 'ALL' ? 'Tất cả' : task.targetLikes || 30}
             </span>
-            {task.enableComment && <span>Có bình luận</span>}
-            {task.enableShare && <span>Có chia sẻ</span>}
-            <span>{source}</span>
             {task.customerTag && <span>{task.customerTag}</span>}
           </div>
           {running && (
@@ -653,81 +641,8 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* 1. Header Banner & Queue Control */}
-      <div className="app-surface p-4 sm:p-5 rounded-2xl border border-slate-800/80 bg-slate-900/60">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="shrink-0">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h2 className="text-base sm:text-lg font-semibold text-slate-100 m-0 whitespace-nowrap">Hàng đợi tự động</h2>
-              <span
-                className={`inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap ${
-                  isEmergencyStopped ? 'text-rose-300' : 'text-emerald-300'
-                }`}
-              >
-                <span className={`w-1.5 h-1.5 rounded-full ${isEmergencyStopped ? 'bg-rose-400' : 'bg-emerald-400'}`} />
-                {isEmergencyStopped ? 'Tạm dừng' : 'Đang hoạt động'}
-              </span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium whitespace-nowrap bg-blue-500/10 text-blue-400 border border-blue-500/25">
-                {maxParallelTasks <= 1 ? 'Tuần tự 1 bài/lượt' : `${maxParallelTasks} bài song song`}
-              </span>
-              {quietHoursStatus?.active && (
-                <Tag color="purple" className="m-0 text-[11px] border-purple-500/40 whitespace-nowrap">
-                  🌙 Giờ nghỉ đêm ({quietHoursStatus.start} – {quietHoursStatus.end}) · chạy tiếp {quietHoursStatus.resumeAt ? new Date(quietHoursStatus.resumeAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : ''}
-                </Tag>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {partialItems.length > 0 && (
-              <Button
-                size="small"
-                loading={toppingUpPartial}
-                onClick={handleTopUpAllPartial}
-                className="bg-amber-500/15 border-amber-500/40 text-amber-300 hover:!border-amber-400 font-semibold"
-              >
-                Bù tất cả đơn thiếu ({partialItems.length})
-              </Button>
-            )}
-            {completedItems.length > 0 && (
-              <Button type="text" onClick={onClearCompleted} className="text-slate-400 hover:text-slate-200">
-                Dọn bài đã xong ({completedItems.length})
-              </Button>
-            )}
-            {queueItems.length > 0 && onClearAll && (
-              <Button type="text" danger onClick={onClearAll} className="hover:bg-rose-950/40">
-                Xóa tất cả ({queueItems.length})
-              </Button>
-            )}
-            <Button onClick={onRefresh} icon={<ReloadOutlined />}>
-              Làm mới
-            </Button>
-            {isEmergencyStopped && onResume && (
-              <Button onClick={onResume} className="border-emerald-500 text-emerald-400">Chạy lại</Button>
-            )}
-            <Button
-              type="primary"
-              icon={<ThunderboltOutlined />}
-              onClick={() => setIsQuickAddModalOpen(true)}
-              className="font-semibold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 border-none shadow-sm flex items-center gap-1.5"
-            >
-              Thêm nhanh vào hàng đợi
-            </Button>
-            {onCreateNew && (
-              <Button
-                icon={<PlusOutlined />}
-                onClick={onCreateNew}
-                className="text-slate-300 border-slate-700 hover:border-slate-500 text-xs"
-              >
-                Cài đặt đầy đủ
-              </Button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Posts grouped by state: running, waiting in run order, needs attention, done */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Posts grouped by state: running, waiting in run order, needs attention, done */}
+      <div className="app-surface flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-1">
           {[{ key: 'ALL' as const, label: 'Tất cả', dot: '', items: queueItems }, ...groups].map((g) => (
             <button
@@ -745,21 +660,67 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             </button>
           ))}
         </div>
-        <Input
-          placeholder="Tìm link hoặc khách hàng"
-          prefix={<SearchOutlined className="text-slate-400" />}
-          value={searchKeyword}
-          onChange={(e) => setSearchKeyword(e.target.value)}
-          allowClear
-          className="w-full sm:w-60"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            placeholder="Tìm bài"
+            prefix={<SearchOutlined className="text-slate-400" />}
+            value={searchKeyword}
+            onChange={(e) => setSearchKeyword(e.target.value)}
+            allowClear
+            className="w-full sm:w-56"
+          />
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: [
+                { key: 'refresh', label: 'Làm mới', onClick: onRefresh },
+                ...(onCreateNew ? [{ key: 'create', label: 'Thêm bài với cài đặt đầy đủ', onClick: onCreateNew }] : []),
+                {
+                  key: 'topup',
+                  label: `Chạy bù bài xong một phần (${partialItems.length})`,
+                  disabled: partialItems.length === 0 || toppingUpPartial,
+                  onClick: handleTopUpAllPartial,
+                },
+                {
+                  key: 'clear-done',
+                  label: `Dọn bài đã xong (${completedItems.length})`,
+                  disabled: completedItems.length === 0,
+                  onClick: () => onClearCompleted(),
+                },
+                ...(onClearAll
+                  ? [
+                      { type: 'divider' as const },
+                      { key: 'clear-all', label: `Xóa tất cả (${queueItems.length})`, danger: true, disabled: queueItems.length === 0, onClick: () => onClearAll() },
+                    ]
+                  : []),
+              ],
+            }}
+          >
+            <Button icon={<MoreOutlined />} loading={toppingUpPartial} aria-label="Thao tác với cả hàng đợi" />
+          </Dropdown>
+          {isEmergencyStopped && onResume && <Button onClick={onResume}>Chạy lại</Button>}
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setIsQuickAddModalOpen(true)}>Thêm bài</Button>
+        </div>
       </div>
+
+      {(isEmergencyStopped || quietHoursStatus?.active || maxParallelTasks > 1) && (
+        <div className="px-1 text-[13px] text-slate-200">
+          {isEmergencyStopped
+            ? 'Hàng đợi đang tạm dừng.'
+            : quietHoursStatus?.active
+            ? `Đang nghỉ đêm (${quietHoursStatus.start} – ${quietHoursStatus.end})${
+                quietHoursStatus.resumeAt
+                  ? `, chạy tiếp lúc ${new Date(quietHoursStatus.resumeAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
+                  : ''
+              }.`
+            : `Chạy cùng lúc ${maxParallelTasks} bài.`}
+        </div>
+      )}
 
       {queueItems.length === 0 ? (
         <div className="app-surface rounded-2xl py-14 text-center">
           <div className="text-sm font-semibold text-slate-200">Hàng đợi trống</div>
-          <p className="mb-4 mt-1 text-[13px] text-slate-400">Thêm link bài, app sẽ chạy lần lượt từng bài.</p>
-          <Button type="primary" onClick={() => setIsQuickAddModalOpen(true)}>Thêm vào hàng đợi</Button>
+          <Button type="primary" className="mt-4" onClick={() => setIsQuickAddModalOpen(true)}>Thêm bài</Button>
         </div>
       ) : (
         groups
@@ -952,17 +913,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
       {/* 7. QUICK-ADD POSTS TO QUEUE MODAL */}
       <Modal
         title={
-          <div className="flex items-center gap-2.5 text-slate-100">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
-              <ThunderboltOutlined className="text-base" />
-            </div>
-            <div>
-              <div className="text-sm sm:text-base font-bold">Thêm nhanh bài vào hàng đợi</div>
-              <div className="text-[11px] font-normal text-slate-400">
-                Tự lên lịch & phân Fanpage để buff khi tới lượt
-              </div>
-            </div>
-          </div>
+          'Thêm bài'
         }
         open={isQuickAddModalOpen}
         onCancel={() => !isSubmittingQuickAdd && setIsQuickAddModalOpen(false)}
@@ -981,9 +932,9 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             icon={<ThunderboltOutlined />}
             loading={isSubmittingQuickAdd}
             onClick={handleQuickAddSubmit}
-            className="font-semibold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 border-none text-xs"
+            className="font-semibold text-xs"
           >
-            {isSubmittingQuickAdd ? 'Đang thêm...' : '⚡ Thêm vào hàng đợi ngay'}
+            {isSubmittingQuickAdd ? 'Đang thêm...' : 'Thêm'}
           </Button>,
         ]}
         width={680}
@@ -996,8 +947,8 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             value={quickAddMode}
             onChange={(val) => setQuickAddMode(val as 'SINGLE' | 'BATCH')}
             options={[
-              { label: '⚡ Một link bài', value: 'SINGLE' },
-              { label: '📋 Thêm nhiều link cùng lúc', value: 'BATCH' },
+              { label: '1 link', value: 'SINGLE' },
+              { label: 'Nhiều link', value: 'BATCH' },
             ]}
             className="bg-slate-950 border border-slate-800 text-xs p-1"
           />
@@ -1007,7 +958,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-slate-200">
-                  Link bài Facebook:
+                  Link
                 </label>
                 <Button
                   size="small"
@@ -1015,13 +966,13 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                   onClick={handlePasteQuickUrl}
                   className="text-cyan-400 hover:text-cyan-300 text-xs p-0 h-auto"
                 >
-                  📋 Dán từ clipboard
+                  Dán
                 </Button>
               </div>
               <Input
                 value={quickTargetUrl}
                 onChange={(e) => setQuickTargetUrl(e.target.value)}
-                placeholder="https://www.facebook.com/permalink.php?story_fbid=... or /reel/..."
+                placeholder="Dán link bài Facebook"
                 className="bg-slate-950 border-slate-700 text-slate-100 text-xs rounded-lg font-mono py-2"
                 allowClear
                 onPressEnter={handleQuickAddSubmit}
@@ -1031,7 +982,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-slate-200">
-                  Link Facebook (mỗi dòng 1 link):
+                  Mỗi dòng 1 link
                 </label>
                 <div className="flex items-center gap-2">
                   <Button
@@ -1040,7 +991,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                     onClick={handlePasteQuickUrl}
                     className="text-cyan-400 hover:text-cyan-300 text-xs p-0 h-auto"
                   >
-                    📋 Dán từ clipboard
+                    Dán
                   </Button>
                   <span className="text-[11px] text-cyan-400 font-mono">
                     {quickBatchUrls.split('\n').filter((l) => l.trim().startsWith('http')).length} link hợp lệ
@@ -1061,21 +1012,16 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-slate-200">
-                Mục tiêu like mỗi bài:
+                Số like
               </label>
-              <span className="text-xs font-bold text-amber-400 font-mono">
-                {quickTargetLikes === 'ALL'
-                  ? `Tất cả Page (${scannedPages.length || totalAvailablePages} Page)`
-                  : `${quickTargetLikes} Like`}
-              </span>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {[
-                { value: 30, label: '30 like', hint: 'Khởi động' },
-                { value: 50, label: '50 like', hint: 'Phổ biến' },
-                { value: 100, label: '100 like', hint: 'Tiêu chuẩn' },
-                { value: 200, label: '200 Like', hint: 'KPI Cao' },
-                { value: 'ALL', label: '👑 Tất cả Page', hint: 'Toàn bộ Page' },
+                { value: 30, label: '30 like' },
+                { value: 50, label: '50 like' },
+                { value: 100, label: '100 like' },
+                { value: 200, label: '200 like' },
+                { value: 'ALL', label: 'Tất cả' },
               ].map((opt) => {
                 const isSelected = quickTargetLikes === opt.value;
                 return (
@@ -1085,12 +1031,11 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                     onClick={() => setQuickTargetLikes(opt.value as any)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-amber-500/20 text-amber-300 border-amber-500 shadow-sm'
+                        ? 'bg-blue-500/20 text-blue-300 border-blue-500'
                         : 'bg-slate-900 text-slate-400 border-slate-800 hover:border-slate-700 hover:text-slate-200'
                     }`}
                   >
                     <span>{opt.label}</span>
-                    <span className="text-[10px] opacity-60 ml-1.5">({opt.hint})</span>
                   </button>
                 );
               })}
@@ -1113,13 +1058,13 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
 
           {/* Reaction */}
           <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-200">Cảm xúc:</label>
+            <label className="text-xs font-semibold text-slate-200">Cảm xúc</label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {[
-                { val: 'RANDOM_POSITIVE', label: '✨ Tự nhiên', desc: 'Like + Love + Care' },
-                { val: 'LIKE', label: '👍 Like', desc: '100% Like xanh' },
-                { val: 'LOVE', label: '❤️ Love', desc: '100% tim đỏ' },
-                { val: 'CARE', label: '🥰 Care', desc: '100% Care' },
+                { val: 'RANDOM_POSITIVE', label: '✨ Tự nhiên' },
+                { val: 'LIKE', label: '👍 Like' },
+                { val: 'LOVE', label: '❤️ Love' },
+                { val: 'CARE', label: '🥰 Care' },
               ].map((item) => (
                 <button
                   key={item.val}
@@ -1132,7 +1077,6 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                   }`}
                 >
                   <div className="text-xs font-bold">{item.label}</div>
-                  <div className="text-[10px] text-slate-500 mt-0.5 truncate">{item.desc}</div>
                 </button>
               ))}
             </div>
@@ -1143,18 +1087,18 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             <Col xs={24} sm={12}>
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-200">
-                  Lịch bắt đầu:
+                  Bắt đầu
                 </label>
                 <Select
                   value={quickDelayMinutes}
                   onChange={setQuickDelayMinutes}
                   className="w-full"
                   options={[
-                    { label: '⚡ Chạy ngay khi có chỗ trống (0 phút)', value: 0 },
-                    { label: '⏱️ Chờ 5 phút rồi chạy', value: 5 },
-                    { label: '⏱️ Chờ 10 phút rồi chạy', value: 10 },
-                    { label: '⏱️ Chờ 15 phút rồi chạy', value: 15 },
-                    { label: '⏱️ Chờ 30 phút rồi chạy', value: 30 },
+                    { label: 'Khi tới lượt', value: 0 },
+                    { label: 'Sau 5 phút', value: 5 },
+                    { label: 'Sau 10 phút', value: 10 },
+                    { label: 'Sau 15 phút', value: 15 },
+                    { label: 'Sau 30 phút', value: 30 },
                   ]}
                 />
               </div>
@@ -1163,17 +1107,17 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             <Col xs={24} sm={12}>
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-200">
-                  Tốc độ xử lý:
+                  Tốc độ
                 </label>
                 <Select
                   value={quickSpeedMode}
                   onChange={setQuickSpeedMode}
                   className="w-full"
                   options={[
-                    { label: '🚀 NHANH — Tốc độ cao (2.0s)', value: 'FAST' },
-                    { label: '⚖️ THƯỜNG — Nhanh & ổn định (Khuyên dùng)', value: 'NORMAL' },
-                    { label: '🛡️ THÔNG MINH — Tự điều chỉnh (3.0s+)', value: 'SMART' },
-                    { label: '🐢 AN TOÀN — Giãn cách nhiều (5.5s)', value: 'SAFE' },
+                    { label: 'Nhanh', value: 'FAST' },
+                    { label: 'Thường (nên dùng)', value: 'NORMAL' },
+                    { label: 'Tự động', value: 'SMART' },
+                    { label: 'An toàn', value: 'SAFE' },
                   ]}
                 />
               </div>
@@ -1182,24 +1126,17 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-200">
-              Nhãn khách hàng / Chiến dịch (không bắt buộc):
+              Khách hàng
             </label>
             <Input
               size="small"
               allowClear
               maxLength={60}
-              placeholder="VD: Shop Hoa Lan — giúp lọc riêng ở Báo cáo tuần"
+              placeholder="Không bắt buộc"
               value={quickCustomerTag}
               onChange={(e) => setQuickCustomerTag(e.target.value)}
               className="bg-slate-950 border-slate-700 text-slate-100 text-xs rounded-lg"
             />
-          </div>
-
-          <div className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 text-[11px] text-slate-400 flex items-center gap-2">
-            <span className="text-amber-400 text-sm">💡</span>
-            <span>
-              Bài được xếp hàng và chạy tự động. Hệ thống tự thay mọi Page bị checkpoint hoặc bị ẩn.
-            </span>
           </div>
         </div>
       </Modal>

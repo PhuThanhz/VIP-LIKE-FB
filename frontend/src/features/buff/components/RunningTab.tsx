@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { App } from 'antd';
 import type { AutoBuffProgress, BatchOrder, BuffLogEntry } from '../types';
 import { useVisibleInterval } from '../../../hooks/useVisibleInterval';
-import { Button, Card, Input, Progress, Tag } from 'antd';
+import { Button, Input, Progress, Tag } from 'antd';
 import { CheckCircleFilled, CheckCircleOutlined, CheckOutlined, ClockCircleOutlined, CodeOutlined, ExclamationCircleOutlined, ExportOutlined, HistoryOutlined, InfoCircleOutlined, LoadingOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, RocketOutlined, SearchOutlined, StopOutlined, ThunderboltFilled, ThunderboltOutlined } from '@ant-design/icons';
 import { REACTIONS } from '../constants';
 import { cleanPageName, formatDuration, getAvatarGradient, getInitials } from '../utils';
@@ -116,7 +116,8 @@ export default function RunningTab({
 
   return (
               <div className="space-y-4">
-                {/* Header bar */}
+                {/* Header bar: a queue run shows its own card below, so it needs no banner */}
+                {(autoBuffProgress.status !== 'IDLE' || isBatchRunning || batchOrders.length > 0) && (
                 <div className="app-surface p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2.5">
@@ -186,6 +187,8 @@ export default function RunningTab({
                   </div>
                 </div>
 
+                )}
+
                 {/* Empty State when IDLE or Active Queue Worker View */}
                 {autoBuffProgress.status === 'IDLE' && !isBatchRunning && batchOrders.length === 0 ? (
                   queueItems.some((i) => i.status === 'RUNNING') ? (
@@ -215,15 +218,15 @@ export default function RunningTab({
                           })();
 
                           return (
-                            <div key={task.id || idx} className="app-surface p-5 rounded-2xl border border-cyan-500/30 bg-gradient-to-b from-cyan-950/20 to-slate-900/60 space-y-4 shadow-xl">
+                            <div key={task.id || idx} className="app-surface p-5 space-y-4">
                               {/* Header Card */}
-                              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 ">
                                 <div className="space-y-1.5 min-w-0 flex-1">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <Tag color="cyan" className="font-bold text-xs px-2.5 py-0.5 rounded-full border-cyan-500/40">
-                                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse inline-block mr-1.5 align-middle" />
-                                      Hàng đợi tự động (Worker {idx + 1})
-                                    </Tag>
+                                    <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100">
+                                      <span className="h-2.5 w-2.5 rounded-full bg-blue-400 animate-pulse" />
+                                      Đang chạy
+                                    </span>
                                     <Tag className="font-semibold text-xs rounded-full">
                                       {rObj.emoji} {rObj.shortLabel}
                                     </Tag>
@@ -234,14 +237,13 @@ export default function RunningTab({
                                     )}
                                   </div>
                                   <div className="flex items-center gap-2 pt-1">
-                                    <span className="text-xs text-slate-400 shrink-0">Link bài:</span>
                                     <a
                                       href={task.targetUrl}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="font-mono text-sm text-cyan-300 hover:text-cyan-200 truncate underline max-w-xl"
+                                      className="text-[13px] text-slate-300 hover:text-blue-400 truncate max-w-xl"
                                     >
-                                      {task.targetUrl}
+                                      {task.targetUrl.replace(/^https?:\/\/(www\.)?/, '')}
                                     </a>
                                   </div>
                                 </div>
@@ -257,63 +259,17 @@ export default function RunningTab({
                                   >
                                     {task.stopRequested ? 'Đang dừng...' : 'Dừng'}
                                   </Button>
-                                  <Button
-                                    size="small"
-                                    onClick={() => setActiveTabKey('buff-queue')}
-                                    className="rounded-xl text-xs"
-                                  >
-                                    Xem hàng đợi
-                                  </Button>
-                                  <Button
-                                    size="small"
-                                    type="primary"
-                                    ghost
-                                    icon={<ExportOutlined />}
-                                    onClick={() => window.open(task.targetUrl, '_blank')}
-                                    className="rounded-xl text-xs"
-                                  >
-                                    Mở Facebook
-                                  </Button>
-                                </div>
-                              </div>
-
-                              {/* Metrics */}
-                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                                <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-center">
-                                  <div className="text-[11px] text-slate-400 font-bold uppercase">{isKpiMode ? 'Mục tiêu KPI' : 'Mục tiêu'}</div>
-                                  <div className="text-xl font-bold text-slate-100 mt-0.5">{targetKpi} {isKpiMode ? 'Like' : 'Page'}</div>
-                                </div>
-                                <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-center">
-                                  <div className="text-[11px] text-emerald-400 font-bold uppercase">Thành công tổng</div>
-                                  <div className="text-xl font-bold text-emerald-300 mt-0.5">{successCount}</div>
-                                </div>
-                                <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/30 text-center">
-                                  <div className="text-[11px] text-rose-400 font-bold uppercase">Lỗi lần này</div>
-                                  <div className="text-xl font-bold text-rose-300 mt-0.5">{failedCount}</div>
-                                </div>
-                                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30 text-center">
-                                  <div className="text-[11px] text-amber-400 font-bold uppercase">Bỏ qua lần này</div>
-                                  <div className="text-xl font-bold text-amber-300 mt-0.5">{counts.skipped}</div>
-                                </div>
-                                <div className="p-3 rounded-xl bg-blue-950/40 border border-blue-500/30 text-center">
-                                  <div className="text-[11px] text-blue-400 font-bold uppercase">{isKpiMode ? 'Còn thiếu' : 'Đang chờ'}</div>
-                                  <div className="text-xl font-bold text-blue-300 mt-0.5">{remainingNeeded}</div>
                                 </div>
                               </div>
 
                               {/* Progress bar */}
-                              <div className="space-y-1.5 p-3 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                                <div className="flex items-center justify-between text-xs flex-wrap gap-1">
-                                  <span className="text-slate-300 font-semibold">
-                                    Tiến độ: <b className="text-cyan-400">{isKpiMode ? successCount : done}</b> / {targetKpi} {isKpiMode ? 'like thành công' : 'Fanpage'} ({pct}%)
-                                    {current.length > 0 && (
-                                      <span className="text-slate-400 font-normal ml-2 text-[11px]">
-                                        Lần này · {counts.success} thành công · {counts.alreadyLiked} đã thích trước · {counts.unverified} chưa xác minh
-                                      </span>
-                                    )}
+                              <div className="space-y-1.5">
+                                <div className="flex items-end justify-between text-xs flex-wrap gap-1">
+                                  <span className="text-slate-300">
+                                    <b className="text-2xl font-semibold text-slate-50 tabular-nums">{isKpiMode ? successCount : done}</b> / {targetKpi} {isKpiMode ? 'like' : 'Page'}
                                   </span>
                                   {timing && (
-                                    <span className="text-slate-400 font-mono text-[11px]">
+                                    <span className="text-slate-400 tabular-nums">
                                       Đã chạy {formatDuration(timing.elapsed)}
                                       {timing.remaining !== null && ` · còn ~${formatDuration(timing.remaining)}`}
                                     </span>
@@ -332,10 +288,6 @@ export default function RunningTab({
                               {previous.length > 0 && <div className="text-xs text-slate-400 mt-2">Các lần trước · {old.success} thành công · {old.alreadyLiked} đã thích trước · {old.failed} lỗi · {old.skipped} bỏ qua · {old.unverified} chưa xác minh</div>}
                               {current.length > 0 && (
                                 <div className="space-y-2">
-                                  <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
-                                    <span>Hoạt động lần này ({current.length} lượt)</span>
-                                    <span className="text-[11px]">Tự cập nhật theo thời gian thực</span>
-                                  </div>
                                   <PageResults rows={current} pending={remainingNeeded} />
                                 </div>
                               )}
@@ -343,18 +295,6 @@ export default function RunningTab({
                           );
                         })}
 
-                      {/* Next queued tasks teaser */}
-                      {queueItems.filter((i) => i.status === 'QUEUED').length > 0 && (
-                        <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between text-xs">
-                          <span className="text-slate-300 flex items-center">
-                            <ClockCircleOutlined className="text-amber-400 mr-1.5" />
-                            <span><b>{queueItems.filter((i) => i.status === 'QUEUED').length}</b> bài nữa đang chờ trong hàng đợi</span>
-                          </span>
-                          <Button size="small" type="link" onClick={() => setActiveTabKey('buff-queue')} className="text-cyan-400 p-0 text-xs">
-                            Quản lý toàn bộ hàng đợi →
-                          </Button>
-                        </div>
-                      )}
                     </div>
                   ) : (
                     <div className="space-y-6 max-w-2xl mx-auto">
@@ -1207,7 +1147,7 @@ export default function RunningTab({
                                   size={['100%', 4]}
                                   showInfo={false}
                                   strokeColor={{ '0%': '#06b6d4', '100%': '#10b981' }}
-                                  trailColor="#1e293b"
+                                  trailColor="rgba(255,255,255,0.14)"
                                   className="m-0 mt-2"
                                 />
 
@@ -1433,18 +1373,16 @@ export default function RunningTab({
                                         <img
                                           src={detailAvatar}
                                           alt={cleanDetailName}
-                                          className="w-full h-full object-cover"
+                                          className="absolute inset-0 w-full h-full object-cover"
                                           onError={(e) => {
-                                            (e.target as HTMLElement).style.display = 'none';
-                                            const fallback = (e.target as HTMLElement).nextElementSibling as HTMLElement;
-                                            if (fallback) fallback.classList.remove('hidden');
+                                            e.currentTarget.style.display = 'none';
                                           }}
                                         />
                                       ) : null}
                                       <div
-                                        className={`w-full h-full text-on-accent font-semibold text-xs items-center justify-center ${getAvatarGradient(
+                                        className={`w-full h-full text-on-accent font-semibold text-xs flex items-center justify-center ${getAvatarGradient(
                                           cleanDetailName
-                                        )} ${detailAvatar ? 'hidden' : 'flex'}`}
+                                        )}`}
                                       >
                                         {getInitials(cleanDetailName)}
                                       </div>

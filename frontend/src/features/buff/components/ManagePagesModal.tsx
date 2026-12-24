@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Card, Col, Input, Modal, Row, Segmented, Tag } from 'antd';
+import {
+  App,
+  Button,
+  Col,
+  Input,
+  Modal,
+  Row,
+  Segmented,
+  Tag,
+} from 'antd';
 import { CheckCircleFilled, DeleteOutlined, IdcardOutlined } from '@ant-design/icons';
 import type { FanpageItem } from '../types';
 import { extractCUser, extractPageId, getStoredPagesForVia, getViaKey } from '../utils';
@@ -89,7 +98,7 @@ export default function ManagePagesModal({
                 Danh sách Page theo tài khoản
               </div>
               <div className="text-[11px] text-slate-400 font-normal">
-                Đồng bộ 2 chiều với mục Via &amp; Fanpage — tự động dùng khi chạy Buff Like.
+                Đồng bộ 2 chiều với mục Fanpage — tự động dùng khi chạy Buff Like.
               </div>
             </div>
           </div>
@@ -280,7 +289,7 @@ export default function ManagePagesModal({
                   </Button>
                 )}
                 <span className="text-[11px] text-slate-400">
-                  (Tự động đồng bộ với Via &amp; Fanpage)
+                  (Tự động đồng bộ với mục Fanpage)
                 </span>
               </div>
             </div>

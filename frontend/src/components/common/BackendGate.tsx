@@ -53,7 +53,7 @@ export const BackendGate: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const isError = status.startsWith('error');
   return (
-    <div className="min-h-screen bg-[#090d16] flex flex-col items-center justify-center gap-3 px-6 text-center">
+    <div className="min-h-screen bg-[#14123a] flex flex-col items-center justify-center gap-3 px-6 text-center">
       {!isError && <Spin size="large" />}
       <span className={`text-xs font-mono ${isError ? 'text-red-400' : 'text-cyan-400'}`}>
         {isError ? 'Không khởi động được máy chủ cục bộ:' : MESSAGES[status] || MESSAGES.starting}

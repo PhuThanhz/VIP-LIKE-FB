@@ -12,6 +12,8 @@ export interface CurrentUser {
 export const TOKEN_KEY = 'viplike_token';
 export const USER_KEY = 'viplike_user';
 export const HWID_KEY = 'viplike_hwid';
+/** Username already asked to replace the initial password since signing in */
+export const PASSWORD_PROMPTED_KEY = 'viplike_password_prompted';
 export const AUTH_EXPIRED_EVENT = 'viplike_auth_expired';
 
 export const getToken = (): string | null => localStorage.getItem(TOKEN_KEY);
@@ -37,6 +39,7 @@ export const saveUser = (user: CurrentUser) => {
 export const clearSession = () => {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  localStorage.removeItem(PASSWORD_PROMPTED_KEY);
 };
 
 /**

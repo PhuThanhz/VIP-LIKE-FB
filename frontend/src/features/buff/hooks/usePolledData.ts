@@ -62,8 +62,10 @@ function usePolledResource<T>(
     } catch {
       // Ignore canceled / transient polling errors
     } finally {
-      inFlightRef.current = false;
-      if (abortRef.current === controller) abortRef.current = null;
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        inFlightRef.current = false;
+      }
     }
   }, [url]);
 
@@ -71,6 +73,9 @@ function usePolledResource<T>(
     refetch();
     return () => {
       abortRef.current?.abort();
+      // Let a remount fetch right away instead of waiting for the next interval
+      abortRef.current = null;
+      inFlightRef.current = false;
     };
   }, [refetch]);
 

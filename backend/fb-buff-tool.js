@@ -645,7 +645,7 @@ async function scanProfileSwitcherPages(page, uid) {
     }
 
     const names = await dialog.evaluate((dlg) => {
-      const noise = /^(Xem thêm trang|See more pages|Tạo|Create|Đi đến Trung tâm tài khoản|Go to Accounts Center|\d+ thông báo|Tìm kiếm.*)$/i;
+      const noise = /^(Xem thêm trang|See more pages|Tạo|Create|Tạo quảng cáo|Create ads?|Đi đến Trung tâm tài khoản|Go to Accounts Center|\d+ thông báo|Tìm kiếm.*)$/i;
       const cleanName = (str) => {
         if (!str) return '';
         return str
@@ -787,7 +787,7 @@ async function mergeCachedAndDbPages(uid, viaName = '') {
   const uidKey = String(uid || '');
   const isJunkPageName = (name) => {
     const s = String(name || '').trim();
-    return /^(?:chưa đọc|unread)\b/i.test(s) || /đã theo dõi bạn|started following you|đã nhắc đến bạn/i.test(s);
+    return /^(?:chưa đọc|unread)\b/i.test(s) || /đã theo dõi bạn|started following you|đã nhắc đến bạn/i.test(s) || /^(?:tạo quảng cáo|create ads?)$/i.test(s);
   };
   let cached = uidKey ? (getCachedPages(uidKey) || []) : [];
   const beforeJunkLen = cached.length;
@@ -911,7 +911,7 @@ async function getManagedPages(cookieStr, options = {}) {
     // Extract the Fanpage list from the web UI accurately
     const pageList = await page.evaluate(() => {
       const pageMap = new Map(); // pageId -> { id, name, url }
-      const noiseRegex = /^(?:\d+\s*(?:thông báo|tin nhắn|notifications?|messages?)|chuyển sang|chuyển ngay|switch|quản lý|manage|xem trang|view page|trang cá nhân|profile)$/i;
+      const noiseRegex = /^(?:\d+\s*(?:thông báo|tin nhắn|notifications?|messages?)|chuyển sang|chuyển ngay|switch|quản lý|manage|xem trang|view page|trang cá nhân|profile|tạo quảng cáo|create ads?)$/i;
 
       const cleanPageName = (raw) => {
         if (!raw) return '';
