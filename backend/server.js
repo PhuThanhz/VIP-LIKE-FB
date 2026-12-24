@@ -2111,7 +2111,7 @@ app.post('/api/avatars/check-stream', async (req, res) => {
   };
   let isCancelled = false;
   activeAvatarJob = { cancel: () => (isCancelled = true) };
-  req.on('close', () => (isCancelled = true));
+  res.on('close', () => (isCancelled = true));
   try {
     sendEvent({ type: 'INIT', total: ids.length });
     const stats = await avatarTool.checkPageAvatars(
@@ -2244,7 +2244,7 @@ app.post('/api/avatars/update-stream', async (req, res) => {
     },
   };
   activeAvatarJob = job;
-  req.on('close', () => {
+  res.on('close', () => {
     isCancelled = true;
   });
 
@@ -2324,7 +2324,7 @@ app.post('/api/avatars/update-via-stream', async (req, res) => {
     },
   };
   activeAvatarJob = job;
-  req.on('close', () => {
+  res.on('close', () => {
     isCancelled = true;
   });
 
