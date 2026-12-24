@@ -6345,6 +6345,25 @@ app.post('/api/buff-check-pages-health', async (req, res) => {
   }
 });
 
+// Vias confirmed EXPIRED/CHECKPOINT, polled by CookieAlertManager. A UID with several rows only counts as dead
+// when none of its rows still has a usable cookie. Never returns the cookie itself.
+app.get('/api/buff-vias/alerts', async (req, res) => {
+  try {
+    const isDead = (v) => v.tokenStatus === 'EXPIRED' || v.tokenStatus === 'CHECKPOINT';
+    const vias = await db.getLiveVias({ includeDead: true });
+    const liveUids = new Set(vias.filter((v) => !isDead(v)).map((v) => v.uid));
+    const deadByUid = new Map();
+    for (const v of vias) {
+      if (!isDead(v) || liveUids.has(v.uid) || deadByUid.has(v.uid)) continue;
+      deadByUid.set(v.uid, { id: v.id, uid: v.uid, viaName: v.viaName, tokenStatus: v.tokenStatus, proxyUrl: v.proxyUrl });
+    }
+    const deadVias = [...deadByUid.values()];
+    return res.json({ success: true, deadVias, totalDeadCount: deadVias.length });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // Quick Cookie update for a Via from the alert (CookieAlertManager)
 app.post('/api/buff-vias/quick-update-cookie', async (req, res) => {
   try {

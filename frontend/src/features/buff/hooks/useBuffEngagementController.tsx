@@ -88,11 +88,14 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
   // Load status and avatar URLs of the Fanpages
   useEffect(() => {
     api
-      .get('/avatars/cached-status')
+      .get('/avatars/cache')
       .then((res) => {
-        if (res.data?.results) {
-          setAvatarCacheMap(res.data.results);
-        }
+        const avatars: Record<string, string> = res.data?.avatars || {};
+        setAvatarCacheMap(
+          Object.fromEntries(
+            Object.entries(avatars).map(([pageId, avatarUrl]) => [pageId, { pageId, avatarUrl, hasAvatar: true }])
+          )
+        );
       })
       .catch(() => {});
   }, []);
