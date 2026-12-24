@@ -281,6 +281,7 @@ export const CookieAlertProvider: React.FC<{
           proxyUrl,
         });
         if (res.data?.success) {
+          window.dispatchEvent(new Event('viplike:via-updated'));
           message.success(res.data.message || 'Đã lưu Cookie mới!');
           await fetchAlerts(true);
           offerTopUpAfterCookieUpdate();

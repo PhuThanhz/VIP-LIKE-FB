@@ -650,6 +650,11 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
   const [viaHealthResults, setViaHealthResults] = useState<any[]>([]);
   const [isHealthModalOpen, setIsHealthModalOpen] = useState<boolean>(false);
   const { bmOverview, fetchBmOverview } = useBmOverview();
+  useEffect(() => {
+    const refresh = () => { void fetchBmOverview(); };
+    window.addEventListener('viplike:via-updated', refresh);
+    return () => window.removeEventListener('viplike:via-updated', refresh);
+  }, [fetchBmOverview]);
 
   // Enterprise Ops Settings & Telegram Bot State
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);

@@ -173,10 +173,11 @@ async function syncBuffQueueToMysql(queueData) {
     const items = queueData?.items || [];
     for (const it of items) {
       if (!it.id) continue;
+      const progressLikes = queueSuccessCount(it);
       const sig = JSON.stringify([
         it.targetUrl || it.normalizedUrl || '',
         it.targetLikes, it.reactionType, it.delayMinutes, Boolean(it.enableComment), it.comments || [],
-        it.status, it.progress?.done ?? it.result?.success ?? 0,
+        it.status, progressLikes,
         it.runAfter || null, it.addedAt || null, it.finishedAt || null,
       ]);
       if (syncedQueueSignatures.get(it.id) === sig) continue;
@@ -195,7 +196,6 @@ async function syncBuffQueueToMysql(queueData) {
         status = it.status;
       }
 
-      const progressLikes = Number(it.progress?.done ?? it.result?.success ?? 0);
       const progressComments = 0;
       const scheduleTime = it.runAfter ? new Date(it.runAfter) : new Date();
       const createdAt = it.addedAt ? new Date(it.addedAt) : new Date();
@@ -452,9 +452,12 @@ function saveBuffMonitors(data) {
 }
 
 function queueSuccessCount(t) {
-  return Math.max(Number(t.progress?.success) || 0, Number(t.result?.success) || 0,
-    Number(t.progress_likes) || 0, Number(t.progressLikes) || 0,
-    (t.pageDetails || []).filter(d => d.status === 'SUCCESS').length);
+  // Older SQL mirrors used attempted pages for progress_likes. Prefer explicit results, including zero.
+  const details = t.pageDetails || [];
+  const confirmed = Math.max(Number(t.progress?.success) || 0, Number(t.result?.success) || 0,
+    details.filter(d => d.status === 'SUCCESS').length);
+  if (t.progress?.success != null || t.result?.success != null || details.length) return confirmed;
+  return Math.max(0, Number(t.progress_likes) || 0, Number(t.progressLikes) || 0);
 }
 
 function selectedPagesOnly(pages, ids) {
@@ -739,6 +742,15 @@ function warnVia(evt, uid) {
   accountsMutationEpoch++;
 }
 const deadBuffVias = new Map();
+function clearViaWarning(targetUid, cookieUid) {
+  for (const uid of [targetUid, cookieUid]) {
+    if (!uid) continue;
+    viaWarnings.delete(String(uid));
+    deadBuffVias.delete(String(uid));
+    deadBuffVias.delete(uid);
+  }
+  accountsMutationEpoch++;
+}
 const DEAD_VIA_TTL_MS = 60 * 60 * 1000;
 const DEAD_VIA_ERR_RE = /hết hạn|checkpoint|đăng nhập|xác minh|expired|log ?in|verif/i;
 
@@ -1792,13 +1804,7 @@ app.post('/api/vias/update-cookie', requireAdmin, async (req, res) => {
 
     // 1. Update the DB & Cache for this UID
     const result = await db.updateViaCookieByUid(targetUid, norm.cookie, proxyUrl);
-    accountsMutationEpoch++;
-
-    // 2. Remove it from the deadBuffVias blacklist so the queue uses it again automatically
-    viaWarnings.delete(String(targetUid));
-    viaWarnings.delete(String(norm.uid));
-    deadBuffVias.delete(targetUid);
-    if (norm.uid) deadBuffVias.delete(norm.uid);
+    clearViaWarning(targetUid, norm.uid);
 
     let autoTopUp = { count: 0, ids: [] };
     if (loadBuffSettings().autoTopUpOnCookieUpdate) {
@@ -3816,6 +3822,13 @@ app.post('/api/buff-queue/stop/:id', (req, res) => {
   }
 });
 
+function queueActionError(task, retry = false) {
+  if (task.source === 'LIVE_SNAPSHOT') return 'Bản lưu trực tiếp chỉ dùng để đối chiếu.';
+  if (task.status === 'NEEDS_REVIEW') return 'Bài bị gián đoạn. Hãy kiểm tra tiến độ trong mục Gián đoạn trước khi chạy bù.';
+  const allowed = retry ? ['FAILED', 'DEAD_LETTER', 'STOPPED', 'PARTIAL'] : ['QUEUED'];
+  return allowed.includes(task.status) ? null : 'Trạng thái đơn đã thay đổi. Hãy kiểm tra lại hàng đợi.';
+}
+
 app.post('/api/buff-queue/run-now/:id', (req, res) => {
   try {
     const { id } = req.params;
@@ -3823,6 +3836,8 @@ app.post('/api/buff-queue/run-now/:id', (req, res) => {
     const task = queueData.items.find((it) => it.id === id);
     if (!task) return res.status(404).json({ success: false, error: 'Task not found' });
 
+    const blocked = queueActionError(task);
+    if (blocked) return res.status(409).json({ success: false, error: blocked });
     cancelledTaskIds.delete(id);
     delete task.stopReason;
     delete task.stopRequested;
@@ -3906,7 +3921,12 @@ app.post('/api/buff-queue/retry/:id', async (req, res) => {
     const task = queueData.items.find((it) => it.id === id);
     if (!task) return res.status(404).json({ success: false, error: 'Task not found' });
 
+    const blocked = queueActionError(task, true);
+    if (blocked) return res.status(409).json({ success: false, error: blocked });
     const viaPreflight = await ensureQueueHasUsableVia(task.cookieString);
+    if (loadBuffQueue().items.find(it => it.id === id) !== task || queueActionError(task, true)) {
+      return res.status(409).json({ success: false, error: 'Đơn đã thay đổi trong lúc kiểm tra. Hãy tải lại hàng đợi.' });
+    }
     if (!viaPreflight.ok) {
       return res.status(400).json({ success: false, error: viaPreflight.error });
     }
@@ -5940,8 +5960,7 @@ app.post('/api/buff-vias/quick-update-cookie', async (req, res) => {
     }
     const targetUid = uid || norm.uid;
     const result = await db.updateViaCookieByUid(targetUid, norm.cookie, proxyUrl);
-    deadBuffVias.delete(targetUid);
-    if (norm.uid) deadBuffVias.delete(norm.uid);
+    clearViaWarning(targetUid, norm.uid);
     let autoTopUp = { count: 0, ids: [] };
     if (loadBuffSettings().autoTopUpOnCookieUpdate) {
       autoTopUp = requeuePartialTasks({ hours: 48 });
@@ -6443,6 +6462,8 @@ async function handleHunterRunNowFromTelegram(taskId) {
     if (task.status === 'RUNNING') {
       return sendTelegramMessage('⚡ Bài này đang chạy rồi!');
     }
+    const blocked = queueActionError(task);
+    if (blocked) return sendTelegramMessage(blocked);
     cancelledTaskIds.delete(taskId);
     delete task.stopReason;
     delete task.stopRequested;
@@ -7111,6 +7132,8 @@ store
     // Automatically check and recover tasks stuck in RUNNING once the MySQL data is fully loaded into memory!
     recoverStaleRunningQueueTasks();
     refreshPendingLimits(loadBuffMonitors().monitors);
+    // Repair the SQL mirror even if the queue stays idle after an upgrade.
+    syncBuffQueueToMysql(loadBuffQueue()).catch(() => {});
     // Background-sync old /share/ links in the dedupe registry to the original post URL to detect duplicates across share links
     backfillShareAliases().catch((err) => console.warn('[PagePostRegistry] ⚠️ Alias backfill error:', err.message));
   })
