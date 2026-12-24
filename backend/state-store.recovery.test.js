@@ -96,3 +96,55 @@ test('quarantine persists across restarts until a valid queue returns', async ()
 test('fresh installation still starts with an empty queue', async () => {
   assert.deepEqual((await fixture(null, null).boot()).items, []);
 });
+
+test('legacy local-only pending tasks survive migration exactly once and require review', async () => {
+  const local = queue(50);
+  for (const status of ['QUEUED', 'RUNNING', 'WAITING']) {
+    local.items.push({ id: status, status, targetUrl: 'https://example.test/' + status, progress: { success: 7 } });
+  }
+  const { boot, state } = fixture(queue(40), local);
+  for (let round = 0; round < 2; round++) {
+    const restored = await boot();
+    assert.equal(restored.items.length, 4);
+    assert.equal(restored.items[0].progress.success, 50);
+    for (const task of restored.items.slice(1)) {
+      assert.equal(task.status, 'NEEDS_REVIEW');
+      assert.equal(task.progress.success, 7);
+      assert.equal(task.reviewReason, 'LEGACY_LOCAL_ONLY');
+    }
+  }
+  assert.equal(state.sql.items.length, 4);
+});
+
+test('blocked local write does not prevent SQL startup and retries on flush', async () => {
+  const { create, db, file, state } = fixture(queue(60, 2), queue(40, 1));
+  fs.mkdirSync(file + '.tmp');
+  const store = create();
+  await store.init(db);
+  assert.equal(store.isReady(), true);
+  assert.equal(store.read('buff_queue').items[0].progress.success, 60);
+  assert.equal(state.sql.items[0].progress.success, 60);
+  fs.renameSync(file + '.tmp', file + '.test-blocker');
+  await store.flush();
+  assert.equal(JSON.parse(fs.readFileSync(file)).items[0].progress.success, 60);
+});
+
+test('invalid SQL counters do not overwrite a valid local queue', async () => {
+  for (const value of ['oops', -1, 3.2, '', null, false, {}, [], 1e20]) {
+    const { boot, state, file } = fixture(queue(value, 3), queue(50, 2));
+    assert.equal((await boot()).items[0].progress.success, 50);
+    assert.equal(state.sql.items[0].progress.success, 50);
+    assert.equal(JSON.parse(fs.readFileSync(file)).items[0].progress.success, 50);
+  }
+});
+
+test('malformed local stats cannot overwrite SQL and invalid runtime writes are rejected', async () => {
+  const local = queue(50, 3);
+  local.items[0].result = { failed: 'unknown' };
+  const { create, db, state } = fixture(queue(40, 2), local);
+  const store = create();
+  await store.init(db);
+  assert.equal(store.read('buff_queue').items[0].progress.success, 40);
+  assert.throws(() => store.write('buff_queue', queue(-2)), /Invalid queue snapshot/);
+  assert.equal(state.sql.items[0].progress.success, 40);
+});

@@ -41,6 +41,12 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   let queueBlocked = false;
   const queueStatuses = new Set(['QUEUED', 'RUNNING', 'COMPLETED', 'PARTIAL', 'FAILED',
     'DEAD_LETTER', 'STOPPED', 'CANCELLED', 'NEEDS_REVIEW', 'PAUSED', 'WAITING']);
+  const counters = ['success', 'failed', 'done', 'total', 'skipped', 'runDone', 'alreadyLiked',
+    'unverified', 'kpiTarget', 'targetKpi', 'availablePages', 'autoRefilledCount'];
+  const validCount = n => (typeof n === 'number' || (typeof n === 'string' && /^\d+$/.test(n))) &&
+    Number.isSafeInteger(Number(n)) && Number(n) >= 0;
+  const validStats = stats => stats == null || (typeof stats === 'object' && !Array.isArray(stats) &&
+    counters.every(k => !(k in stats) || validCount(stats[k])));
   function validQueue(value) {
     if (!Array.isArray(value?.items)) return false;
     const ids = new Set();
@@ -49,13 +55,14 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
           typeof task.targetUrl !== 'string' || !task.targetUrl.trim() || !queueStatuses.has(task.status)) return false;
       if (task.pageDetails != null && (!Array.isArray(task.pageDetails) ||
           task.pageDetails.some(d => !d || typeof d !== 'object'))) return false;
-      if (task.progress != null && (typeof task.progress !== 'object' || Array.isArray(task.progress))) return false;
+      if (!validStats(task.progress) || !validStats(task.result)) return false;
+      if ([task.progressLikes, task.progress_likes].some(n => n != null && !validCount(n))) return false;
       ids.add(task.id);
     }
     return true;
   }
 
-  // Legacy files have no trusted save timestamp. Keep SQL membership and scheduling,
+  // Legacy files have no trusted save timestamp. Keep SQL scheduling,
   // and recover only confirmed progress for the very same task and post.
   function mergeLegacyProgress(primary, backup) {
     const byId = new Map(backup.items.map(t => [t.id, t]));
@@ -77,6 +84,17 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
         const retained = (task.pageDetails || []).filter(d => d.status !== 'SUCCESS');
         task.pageDetails = [...retained, ...localSuccesses];
       }
+      changed = true;
+    }
+    // SQL has no tombstones: retain unmatched pending work for review, never auto-dispatch it.
+    const ids = new Set(primary.items.map(t => t.id));
+    for (const local of backup.items) {
+      if (ids.has(local.id) || !['WAITING', 'QUEUED', 'RUNNING'].includes(local.status)) continue;
+      primary.items.push({
+        ...local, status: 'NEEDS_REVIEW', executionStage: 'NEEDS_REVIEW',
+        currentRunningPageName: null, reviewReason: 'LEGACY_LOCAL_ONLY',
+        error: 'Đơn chỉ có trong bản lưu trên máy. Kiểm tra trước khi tiếp tục.',
+      });
       changed = true;
     }
     return changed;
@@ -123,7 +141,8 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   }
 
   /** Non-blocking atomic file write serialized per key so Event Loop stays responsive. */
-  function writeFileAsync(key, value, strict = false) {
+  const failedBackups = new Set();
+  function writeFileAsync(key, value) {
     const prev = writeChains.get(key) || Promise.resolve();
     const fp = filePath(key);
     const tmp = `${fp}.tmp`;
@@ -133,10 +152,11 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
       .then(async () => {
         await fs.promises.writeFile(tmp, payload, 'utf-8');
         await fs.promises.rename(tmp, fp);
+        failedBackups.delete(key);
       })
       .catch((e) => {
         log.warn(`[StateStore] ⚠️ Error writing file ${keys[key].file}: ${e.message}`);
-        if (strict) throw e;
+        failedBackups.add(key);
       });
     writeChains.set(key, next);
     return next;
@@ -176,6 +196,9 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   function startRetryLoop() {
     if (retryTimer) return;
     retryTimer = setInterval(async () => {
+      for (const key of failedBackups) {
+        if (cache.has(key) && !timers.has(key)) writeFileAsync(key, cache.get(key));
+      }
       if (dirty.size === 0) return;
       for (const key of [...dirty]) await pushToDb(key);
     }, RETRY_INTERVAL_MS);
@@ -241,9 +264,13 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
         // Finish refreshing the offline copy before reporting the store ready.
         if (dbValue && !newerQueue && JSON.stringify(dbValue) !== JSON.stringify(file?.value)) {
           if (invalidFile) {
-            fs.renameSync(filePath(key), filePath(key) + '.corrupt-' + Date.now());
+            try {
+              fs.renameSync(filePath(key), filePath(key) + '.corrupt-' + Date.now());
+            } catch (err) {
+              log.warn('[StateStore] Cannot quarantine the local queue: ' + err.message);
+            }
           }
-          await writeFileAsync(key, dbValue, true);
+          await writeFileAsync(key, dbValue);
         }
       }
       if (newerQueue) {
@@ -306,6 +333,9 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   /** Flush every pending change right away (used on server shutdown). */
   async function flush() {
     const writes = [];
+    for (const key of failedBackups) {
+      if (cache.has(key) && !timers.has(key)) writes.push(writeFileAsync(key, cache.get(key)));
+    }
     for (const [key, t] of timers) {
       clearTimeout(t);
       timers.delete(key);
