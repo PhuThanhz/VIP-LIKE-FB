@@ -551,12 +551,14 @@ export default function HistoryTab({
                             const pct = (n: number) => counts.total > 0 ? `${(n / counts.total) * 100}%` : '0%';
                             return (
                               <div className="leading-tight">
-                                <div className="text-sm text-slate-200 tabular-nums">{counts.total} Page</div>
+                                <div className="text-sm text-slate-200 tabular-nums">{counts.total} lượt</div>
+                                <div className="mt-1 text-xs"><span className="text-rose-400">{counts.failed} lỗi</span> · <span className="text-amber-300">{counts.skipped} bỏ qua</span></div>
                                 <div className="flex h-1 rounded-full overflow-hidden bg-slate-800 w-full max-w-[112px] mt-2">
                                   <div className="bg-emerald-500" style={{ width: pct(counts.success) }} />
                                   <div className="bg-slate-500" style={{ width: pct(counts.alreadyLiked) }} />
                                   <div className="bg-amber-500" style={{ width: pct(counts.unverified) }} />
                                   <div className="bg-rose-500" style={{ width: pct(counts.failed) }} />
+                                  <div className="bg-yellow-300" style={{ width: pct(counts.skipped) }} />
                                 </div>
                               </div>
                             );

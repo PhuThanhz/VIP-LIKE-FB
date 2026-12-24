@@ -1,3 +1,4 @@
+import { outcomeLabel } from '../runCounts';
 import {
   type AutoBuffResultDetail,
   type BuffLogEntry,
@@ -423,8 +424,9 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
                   error: ev.error,
                 });
                 publish(undefined);
-                const icon = ev.status === 'SUCCESS' ? '✅' : (ev.status === 'ALREADY_LIKED' ? 'ℹ️' : '❌');
-                addLiveLog(`${icon} [${ev.pageName}] ${ev.message || (ev.status === 'SUCCESS' ? 'Thành công' : 'Lỗi')}`);
+                const label = outcomeLabel({ status: ev.status || '' });
+                const icon = ev.status === 'SUCCESS' ? '✅' : label === 'Lỗi' ? '❌' : ev.status === 'SKIPPED' ? '⏭️' : 'ℹ️';
+                addLiveLog(`${icon} [${ev.pageName}] ${ev.message || label}`);
 
                 if ((ev.status === 'SUCCESS' || ev.status === 'ALREADY_LIKED') && ev.pageId) {
                   setInteractedPageIds((prev) => {

@@ -1,3 +1,4 @@
+import { splitRuns, outcomeLabel, countOutcomes } from '../runCounts';
 import React, { useState } from 'react';
 import { App } from 'antd';
 import type { AutoBuffProgress, BatchOrder, BuffLogEntry } from '../types';
@@ -92,7 +93,9 @@ export default function RunningTab({
   // commentStatus 'SKIPPED' means NO comment → must not count as a commented turn
   const hasRealComment = (d: { commentStatus?: string; commentText?: string }) =>
     Boolean((d.commentStatus && d.commentStatus !== 'SKIPPED') || d.commentText);
-  const [runningFilter, setRunningFilter] = useState<'ALL' | 'SUCCESS' | 'ALREADY_LIKED' | 'FAILED' | 'RUNNING' | 'WAITING'>('ALL');
+  const liveCounts = countOutcomes(autoBuffProgress.details || []);
+  const batchCounts = countOutcomes(batchOrders.flatMap(order => order.details || []));
+  const [runningFilter, setRunningFilter] = useState<'ALL' | 'SUCCESS' | 'ALREADY_LIKED' | 'FAILED' | 'SKIPPED' | 'RUNNING' | 'WAITING'>('ALL');
   const [runningSearch, setRunningSearch] = useState<string>('');
   const [showLiveTerminal, setShowLiveTerminal] = useState<boolean>(true);
   const [expandedBatchOrderIds, setExpandedBatchOrderIds] = useState<Set<number>>(new Set());
@@ -193,8 +196,9 @@ export default function RunningTab({
                           const isKpiMode = typeof task.targetLikes === 'number' && task.targetLikes > 0;
                           const targetKpi = isKpiMode ? task.targetLikes : (task.progress?.total || 1);
                           const total = task.progress?.total || targetKpi;
-                          const successCount = task.progress?.success ?? (task.pageDetails?.filter((p: any) => p.status === 'SUCCESS' || p.status === 'ALREADY_LIKED').length || 0);
-                          const failedCount = task.progress?.failed ?? (task.pageDetails?.filter((p: any) => p.status === 'FAILED' || p.status === 'ERROR').length || 0);
+                          const successCount = task.progress?.success ?? (task.pageDetails?.filter((p: any) => p.status === 'SUCCESS').length || 0);
+                          const { current, previous, counts, old } = splitRuns<any>(task.pageDetails || [], task.runStartedAt);
+                          const failedCount = counts.failed;
                           const remainingNeeded = isKpiMode ? Math.max(0, targetKpi - successCount) : Math.max(0, total - done);
                           const pct = isKpiMode
                             ? Math.min(100, Math.max(0, Math.round((successCount / Math.max(1, targetKpi)) * 100)))
@@ -204,7 +208,8 @@ export default function RunningTab({
                             const started = task.startedAt ? new Date(task.startedAt).getTime() : 0;
                             if (!started) return null;
                             const elapsed = Math.max(0, (Date.now() - started) / 1000);
-                            const remaining = done > 0 && remainingNeeded > 0 ? (elapsed / Math.max(1, isKpiMode ? successCount : done)) * remainingNeeded : null;
+                            const paceCount = isKpiMode ? counts.success : current.length;
+                            const remaining = paceCount > 0 && remainingNeeded > 0 ? (elapsed / paceCount) * remainingNeeded : null;
                             return { elapsed, remaining };
                           })();
 
@@ -272,18 +277,22 @@ export default function RunningTab({
                               </div>
 
                               {/* Metrics */}
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
                                 <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-center">
                                   <div className="text-[11px] text-slate-400 font-bold uppercase">{isKpiMode ? 'Mục tiêu KPI' : 'Mục tiêu'}</div>
                                   <div className="text-xl font-bold text-slate-100 mt-0.5">{targetKpi} {isKpiMode ? 'Like' : 'Page'}</div>
                                 </div>
                                 <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-center">
-                                  <div className="text-[11px] text-emerald-400 font-bold uppercase">Thành công</div>
+                                  <div className="text-[11px] text-emerald-400 font-bold uppercase">Thành công tổng</div>
                                   <div className="text-xl font-bold text-emerald-300 mt-0.5">{successCount}</div>
                                 </div>
                                 <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/30 text-center">
-                                  <div className="text-[11px] text-rose-400 font-bold uppercase">{isKpiMode ? 'Lỗi (đã tự thay)' : 'Lỗi / Bỏ qua'}</div>
+                                  <div className="text-[11px] text-rose-400 font-bold uppercase">Lỗi lần này</div>
                                   <div className="text-xl font-bold text-rose-300 mt-0.5">{failedCount}</div>
+                                </div>
+                                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30 text-center">
+                                  <div className="text-[11px] text-amber-400 font-bold uppercase">Bỏ qua lần này</div>
+                                  <div className="text-xl font-bold text-amber-300 mt-0.5">{counts.skipped}</div>
                                 </div>
                                 <div className="p-3 rounded-xl bg-blue-950/40 border border-blue-500/30 text-center">
                                   <div className="text-[11px] text-blue-400 font-bold uppercase">{isKpiMode ? 'Còn thiếu' : 'Đang chờ'}</div>
@@ -296,9 +305,9 @@ export default function RunningTab({
                                 <div className="flex items-center justify-between text-xs flex-wrap gap-1">
                                   <span className="text-slate-300 font-semibold">
                                     Tiến độ: <b className="text-cyan-400">{isKpiMode ? successCount : done}</b> / {targetKpi} {isKpiMode ? 'like thành công' : 'Fanpage'} ({pct}%)
-                                    {isKpiMode && failedCount > 0 && (
+                                    {current.length > 0 && (
                                       <span className="text-slate-400 font-normal ml-2 text-[11px]">
-                                        (Đã chạy qua {done} Fanpage · Tự thay {failedCount} lỗi)
+                                        Lần này · {counts.success} thành công · {counts.alreadyLiked} đã thích trước · {counts.unverified} chưa xác minh
                                       </span>
                                     )}
                                   </span>
@@ -319,17 +328,18 @@ export default function RunningTab({
                               </div>
 
                               {/* Recent Fanpage Activities (Last 10) */}
-                              {task.pageDetails && task.pageDetails.length > 0 && (
+                              {previous.length > 0 && <div className="text-xs text-slate-400 mt-2">Các lần trước · {old.success} thành công · {old.alreadyLiked} đã thích trước · {old.failed} lỗi · {old.skipped} bỏ qua · {old.unverified} chưa xác minh</div>}
+                              {current.length > 0 && (
                                 <div className="space-y-2">
                                   <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
-                                    <span>Fanpage vừa tương tác ({task.pageDetails.length} đã xong):</span>
+                                    <span>Hoạt động lần này ({current.length} lượt)</span>
                                     <span className="text-[11px]">Tự cập nhật theo thời gian thực</span>
                                   </div>
                                   <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/80 divide-y divide-slate-800/60">
-                                    {[...task.pageDetails].reverse().slice(0, 10).map((p: any, pIdx: number) => (
+                                    {[...current].reverse().slice(0, 10).map((p: any, pIdx: number) => (
                                       <div key={pIdx} className="px-3 py-2 flex items-center justify-between text-xs">
                                         <div className="flex items-center gap-2 truncate">
-                                          <span className="text-slate-500 font-mono text-[11px]">#{task.pageDetails.length - pIdx}</span>
+                                          <span className="text-slate-500 font-mono text-[11px]">#{current.length - pIdx}</span>
                                           <span className="font-semibold text-slate-200 truncate">{p.pageName || p.pageId || 'Fanpage'}</span>
                                         </div>
                                         <div className="flex items-center gap-2 shrink-0">
@@ -338,8 +348,8 @@ export default function RunningTab({
                                               ✅ Thành công
                                             </Tag>
                                           ) : (
-                                            <Tag color="error" className="text-[10px] m-0 border-0">
-                                              ❌ {p.error || 'Lỗi'}
+                                            <Tag title={p.error || p.message} color={outcomeLabel(p) === 'Lỗi' ? 'error' : p.status === 'SKIPPED' ? 'gold' : 'blue'} className="text-[10px] m-0 border-0">
+                                              {outcomeLabel(p)}
                                             </Tag>
                                           )}
                                           <span className="text-[11px] font-mono text-slate-500">{p.time || 'vừa xong'}</span>
@@ -859,8 +869,8 @@ export default function RunningTab({
                         );
                       })()}
 
-                      {/* 4 KPI Metrics */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                      {/* Live counters */}
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1">
                         <div className="p-3.5 rounded-xl border bg-slate-950/80 border-slate-800 text-center">
                           <div className="text-xs text-slate-400 font-medium">
                             {isBatch ? 'Tổng like mục tiêu' : 'Tổng tài khoản'}
@@ -890,28 +900,13 @@ export default function RunningTab({
                             {isBatch ? totalBatchAlreadyLiked : (autoBuffProgress.alreadyLiked || 0)}
                           </div>
                         </div>
-                        <div className={`p-3.5 rounded-xl border text-center ${
-                          isBatch && totalBatchLikesTarget > totalBatchSuccess
-                            ? 'bg-amber-950/40 border-amber-800/50'
-                            : 'bg-rose-950/40 border-rose-800/50'
-                        }`}>
-                          <div className={`text-xs font-medium ${
-                            isBatch && totalBatchLikesTarget > totalBatchSuccess ? 'text-amber-400' : 'text-rose-400'
-                          }`}>
-                            {isBatch && totalBatchLikesTarget > totalBatchSuccess ? 'Thiếu / Cần bù' : 'Lỗi / Bỏ qua'}
-                          </div>
-                          <div className={`text-2xl font-extrabold tabular-nums mt-1 ${
-                            isBatch && totalBatchLikesTarget > totalBatchSuccess ? 'text-amber-300' : 'text-rose-300'
-                          }`}>
-                            {isBatch && totalBatchLikesTarget > totalBatchSuccess
-                              ? totalBatchLikesTarget - totalBatchSuccess
-                              : (isBatch ? totalBatchFailed : (autoBuffProgress.failed || 0))}
-                          </div>
-                          {isBatch && totalBatchLikesTarget > totalBatchSuccess && (
-                            <div className="text-[10px] text-amber-400 mt-0.5 font-medium">
-                              {totalBatchLikesTarget - totalBatchSuccess} like còn thiếu
-                            </div>
-                          )}
+                        <div className="p-3.5 rounded-xl border bg-rose-950/40 border-rose-800/50 text-center text-rose-300">
+                          <div className="text-xs">Lỗi</div>
+                          <div className="text-2xl font-extrabold mt-1">{isBatch ? batchCounts.failed : liveCounts.failed}</div>
+                        </div>
+                        <div className="p-3.5 rounded-xl border bg-amber-950/40 border-amber-800/50 text-center text-amber-300">
+                          <div className="text-xs">Bỏ qua</div>
+                          <div className="text-2xl font-extrabold mt-1">{isBatch ? batchCounts.skipped : liveCounts.skipped}</div>
                         </div>
                       </div>
 
@@ -919,7 +914,7 @@ export default function RunningTab({
                       {autoBuffProgress.status !== 'RUNNING' && !isBatchRunning && (autoBuffProgress.status === 'DONE' || autoBuffProgress.status === 'ERROR' || autoBuffProgress.status === 'STOPPED' || (isBatch ? (totalBatchSuccess > 0 || batchOrders.some((o) => o.status === 'COMPLETED' || o.status === 'PARTIAL')) : (autoBuffProgress.details.length > 0 && (autoBuffProgress.total || 0) > 0))) && (() => {
                         const success = isBatch ? totalBatchSuccess : (autoBuffProgress.success || 0);
                         const total = isBatch ? totalBatchLikesTarget : (autoBuffProgress.total || 0);
-                        const failed = isBatch ? totalBatchFailed : (autoBuffProgress.failed || 0);
+                        const failed = isBatch ? batchCounts.failed : liveCounts.failed;
                         const isExhaustedBox = isBatch ? (totalBatchSuccess < totalBatchLikesTarget) : (autoBuffProgress.details.length > 0 && success + failed < total && total > 0);
                         const isCmt =
                           autoBuffProgress.details.some(hasRealComment) ||
@@ -1293,6 +1288,7 @@ export default function RunningTab({
                             { key: 'RUNNING', label: 'Đang chạy', count: autoBuffProgress.details.filter((d) => d.status === 'RUNNING').length },
                             { key: 'SUCCESS', label: 'Thành công', count: autoBuffProgress.details.filter((d) => d.status === 'SUCCESS').length },
                             { key: 'ALREADY_LIKED', label: 'Đã like trước', count: autoBuffProgress.details.filter((d) => d.status === 'ALREADY_LIKED').length },
+                            { key: 'SKIPPED', label: 'Bỏ qua', count: liveCounts.skipped },
                             { key: 'FAILED', label: 'Lỗi', count: autoBuffProgress.details.filter((d) => d.status === 'ERROR' || d.status === 'NO_BUTTON' || d.status === 'FAILED').length },
                             { key: 'WAITING', label: 'Đang chờ', count: autoBuffProgress.details.filter((d) => d.status === 'WAITING').length },
                           ].map((f) => (
@@ -1399,6 +1395,7 @@ export default function RunningTab({
                           if (runningFilter === 'RUNNING' && d.status !== 'RUNNING') return false;
                           if (runningFilter === 'SUCCESS' && d.status !== 'SUCCESS') return false;
                           if (runningFilter === 'ALREADY_LIKED' && d.status !== 'ALREADY_LIKED') return false;
+                          if (runningFilter === 'SKIPPED' && d.status !== 'SKIPPED') return false;
                           if (runningFilter === 'FAILED' && (d.status !== 'ERROR' && d.status !== 'NO_BUTTON' && d.status !== 'FAILED')) return false;
                           if (runningFilter === 'WAITING' && d.status !== 'WAITING') return false;
                           if (runningSearch.trim()) {

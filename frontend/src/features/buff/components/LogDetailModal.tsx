@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons';
 import type { BuffLogEntry } from '../types';
 import { REACTIONS } from '../constants';
+import { RunBreakdown } from './RunBreakdown';
 import { getLogCounts } from '../utils';
 
 export interface LogDetailModalProps {
@@ -160,6 +161,7 @@ export default function LogDetailModal({ log, onClose, onReuse }: LogDetailModal
               <span>Chi tiết từng Fanpage ({selectedLogDetail.details.length} Page):</span>
             </div>
             <div className="max-h-72 overflow-y-auto space-y-1.5 border border-slate-800 rounded-xl p-2 bg-slate-950/50">
+              {selectedLogDetail.details.some(d => d.runStartedAt) && <RunBreakdown rows={selectedLogDetail.details} />}
               {selectedLogDetail.details.map((detail, idx) => {
                 let statusTag: ReactNode;
                 if (detail.status === 'SUCCESS') {
@@ -168,7 +170,7 @@ export default function LogDetailModal({ log, onClose, onReuse }: LogDetailModal
                   statusTag = <Tag color="blue" icon={<CheckOutlined />}>Đã like trước</Tag>;
                 } else if (detail.status === 'NO_BUTTON') {
                   statusTag = <Tag color="warning">Không tìm thấy nút Like</Tag>;
-                } else if (detail.status === 'ERROR') {
+                } else if (detail.status === 'ERROR' || detail.status === 'FAILED') {
                   statusTag = <Tag color="error" icon={<CloseCircleFilled />}>Lỗi</Tag>;
                 } else if (detail.status === 'UNVERIFIED') {
                   statusTag = <Tag color="gold">Chưa xác minh</Tag>;
@@ -187,6 +189,7 @@ export default function LogDetailModal({ log, onClose, onReuse }: LogDetailModal
                       <span className="font-bold text-slate-400 font-mono text-[10px]">#{idx + 1}</span>
                       <div className="min-w-0">
                         <div className="font-semibold text-slate-100 truncate">{detail.pageName}</div>
+                        {detail.recordedAt && <div className="text-[11px] text-slate-400">{new Date(detail.recordedAt).toLocaleString('vi-VN')}</div>}
                         {detail.commentText && (
                           <div className="text-[11px] text-blue-400 italic truncate max-w-[320px] font-medium">
                             "{detail.commentText}"

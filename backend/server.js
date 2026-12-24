@@ -2946,7 +2946,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
                 curSession.done = (curSession.done || 0) + 1;
                 if (evt.status === 'SUCCESS') curSession.success++;
                 else if (evt.status === 'ALREADY_LIKED') curSession.alreadyLiked++;
-                else if (evt.status === 'FAILED' || evt.status === 'ERROR') curSession.failed++;
+                else if (['FAILED', 'ERROR', 'NO_BUTTON'].includes(evt.status)) curSession.failed++;
                 curSession.percent = Math.min(
                   100,
                   Math.round((curSession.done / Math.max(1, curSession.total)) * 100)
@@ -3988,6 +3988,10 @@ async function executeQueueTask(task) {
   currentTask.status = 'RUNNING';
   currentTask.executionStage = 'PREPARING';
   currentTask.startedAt = new Date().toISOString();
+  currentTask.runStartedAt = currentTask.startedAt;
+  currentTask.progress.failed = 0;
+  currentTask.progress.skipped = 0;
+  currentTask.progress.runDone = 0;
   currentTask.error = null;
   currentTask.finishedAt = null;
   saveBuffQueue(queueData);
@@ -4102,7 +4106,7 @@ async function executeQueueTask(task) {
 
     let totalSuccess = priorSuccess;
     let totalDone = Number(currentTask?.progress?.done ?? totalSuccess);
-    let totalFailed = Number(currentTask?.progress?.failed ?? 0);
+    let totalFailed = 0, runSkipped = 0, runDone = 0;
 
     const maxPages = getMaxPagesPerPost();
     const desiredLikes =
@@ -4275,15 +4279,20 @@ async function executeQueueTask(task) {
                 fence?.touch?.();
                 totalDone++;
                 if (ev.status === 'SUCCESS') totalSuccess++;
-                else if (ev.status === 'ERROR' || ev.status === 'FAILED') totalFailed++;
+                else if (['ERROR', 'FAILED', 'NO_BUTTON'].includes(ev.status)) totalFailed++;
+                else if (ev.status === 'SKIPPED') runSkipped++;
+                runDone++;
 
                 const qd = loadBuffQueue();
                 const t = qd.items.find((it) => it.id === task.id);
                 if (t) {
                   t.executionStage = 'INTERACTING';
-                  t.progress = { done: totalDone, total: liveGoal(), success: totalSuccess, failed: totalFailed, kpiTarget: liveGoal() };
+                  t.progress = { runDone, skipped: runSkipped, done: totalDone, total: liveGoal(), success: totalSuccess, failed: totalFailed, kpiTarget: liveGoal() };
                   t.pageDetails = t.pageDetails || [];
                   t.pageDetails.push({
+                    runStartedAt: currentTask.runStartedAt,
+                    recordedAt: new Date().toISOString(),
+                    message: ev.message || null,
                     pageId: ev.pageId,
                     pageName: ev.pageName,
                     viaName: ev.viaName || group.viaName || 'Via',
@@ -4362,7 +4371,7 @@ async function executeQueueTask(task) {
         saveBuffQueue(qd);
         return;
       }
-      const finalFailed = (t.pageDetails || []).filter((d) => d.status === 'ERROR' || d.status === 'FAILED').length;
+      const finalFailed = totalFailed;
       if (t.progress) t.progress.success = finalSuccess;
       const autoRefilledCount = Math.max(0, (finalSuccess + finalFailed) - desiredLikes);
       // Judge against what the user asked for, not desiredLikes: desiredLikes is already shrunk to the Pages
@@ -4404,6 +4413,7 @@ async function executeQueueTask(task) {
         autoRefilledCount,
         success: finalSuccess,
         failed: finalFailed,
+        skipped: runSkipped,
         durationSec,
         note: userStopped
           ? `Task stopped midway as requested (${finalSuccess} likes done).`
@@ -4436,7 +4446,7 @@ async function executeQueueTask(task) {
         targetLikes: task.targetLikes !== 'ALL' && typeof task.targetLikes === 'number' ? task.targetLikes : (desiredLikes || pagesToBuff.length),
         successCount: finalSuccess,
         alreadyLikedCount,
-        failedCount: finalFailed,
+        failedCount: (t.pageDetails || []).filter(d => ['ERROR', 'FAILED', 'NO_BUTTON'].includes(d.status)).length,
         commentCount: 0,
         customerTag: task.customerTag || t.customerTag || '',
         details: t.pageDetails || [],

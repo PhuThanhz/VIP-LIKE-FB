@@ -11,6 +11,8 @@ export interface FanpageItem {
 }
 
 export interface AutoBuffResultDetail {
+  runStartedAt?: string;
+  recordedAt?: string;
   pageId: string;
   pageName: string;
   viaName?: string;

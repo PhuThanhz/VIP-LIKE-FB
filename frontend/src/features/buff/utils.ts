@@ -124,12 +124,11 @@ export function groupPagesByVia(pages: FanpageItem[], fallbackCookie: string, fa
   return groups;
 }
 
+import { countOutcomes } from './runCounts';
+
 export function summarizeBuffDetails(details: AutoBuffResultDetail[]) {
   return {
-    success: details.filter((d) => d.status === 'SUCCESS').length,
-    alreadyLiked: details.filter((d) => d.status === 'ALREADY_LIKED').length,
-    unverified: details.filter((d) => d.status === 'UNVERIFIED').length,
-    failed: details.filter((d) => d.status === 'ERROR' || d.status === 'NO_BUTTON').length,
+    ...countOutcomes(details),
     comments: details.filter((d) => d.commentStatus === 'SUCCESS').length,
   };
 }
@@ -149,7 +148,7 @@ export function getLogCounts(log: BuffLogEntry) {
   }
   const c = summarizeBuffDetails(log.details);
   const total = log.details.length;
-  return { ...c, total, skipped: total - c.success - c.alreadyLiked - c.unverified - c.failed };
+  return { ...c, total };
 }
 
 // Victory chime when a buff completes

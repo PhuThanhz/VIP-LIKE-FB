@@ -1,3 +1,5 @@
+import { RunBreakdown } from '../../features/buff/components/RunBreakdown';
+import { outcomeLabel } from '../../features/buff/runCounts';
 import React, { useState, useMemo, useEffect } from 'react';
 import axios from 'axios';
 import {
@@ -51,6 +53,9 @@ import {
 const { TextArea } = Input;
 
 export interface PageDetailItem {
+  runStartedAt?: string;
+  recordedAt?: string;
+  message?: string;
   pageId?: string;
   pageName?: string;
   status: 'SUCCESS' | 'FAILED' | 'ERROR' | 'SKIPPED' | string;
@@ -81,6 +86,7 @@ const getRunTiming = (task: { startedAt?: string; progress?: { done: number; tot
 };
 
 export interface QueueTask {
+  runStartedAt?: string;
   id: string;
   targetUrl: string;
   normalizedUrl?: string;
@@ -220,7 +226,8 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
   const [savingEditTask, setSavingEditTask] = useState(false);
 
   // Post detail modal
-  const [detailModalTask, setDetailModalTask] = useState<QueueTask | null>(null);
+  const [selectedTask, setDetailModalTask] = useState<QueueTask | null>(null);
+  const detailModalTask = selectedTask && (queueItems.find(t => t.id === selectedTask.id) || selectedTask);
 
   // Quick paste of a link from the clipboard
   const handlePasteQuickUrl = async () => {
@@ -1442,12 +1449,12 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             </Row>
 
             {/* Success progress */}
-            {detailModalTask.result && (
+            {detailModalTask.result && detailModalTask.status !== 'RUNNING' && (
               <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30 flex items-center justify-between">
                 <div>
                   <span className="font-bold text-emerald-300">Kết quả:</span>
                   <span className="text-slate-300 ml-2">
-                    Thành công <strong>{detailModalTask.result.success}</strong> / {detailModalTask.result.total} Page (Lỗi: {detailModalTask.result.failed})
+                    Thành công <strong>{detailModalTask.result.success}</strong> / {detailModalTask.result.total} Page (tổng các lần)
                   </span>
                 </div>
                 {detailModalTask.result.durationSec && (
@@ -1458,7 +1465,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
               </div>
             )}
 
-            {/* Per-Fanpage list of what was done */}
+            <RunBreakdown rows={detailModalTask.pageDetails || []} start={detailModalTask.runStartedAt} />
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-slate-200">
@@ -1481,7 +1488,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/60 font-mono text-[11px]">
-                      {detailModalTask.pageDetails.map((item, idx) => (
+                      {[...detailModalTask.pageDetails].reverse().map((item, idx) => (
                         <tr key={idx} className="hover:bg-slate-900/40">
                           <td className="p-2 text-slate-500">{idx + 1}</td>
                           <td className="p-2 font-semibold text-slate-200">
@@ -1491,21 +1498,12 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                             <span>{REACTION_CONFIG[item.reaction || '']?.emoji || '👍'}</span>
                           </td>
                           <td className="p-2">
-                            {item.status === 'SUCCESS' ? (
-                              <Tag color="success" className="text-[10px] m-0 border-0">
-                                ✅ Thành công
-                              </Tag>
-                            ) : item.status === 'ALREADY_LIKED' ? (
-                              <Tag color="blue" className="text-[10px] m-0 border-0">
-                                ℹ️ Đã like trước
-                              </Tag>
-                            ) : (
-                              <Tag color="error" className="text-[10px] m-0 border-0">
-                                ❌ {item.error || 'Lỗi'}
-                              </Tag>
-                            )}
+                            <Tag color={item.status === 'SUCCESS' ? 'success' : item.status === 'SKIPPED' ? 'gold' : outcomeLabel(item) === 'Lỗi' ? 'error' : 'blue'}>
+                              {outcomeLabel(item)}
+                            </Tag>
+                            {(item.error || item.message) && item.status !== 'SUCCESS' && <div className="mt-1 whitespace-normal break-words text-slate-400">{item.error || item.message}</div>}
                           </td>
-                          <td className="p-2 text-slate-400">{item.time || '—'}</td>
+                          <td className="p-2 text-slate-400">{item.recordedAt ? new Date(item.recordedAt).toLocaleString('vi-VN') : 'Dữ liệu cũ · ' + (item.time || '—')}</td>
                         </tr>
                       ))}
                     </tbody>
