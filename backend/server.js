@@ -677,7 +677,7 @@ function pumpBuffLanes() {
   }
 }
 
-async function withBuffLane(uid, fn) {
+async function withBuffLane(uid, fn, background = false) {
   const key = uid || 'unknown';
   const leaseContext = await new Promise((resolve, reject) => {
     let waiterObj;
@@ -689,8 +689,11 @@ async function withBuffLane(uid, fn) {
       }
     }, WAITER_TIMEOUT_MS);
 
-    waiterObj = { uid: key, resolve, reject, waiterTimer };
-    buffLaneWaiters.push(waiterObj);
+    waiterObj = { uid: key, resolve, reject, waiterTimer, background };
+    // Keep FIFO within each class. Never revoke an active lease.
+    const nextAuto = background ? -1 : buffLaneWaiters.findIndex(w => w.background);
+    if (nextAuto < 0) buffLaneWaiters.push(waiterObj);
+    else buffLaneWaiters.splice(nextAuto, 0, waiterObj);
     pumpBuffLanes();
   });
 
@@ -2860,7 +2863,18 @@ app.post('/api/buff-like-stream', async (req, res) => {
       const laneStartedAt = Date.now();
       let subResult = null;
       try {
+        const waiting = busyBuffLanes.has(group.laneUid || 'unknown') || busyBuffLanes.size >= getBuffParallelVias();
+        const reportLane = (type, message) => {
+          if (curSession) {
+            curSession.currentRunningPageName = message;
+            curSession.updatedAt = new Date().toISOString();
+          }
+          sendEvent('progress', { type, message });
+        };
+        if (waiting) reportLane('VIA_WAIT', 'Đang chờ Via rảnh');
         subResult = await withBuffLane(group.laneUid, async (fence) => {
+        if (curSession?.stopRequested || isEmergencyStopped() || runKpiReached()) return { details: [], success: 0, failed: 0 };
+        if (waiting) reportLane('VIA_READY', 'Via đã sẵn sàng, đang mở bài');
         return await fbBuffTool.buffLikesWithPages(group.cookieString, targetUrl, {
           reactionType,
           selectedPages: group.pages,
@@ -4257,7 +4271,8 @@ async function executeQueueTask(task) {
                 }
               }
             },
-          })
+          }),
+          isPostHunterTask(task)
         );
       };
 
@@ -4558,6 +4573,8 @@ async function runQueueWorker() {
     const eligibleQueued = (queueData.items || [])
       .filter((it) => it.status === 'QUEUED' && new Date(it.runAfter || 0) <= now && !activeBuffTaskIds.has(it.id) && !(hunterPaused && isPostHunterTask(it)))
       .sort((a, b) => {
+        const order = Number(isPostHunterTask(a)) - Number(isPostHunterTask(b));
+        if (order) return order;
         const pA = priorityWeight[a.priority] || 2;
         const pB = priorityWeight[b.priority] || 2;
         if (pB !== pA) return pB - pA;

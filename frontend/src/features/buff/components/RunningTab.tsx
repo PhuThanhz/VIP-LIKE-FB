@@ -750,7 +750,7 @@ export default function RunningTab({
                                 {isAnyRunning ? (
                                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-950/70 border border-cyan-500/50 text-cyan-300 text-xs font-bold shadow-sm shadow-cyan-950/50">
                                     <LoadingOutlined spin className="text-cyan-400" />
-                                    <span>Đang tương tác ({elapsedSec}s)</span>
+                                    <span>{autoBuffProgress.currentRunningPageName === 'Đang chờ Via rảnh' ? 'Đang chờ Via rảnh' : 'Đang tương tác'} ({elapsedSec}s)</span>
                                   </div>
                                 ) : isDoneFull ? (
                                   <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 text-xs font-bold shadow-sm shadow-emerald-950/50">
@@ -786,7 +786,7 @@ export default function RunningTab({
                                     )
                                   ) : isAnyRunning ? (
                                     <span>
-                                      Playwright đang xử lý: <b className="text-cyan-300 font-bold">{autoBuffProgress.currentRunningPageName || 'Đang mở bài & kiểm tra nút like...'}</b>
+                                      Trạng thái: <b className="text-cyan-300 font-bold">{autoBuffProgress.currentRunningPageName || 'Đang mở bài & kiểm tra nút like...'}</b>
                                     </span>
                                   ) : isDoneFull ? (
                                     <span className="text-emerald-300 font-semibold flex items-center gap-1.5">

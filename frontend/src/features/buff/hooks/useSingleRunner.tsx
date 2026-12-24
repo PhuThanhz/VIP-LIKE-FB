@@ -198,7 +198,7 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
         failed: 0,
         alreadyLiked: 0,
         percent: 0,
-        currentRunningPageName: pagesToBuff[0]?.name,
+        currentRunningPageName: 'Đang chuẩn bị Via',
         status: 'RUNNING',
         details: initialDetails,
         logs: [initLog],
@@ -394,7 +394,11 @@ export function useSingleRunner(deps: UseSingleRunnerDeps) {
           const result = await runBuffStream(
             payload,
             (ev) => {
-              if (ev.type === 'PAGE_START') {
+              if (ev.type === 'VIA_WAIT' || ev.type === 'VIA_READY') {
+                const label = ev.message || 'Đang chuẩn bị Via';
+                addLiveLog(label + ' · ' + group.viaName);
+                if (!liveDetails.some(d => d.status === 'RUNNING')) publish(label);
+              } else if (ev.type === 'PAGE_START') {
                 const eventViaName = resolveEventViaName(ev.pageId, ev.viaName);
                 if (ev.pageId) pageViaNameMap.set(ev.pageId, eventViaName);
                 patchDetail(ev.pageId || '', {

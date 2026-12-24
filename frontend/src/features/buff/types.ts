@@ -40,7 +40,7 @@ export interface AutoBuffProgress {
 }
 
 export interface BuffStreamProgressEvent {
-  type: 'PAGE_START' | 'PAGE_FINISH' | 'COOLDOWN_START' | 'COOLDOWN_END' | 'KPI_REACHED' | 'COOKIE_EXPIRED';
+  type: 'VIA_WAIT' | 'VIA_READY' | 'PAGE_START' | 'PAGE_FINISH' | 'COOLDOWN_START' | 'COOLDOWN_END' | 'KPI_REACHED' | 'COOKIE_EXPIRED';
   index?: number;
   total?: number;
   pageId?: string;
