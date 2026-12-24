@@ -27,7 +27,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - id: v
-        run: echo "version=1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+        run: echo "version=1.0.${{ github.run_number == 62 && 61 || github.run_number }}" >> "$GITHUB_OUTPUT"
 
   build-tauri:
     needs: version
@@ -88,6 +88,20 @@ jobs:
           NODE=../node/node; [ -f ../node/node.exe ] && NODE=../node/node.exe
           export PORT=3199 VIPLIKE_DATA_DIR="$RUNNER_TEMP/vl/data" VIPLIKE_PROFILES_DIR="$RUNNER_TEMP/vl/profiles"
           export DB_HOST=127.0.0.2 DB_PORT=1 TELEGRAM_BOT_TOKEN= TELEGRAM_CHAT_ID= GEMINI_API_KEY=
+          # With no database or backup, startup must remain locked.
+          DB_DRIVER=mysql PORT=3198 "$NODE" server.js > "$RUNNER_TEMP/offline.log" 2>&1 &
+          OFFLINE_PID=$!
+          locked=false
+          for i in $(seq 1 40); do
+            code=$(curl -s -o "$RUNNER_TEMP/health.json" -w '%{http_code}' http://127.0.0.1:3198/api/health || true)
+            if [ "$code" = 503 ] && grep -q 'QUEUE_OFFLINE' "$RUNNER_TEMP/health.json"; then locked=true; break; fi
+            if [ "$code" = 200 ]; then break; fi
+            sleep 1
+          done
+          kill "$OFFLINE_PID" || true
+          if [ "$locked" != true ]; then echo "::error::offline queue protection failed"; cat "$RUNNER_TEMP/offline.log"; exit 1; fi
+          # Check normal desktop startup with SQLite.
+          export DB_DRIVER=sqlite VIPLIKE_DATA_DIR="$RUNNER_TEMP/vl/desktop"
           "$NODE" server.js > "$RUNNER_TEMP/backend.log" 2>&1 &
           PID=$!
           for i in $(seq 1 40); do

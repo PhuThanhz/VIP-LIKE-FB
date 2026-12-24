@@ -81,7 +81,7 @@ let waitingForQueueDatabase = false;
 // For the first few seconds data is still loading from MySQL: block requests so nothing reads/writes stale data
 app.use((req, res, next) => {
   if (req.method === 'OPTIONS' || store.isReady()) return next();
-  return res.status(503).json({ success: false, error: waitingForQueueDatabase
+  return res.status(503).json({ success: false, code: waitingForQueueDatabase ? 'QUEUE_OFFLINE' : 'STARTING', error: waitingForQueueDatabase
     ? 'Chưa kết nối được cơ sở dữ liệu và không có bản lưu hợp lệ. App sẽ thử lại sau 10 giây.'
     : 'Hệ thống đang khởi động, vui lòng chờ vài giây.' });
 });
