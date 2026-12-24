@@ -89,7 +89,7 @@ export function useBuffQueue() {
   const queueHasRunning = queueItems.some((i) => i.status === 'RUNNING');
 
   const fetchBuffQueue = usePolledResource<any[]>(
-    `${WORKER_BASE_URL}/api/buff-queue/list`,
+    `${WORKER_BASE_URL}/api/buff-queue/list?slim=1`,
     (data) => (data?.success ? data.queue || [] : null),
     setQueueItems,
     queueHasRunning ? 3000 : 8000

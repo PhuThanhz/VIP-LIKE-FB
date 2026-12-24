@@ -54,6 +54,10 @@ const {
   startCommandListener,
   sendTelegramMessage,
   registerShortUrl,
+  esc: escTg,
+  linkTag,
+  reactionLabel,
+  keyboard: tgKeyboard,
 } = require('./telegram-alert');
 const {
   filterAvailablePagesForPost,
@@ -2525,7 +2529,7 @@ app.post('/api/buff-like', async (req, res) => {
 
   if (isEmergencyStopped()) {
     const sysSettings = loadBuffSettings();
-    const reason = sysSettings.emergencyReason || 'An administrator triggered EMERGENCY STOP';
+    const reason = sysSettings.emergencyReason || 'Admin đã bấm dừng tất cả';
     return res.status(403).json({
       success: false,
       isEmergencyStopped: true,
@@ -3103,7 +3107,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
 
   if (isEmergencyStopped()) {
     const sysSettings = loadBuffSettings();
-    const reason = sysSettings.emergencyReason || 'An administrator triggered EMERGENCY STOP';
+    const reason = sysSettings.emergencyReason || 'Admin đã bấm dừng tất cả';
     return res.status(403).json({
       success: false,
       isEmergencyStopped: true,
@@ -4127,11 +4131,26 @@ app.get('/api/buff-queue/check', (req, res) => {
   }
 });
 
+// ?slim=1 leaves out the per-Page rows of posts that are not running (the UI polls this every few seconds);
+// they are read one post at a time from /api/buff-queue/task/:id. Batch posts keep theirs: the batch view sums them.
+const slimQueueTask = (t) => {
+  if (t.status === 'RUNNING' || t.batchId || !Array.isArray(t.pageDetails) || t.pageDetails.length === 0) return t;
+  const { pageDetails, ...rest } = t;
+  return { ...rest, detailCount: pageDetails.length, detailSuccess: pageDetails.filter((d) => d.status === 'SUCCESS').length };
+};
+
+app.get('/api/buff-queue/task/:id', (req, res) => {
+  const task = (loadBuffQueue().items || []).find((t) => t.id === req.params.id);
+  if (!task) return res.status(404).json({ success: false, error: 'Không tìm thấy bài trong hàng đợi' });
+  return res.json({ success: true, task });
+});
+
 app.get('/api/buff-queue/list', (req, res) => {
   try {
+    const slim = req.query.slim === '1';
     const sysSettings = loadBuffSettings();
     const qh = getQuietHoursStatus(sysSettings);
-    const tagCore = `q:${store.getVersion('buff_queue')}:${store.getVersion('buff_history')}:${store.getVersion('system_settings')}:${qh?.active ? 1 : 0}`;
+    const tagCore = `q:${store.getVersion('buff_queue')}:${store.getVersion('buff_history')}:${store.getVersion('system_settings')}:${qh?.active ? 1 : 0}:${slim ? 's' : 'f'}`;
     if (sendNotModifiedIfMatch(req, res, tagCore)) return;
 
     const queueData = loadBuffQueue();
@@ -4158,7 +4177,7 @@ app.get('/api/buff-queue/list', (req, res) => {
     const sortedQueue = [...(queueData.items || [])].sort((a, b) => getTaskTimestamp(b) - getTaskTimestamp(a));
     return res.json({
       success: true,
-      queue: sortedQueue,
+      queue: slim ? sortedQueue.map(slimQueueTask) : sortedQueue,
       historyCount: Object.keys(history).length,
       quietHoursStatus: qh,
     });
@@ -6566,6 +6585,7 @@ setTimeout(() => {
 async function getViaCounts() {
   let total = 0;
   let dead = 0;
+  const list = [];
   try {
     const seen = new Set();
     for (const row of await db.getSocialAccounts()) {
@@ -6574,12 +6594,14 @@ async function getViaCounts() {
       if (!m || seen.has(m[1])) continue;
       seen.add(m[1]);
       total++;
-      if (row.tokenStatus === 'EXPIRED' || row.tokenStatus === 'CHECKPOINT') dead++;
+      const isDead = row.tokenStatus === 'EXPIRED' || row.tokenStatus === 'CHECKPOINT';
+      if (isDead) dead++;
+      list.push({ uid: m[1], name: row.pageName || m[1], dead: isDead, status: row.tokenStatus });
     }
   } catch (e) {
     return null;
   }
-  return { total, dead, live: total - dead };
+  return { total, dead, live: total - dead, list };
 }
 
 function summarizeQueueSince(sinceMs) {
@@ -6597,18 +6619,34 @@ function summarizeQueueSince(sinceMs) {
   };
 }
 
+const viaLine = (v) => (v ? `👤 Via: ${v.live}/${v.total} sống${v.dead ? ` · <b>${v.dead} cần đăng nhập lại</b>` : ''}` : '👤 Via: chưa đọc được');
+
 async function buildStatusText() {
   const st = loadBuffSettings();
   const q = summarizeQueueSince(Date.now() - 24 * 3600 * 1000);
   const v = await getViaCounts();
   return [
-    `📊 <b>[SYSTEM STATUS]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    st.isEmergencyStopped ? `⛔ <b>EMERGENCY STOP active</b> — send /resume to restore` : `🟢 Operating normally`,
-    v ? `👤 Vias: ${v.live}/${v.total} active${v.dead ? ` · <b>${v.dead} need a Cookie update</b>` : ''}` : `👤 Vias: could not read data`,
-    `📋 Queue: ${q.running} running · ${q.queued} waiting`,
-    `📈 Last 24 hours: ${q.completed} posts done · ${q.failed} failed`,
+    st.isEmergencyStopped ? '🛑 <b>Đang dừng tất cả</b> · /resume để chạy lại' : '🟢 <b>Đang chạy bình thường</b>',
+    viaLine(v),
+    `📋 Hàng đợi: ${q.running} đang chạy · ${q.queued} chờ`,
+    `📈 24 giờ qua: ${q.success} like · ${q.completed} bài xong${q.failed ? ` · ${q.failed} bài lỗi` : ''}`,
   ].join('\n');
+}
+
+// Which Vias work, which need a new cookie, and how much each did today
+async function buildViaText() {
+  const v = await getViaCounts();
+  if (!v) return '⚠️ Chưa đọc được danh sách Via.';
+  if (v.total === 0) return '👤 Chưa có Via nào.';
+  const lines = [`👤 <b>Via: ${v.live}/${v.total} sống</b>`];
+  const LIMIT = 20;
+  const list = [...v.list].sort((a, b) => Number(b.dead) - Number(a.dead));
+  for (const via of list.slice(0, LIMIT)) {
+    lines.push(`${via.dead ? '🔴' : '🟢'} ${escTg(via.name)}${via.dead ? (via.status === 'EXPIRED' ? ' · hết cookie' : ' · checkpoint') : ''}`);
+  }
+  if (list.length > LIMIT) lines.push(`… và ${list.length - LIMIT} Via nữa`);
+  if (v.dead) lines.push('Mở app, bấm "Cập nhật" để dán cookie mới.');
+  return lines.join('\n');
 }
 
 async function buildDailyReport() {
@@ -6616,13 +6654,10 @@ async function buildDailyReport() {
   const v = await getViaCounts();
   const rate = q.total > 0 ? Math.round((q.success / q.total) * 100) : 0;
   return [
-    `🗓️ <b>[LAST 24 HOURS REPORT]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `✅ Posts completed: <b>${q.completed}</b>${q.failed ? ` · ❌ failed: <b>${q.failed}</b>` : ''}`,
-    `❤️ Successful engagements: <b>${q.success}</b> / ${q.total}${q.total ? ` (${rate}%)` : ''}`,
-    `⏱️ Total run time: ${formatDurationVi(q.totalSec)}`,
-    v ? `👤 Vias: ${v.live}/${v.total} active${v.dead ? ` · <b>${v.dead} need a Cookie update</b>` : ''}` : '',
-    `📋 Waiting in the queue: ${q.queued}`,
+    `📈 <b>24 giờ qua: ${q.success} like</b>${q.total ? ` (${rate}% mục tiêu)` : ''}`,
+    `✅ ${q.completed} bài xong${q.failed ? ` · ❌ ${q.failed} bài lỗi` : ''} · ⏳ ${q.queued} bài chờ`,
+    q.totalSec > 0 ? `⏱ Chạy ${formatDurationVi(q.totalSec)}` : '',
+    viaLine(v),
   ]
     .filter(Boolean)
     .join('\n');
@@ -6656,10 +6691,10 @@ async function handleBuffRequestedFromTelegram({
 }) {
   const isShareOnly = enableShare && !enableLike;
   const actionLabel = isShareOnly
-    ? `${targetLikes} Shares (Share Fanpage)`
+    ? `${targetLikes} lượt chia sẻ`
     : enableShare
-    ? `${targetLikes} Like + Share`
-    : `${targetLikes} Like`;
+    ? `${targetLikes} like + chia sẻ`
+    : `${targetLikes} like`;
 
   console.log(`[TelegramBot] 📥 Received a buff request from Telegram: ${targetUrl} | ${actionLabel} | ${reactionType} | Source: ${source}`);
 
@@ -6680,124 +6715,68 @@ async function handleBuffRequestedFromTelegram({
   if (queueResult.skipped) {
     const shortId = registerShortUrl(targetUrl);
     await sendTelegramMessage(
-      `⚠️ <b>[POST ALREADY BUFFED]</b>\nThis post is already in the buff history, skipped to avoid duplicates.\n🔗 <a href="${targetUrl}">${targetUrl}</a>\n\n👉 <i>If you want to buff more from the remaining Pages, tap "Buff more" below:</i>`,
+      [`ℹ️ <b>Bài này đã chạy trước đó</b>`, linkTag(targetUrl), 'Muốn thêm từ các Page chưa like?'].join('\n'),
       'HTML',
-      {
-        inline_keyboard: [
-          [
-            { text: '🔁 Force buff 50 more Likes', callback_data: `rebuff:${shortId}:50` },
-            { text: '🔁 Force buff 100 more Likes', callback_data: `rebuff:${shortId}:100` },
-          ],
-        ],
-      }
+      tgKeyboard([['➕ 50 like', `rebuff:${shortId}:50`], ['➕ 100 like', `rebuff:${shortId}:100`]])
     );
     return { success: false, reason: 'ALREADY_BUFFED' };
   }
 
   if (queueResult.alreadyQueued) {
     await sendTelegramMessage(
-      `⏳ <b>[POST ALREADY IN THE QUEUE]</b>\nThe post is already in the queue and will be processed automatically soon:\n🔗 <a href="${targetUrl}">${targetUrl}</a>\n🎯 Target: ${queueResult.task?.targetLikes || targetLikes}`
+      [`⏳ <b>Bài này đang trong hàng đợi</b> · ${queueResult.task?.targetLikes || targetLikes} like`, linkTag(targetUrl)].join('\n')
     );
     return { success: true, alreadyQueued: true };
   }
 
-  const shortId = registerShortUrl(targetUrl);
-  const confirmMsg = [
-    `📥 <b>[TELEGRAM ORDER RECEIVED]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `🔗 <b>Post:</b> <a href="${targetUrl}">${targetUrl}</a>`,
-    `🎯 <b>Item:</b> <b>${actionLabel}</b>`,
-    !isShareOnly ? `💖 <b>Reaction:</b> ${reactionType}` : `🚀 <b>Feature:</b> Share the post to the Fanpage wall`,
-    `⚡ <b>Status:</b> Added to the Queue (runs as soon as its turn comes)`,
-    `⏰ <b>Time:</b> ${new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `🚀 <i>The Playwright bot is preparing the Pages to engage with the post...</i>`,
-  ].join('\n');
-
-  const replyMarkup = {
-    inline_keyboard: [
-      [
-        { text: '🛑 Stop now', callback_data: 'stop' },
-        { text: '📋 View queue', callback_data: 'status' },
-      ],
-      [
-        { text: '📊 Available Pages', callback_data: 'check_pages' },
-        { text: '🔁 100 more Likes', callback_data: `rebuff:${shortId}:100` },
-      ],
-    ],
-  };
-
-  await sendTelegramMessage(confirmMsg, 'HTML', replyMarkup);
+  await sendTelegramMessage(
+    [`📥 <b>Đã nhận</b> · ${actionLabel}`, linkTag(targetUrl), isShareOnly ? '' : `${reactionLabel(reactionType)} · chạy khi tới lượt`]
+      .filter(Boolean)
+      .join('\n'),
+    'HTML',
+    tgKeyboard([['📋 Hàng đợi', 'queue'], ['🛑 Dừng tất cả', 'stop']])
+  );
   return { success: true, task: queueResult.task };
 }
 
 async function getPagesStatsForTelegram() {
   try {
-    const pages = await db.getFacebookPageAccesses();
-    const activePages = (pages || []).filter((p) => p.active);
-
+    const pages = ((await db.getFacebookPageAccesses()) || []).filter((p) => p.active);
     const viaMap = {};
-    activePages.forEach((p) => {
-      const vName = p.profile_name || p.personal_profile_id || 'Other Via';
-      viaMap[vName] = (viaMap[vName] || 0) + 1;
+    pages.forEach((p) => {
+      const name = p.profile_name || p.personal_profile_id || 'Via khác';
+      viaMap[name] = (viaMap[name] || 0) + 1;
     });
-
-    const breakdown = Object.entries(viaMap)
-      .map(([name, count]) => `• <b>${name}:</b> ${count} Fanpages`)
-      .join('\n');
-
+    const rows = Object.entries(viaMap).sort((a, b) => b[1] - a[1]);
     return [
-      `📊 <b>[ACTIVE FANPAGE STATS]</b>`,
-      `━━━━━━━━━━━━━━━━━━`,
-      `🟢 <b>Total Pages ready:</b> <b>${activePages.length}</b> Pages`,
-      `━━━━━━━━━━━━━━━━━━`,
-      `<b>Breakdown by Via:</b>`,
-      breakdown || '• No breakdown yet',
-      `━━━━━━━━━━━━━━━━━━`,
-      `🛡️ <i>All of the Pages above are healthy and ready for buff commands!</i>`,
-    ].join('\n');
+      `📄 <b>${pages.length} Page sẵn sàng</b>`,
+      ...rows.slice(0, 20).map(([name, count]) => `${escTg(name)} · ${count}`),
+      rows.length > 20 ? `… và ${rows.length - 20} Via nữa` : '',
+    ].filter(Boolean).join('\n');
   } catch (err) {
-    return `⚠️ Could not get page stats: ${err.message}`;
+    return `⚠️ Chưa đọc được danh sách Page: ${escTg(err.message)}`;
   }
 }
 
 // Detailed report of the posts in the queue
 async function buildQueueText() {
-  const q = loadBuffQueue();
-  const items = q.items || [];
+  const items = loadBuffQueue().items || [];
   const queued = items.filter((it) => it.status === 'QUEUED');
-  const running = items.find((it) => it.status === 'RUNNING');
+  const running = items.filter((it) => it.status === 'RUNNING');
+  if (!running.length && !queued.length) return '📋 Hàng đợi trống.';
 
-  const lines = [
-    `📋 <b>[QUEUE DETAILS]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-  ];
-
-  if (running) {
-    const prog = running.progress || {};
-    const percent = prog.total > 0 ? Math.round(((prog.done || 0) / prog.total) * 100) : 0;
-    lines.push(`⚡ <b>Running:</b>`);
-    lines.push(`• Link: <a href="${running.targetUrl}">${running.targetUrl}</a>`);
-    lines.push(`• Progress: <b>${prog.success || 0}/${prog.total || running.targetLikes}</b> likes (${percent}%)`);
-    lines.push(`• Reaction: ${running.reactionType}`);
-    lines.push(`━━━━━━━━━━━━━━━━━━`);
-  } else {
-    lines.push(`🟢 <i>No order is running right now. The system is ready!</i>`);
-    lines.push(`━━━━━━━━━━━━━━━━━━`);
+  const goal = (it) => (it.targetLikes === 'ALL' ? 'tất cả Page' : `${it.targetLikes || it.progress?.total || 0} like`);
+  const lines = [];
+  for (const it of running.slice(0, 4)) {
+    const kpi = Number(it.targetLikes) || it.progress?.total || 0;
+    lines.push(`▶️ <b>${queueSuccessCount(it)}/${kpi} like</b> · ${linkTag(it.targetUrl)}`);
   }
-
-  if (queued.length > 0) {
-    lines.push(`⏳ <b>Waiting in line (${queued.length} posts):</b>`);
-    queued.slice(0, 5).forEach((it, idx) => {
-      lines.push(`${idx + 1}. <a href="${it.targetUrl}">${it.targetUrl.slice(0, 42)}...</a> (${it.targetLikes} like - ${it.reactionType})`);
-    });
-    if (queued.length > 5) {
-      lines.push(`<i>... and ${queued.length - 5} more posts in the queue.</i>`);
-    }
-  } else {
-    lines.push(`⏳ The queue is empty (0 posts waiting).`);
+  if (!running.length) lines.push('💤 Chưa có bài nào chạy');
+  if (queued.length) {
+    lines.push('', `⏳ <b>${queued.length} bài chờ</b>`);
+    queued.slice(0, 5).forEach((it, i) => lines.push(`${i + 1}. ${linkTag(it.targetUrl)} · ${goal(it)}`));
+    if (queued.length > 5) lines.push(`… và ${queued.length - 5} bài nữa`);
   }
-
   return lines.join('\n');
 }
 
@@ -6906,6 +6885,8 @@ startCommandListener({
   onBuffRequested: handleBuffRequestedFromTelegram,
   getPagesStats: getPagesStatsForTelegram,
   getQueueText: buildQueueText,
+  getViaText: buildViaText,
+  getReportText: buildDailyReport,
   onHunterSkip: handleHunterSkipFromTelegram,
   onHunterRunNow: handleHunterRunNowFromTelegram,
 });
@@ -7261,83 +7242,27 @@ app.get('/api/telegram/history', async (req, res) => {
   }
 });
 
+const TELEGRAM_TEST_TEXT = '✅ <b>Đã kết nối Telegram</b>\nGõ /help để xem bot làm được gì.';
+
 // Fire test scenarios so the user can see how Telegram helps
 app.post('/api/telegram/test-scenario', async (req, res) => {
   try {
     const { scenario = 'TEST' } = req.body;
-    const now = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-    let text = '';
-
-    if (scenario === 'BUFF_COMPLETED') {
-      text = [
-        `🎉 <b>[SIMULATION: BUFF CAMPAIGN COMPLETE]</b>`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `🔗 <b>Post:</b> <a href="https://facebook.com/groups/947583488284655/posts/1174580982251570">VIP Facebook Group 947583488...</a>`,
-        `❤️ <b>Reaction type:</b> LIKE & LOVE`,
-        `✅ <b>Success:</b> <b>26 / 26</b> Pages (100%)`,
-        `❌ <b>Failed:</b> 0`,
-        `⏱️ <b>Processing time:</b> 42s (2 parallel threads)`,
-        `⏰ <b>Completed at:</b> ${now}`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `✨ <i>Campaign completed brilliantly, every Page is safe!</i>`,
-      ].join('\n');
-    } else if (scenario === 'VIA_DEAD') {
-      text = [
-        `⚠️ <b>[SIMULATION: VIA DIE / CHECKPOINT ALERT]</b>`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `🚨 <b>Via account needs attention now:</b>`,
-        `👤 <b>Via name:</b> (4) Facebook`,
-        `🆔 <b>UID:</b> <code>100009194846268</code>`,
-        `❌ <b>Status:</b> Cookie expired / Verification required`,
-        `⏰ <b>Detected at:</b> ${now}`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `🛡️ <i>The system quarantined this Via automatically so its child Pages don't get locked!</i>`,
-      ].join('\n');
-    } else if (scenario === 'EMERGENCY_STOP') {
-      text = [
-        `🛑 <b>[SIMULATION: EMERGENCY STOP ALERT]</b>`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `👤 <b>Triggered by:</b> Administrator (Admin)`,
-        `⚠️ <b>Reason:</b> Routine system safety check`,
-        `⏰ <b>Time:</b> ${now}`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `⛔ <i>Every Playwright browser and the Queue were shut down immediately!</i>`,
-      ].join('\n');
-    } else if (scenario === 'ACTION_BLOCKED') {
-      text = [
-        `🚨 <b>[SIMULATION: VIA PROTECTION ALERT - ACTION BLOCKED]</b>`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `👤 <b>Via:</b> Thành An (<code>100023403136194</code>)`,
-        `🔗 <b>Post:</b> <a href="https://facebook.com/share/p/19XPWpxegi/">facebook.com/share/p/19XPWpxegi/</a>`,
-        `⚠️ <b>Facebook said:</b> "You're temporarily blocked for going too fast"`,
-        `🛡️ <b>Automatic action:</b> The system AUTO-STOPPED to protect the Via from a checkpoint!`,
-        `💡 <b>Recommendation:</b> Rest 30-45 minutes before buffing this post again, or buff another post / switch to Via 2 as usual.`,
-        `⏰ <b>Time:</b> ${now}`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `✨ <i>Smart Adaptive Pacing is active to protect all 506 child Fanpages.</i>`,
-      ].join('\n');
-    } else if (scenario === 'HUNTER') {
-      text = [
-        `🎯 <b>[SIMULATION: NEW POST CAUGHT]</b>`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `📢 <b>Monitored source:</b> Fanpage "VIP LIKE OFFICIAL"`,
-        `🔗 <b>New post:</b> <a href="https://facebook.com/viplike/posts/123456789">facebook.com/viplike/posts/123456789</a>`,
-        `⏳ <b>Plan:</b> Auto-buff 50 Likes in 3 minutes`,
-        `⏰ <b>Detected at:</b> ${now}`,
-      ].join('\n');
-    } else {
-      text = [
-        `🤖 <b>[TEST SUCCESSFUL: VIP LIKE OPS BOT]</b>`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `✅ Telegram Bot connection is 100% clear!`,
-        `⏰ Time: ${now}`,
-        `🛡️ <i>Data is stored and controlled directly in the MySQL Database!</i>`,
-      ].join('\n');
-    }
+    const sampleLink = linkTag('https://www.facebook.com/viplike/posts/123456789');
+    const samples = {
+      BUFF_COMPLETED: ['✅ <b>Xong 100/100 like</b> (100%)', sampleLink, '👍 Like · 4 phút 12 giây'],
+      VIA_DEAD: ['🔴 <b>Via cần đăng nhập lại</b>', 'Nguyễn Văn A · <code>100000000000000</code>', 'Hết cookie'],
+      EMERGENCY_STOP: ['🛑 <b>Đã dừng tất cả</b>', 'Bài đang chờ vẫn được giữ lại.'],
+      ACTION_BLOCKED: ['⛔ <b>Facebook chặn thao tác</b>', 'Nguyễn Văn A · <code>100000000000000</code>', 'App đã tự dừng bài này.'],
+      HUNTER: ['🎯 <b>Có bài mới</b> · Fanpage mẫu', sampleLink, '50 like · chạy sau 3 phút'],
+    };
+    const text = samples[scenario]
+      ? [...samples[scenario], '<i>Tin mẫu, không có thật</i>'].join('\n')
+      : TELEGRAM_TEST_TEXT;
 
     const result = await sendTelegramMessage(text, 'HTML');
     if (!result.success) {
-      return res.status(400).json({ success: false, error: result.reason || 'Could not send the message' });
+      return res.status(400).json({ success: false, error: result.reason || 'Không gửi được tin' });
     }
     return res.json({ success: true, message: 'Simulation sent to Telegram and saved to the Database!', result });
   } catch (err) {
@@ -7348,14 +7273,7 @@ app.post('/api/telegram/test-scenario', async (req, res) => {
 app.post('/api/buff-settings/test-telegram', async (req, res) => {
   try {
     const { botToken, chatId } = req.body;
-    const now = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-    const customMsg = [
-      `🤖 <b>[TEST SUCCESSFUL: VIP LIKE OPS BOT]</b>`,
-      `━━━━━━━━━━━━━━━━━━`,
-      `✅ Telegram Bot connection is 100% clear!`,
-      `⏰ Time: ${now}`,
-      `🛡️ <i>Via & Fanpage monitoring and protection is ready 24/7!</i>`,
-    ].join('\n');
+    const customMsg = TELEGRAM_TEST_TEXT;
 
     let result;
     if (botToken && chatId) {
@@ -7372,7 +7290,7 @@ app.post('/api/buff-settings/test-telegram', async (req, res) => {
         await db.saveTelegramNotification({
           chatId,
           eventType: 'TEST',
-          title: 'TEST SUCCESSFUL: VIP LIKE OPS BOT',
+          title: 'Đã kết nối Telegram',
           message: customMsg.replace(/<[^>]*>/g, ''),
           status: 'SENT',
           telegramMessageId: msgId,
@@ -7394,7 +7312,7 @@ app.post('/api/buff-settings/test-telegram', async (req, res) => {
 
 app.post('/api/buff-queue/emergency-stop', (req, res) => {
   try {
-    const { reason = 'An administrator triggered EMERGENCY STOP' } = req.body;
+    const { reason = 'Admin đã bấm dừng tất cả' } = req.body;
     setEmergencyStop(true, reason);
     return res.json({ success: true, isEmergencyStopped: true, reason });
   } catch (err) {
@@ -7405,7 +7323,7 @@ app.post('/api/buff-queue/emergency-stop', (req, res) => {
 app.post('/api/buff-queue/resume', (req, res) => {
   try {
     setEmergencyStop(false);
-    return res.json({ success: true, isEmergencyStopped: false, message: 'Operations restored successfully' });
+    return res.json({ success: true, isEmergencyStopped: false, message: 'Đã chạy lại' });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }

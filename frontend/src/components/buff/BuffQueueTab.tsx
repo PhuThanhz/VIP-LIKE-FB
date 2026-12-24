@@ -107,6 +107,9 @@ export interface QueueTask {
     note?: string;
   };
   pageDetails?: PageDetailItem[];
+  /** Sent instead of pageDetails for posts that are not running; the rows are loaded when the post is opened */
+  detailCount?: number;
+  detailSuccess?: number;
   error?: string | null;
   attempts?: number;
   stopRequested?: boolean;
@@ -137,11 +140,11 @@ export interface BuffQueueTabProps {
 
 function reviewSuccess(task: QueueTask) {
   // Match queueSuccessCount: explicit results (even zero) take precedence over legacy counters.
-  if (task.progress?.success == null && task.result?.success == null && !task.pageDetails?.length) {
+  if (task.progress?.success == null && task.result?.success == null && !task.pageDetails?.length && !task.detailCount) {
     return Math.max(0, Number(task.progressLikes) || 0, Number(task.progress_likes) || 0);
   }
   return Math.max(Number(task.progress?.success) || 0, Number(task.result?.success) || 0,
-    task.pageDetails?.filter(row => row.status === 'SUCCESS').length || 0);
+    task.pageDetails?.filter(row => row.status === 'SUCCESS').length || task.detailSuccess || 0);
 }
 
 const isHunterTask = (task: QueueTask) => String(task.source || '').startsWith('POST_HUNTER');
@@ -235,7 +238,27 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
 
   // Post detail modal
   const [selectedTask, setDetailModalTask] = useState<QueueTask | null>(null);
-  const detailModalTask = selectedTask && (queueItems.find(t => t.id === selectedTask.id) || selectedTask);
+  const [loadedDetails, setLoadedDetails] = useState<{ key: string; rows: PageDetailItem[] } | null>(null);
+  const openTask = selectedTask && (queueItems.find(t => t.id === selectedTask.id) || selectedTask);
+  const detailKey = openTask && !openTask.pageDetails && openTask.detailCount ? `${openTask.id}:${openTask.detailCount}:${openTask.status}` : '';
+  const openTaskId = openTask?.id;
+  useEffect(() => {
+    if (!detailKey) return;
+    let cancelled = false;
+    axios
+      .get(`${workerBaseUrl}/api/buff-queue/task/${openTaskId}`)
+      .then((res) => {
+        if (!cancelled) setLoadedDetails({ key: detailKey, rows: res.data?.task?.pageDetails || [] });
+      })
+      .catch(() => {
+        if (!cancelled) setLoadedDetails({ key: detailKey, rows: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [detailKey, openTaskId, workerBaseUrl]);
+  const detailsLoading = Boolean(detailKey) && loadedDetails?.key !== detailKey;
+  const detailModalTask = openTask && detailKey && !detailsLoading ? { ...openTask, pageDetails: loadedDetails!.rows } : openTask;
 
   // Quick paste of a link from the clipboard
   const handlePasteQuickUrl = async () => {
@@ -900,7 +923,9 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                 <PageResults key={detailModalTask.id} rows={detailModalTask.pageDetails} />
               ) : (
                 <div className="p-6 text-center text-slate-500 bg-slate-900/40 rounded-lg border border-slate-800/80">
-                  {detailModalTask.status === 'QUEUED'
+                  {detailsLoading
+                    ? 'Đang tải…'
+                    : detailModalTask.status === 'QUEUED'
                     ? 'Bài đang trong hàng đợi. Khi chạy, từng Fanpage like bài sẽ hiện trực tiếp ở đây.'
                     : 'Bài này chưa có log chi tiết.'}
                 </div>
