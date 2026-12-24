@@ -705,9 +705,9 @@ export const AddViaWizardModal: React.FC<AddViaWizardModalProps> = ({
               <PlusOutlined />
             </div>
             <div>
-              <div className="text-sm font-semibold text-slate-100 leading-tight">Thêm Via &amp; Quét Fanpage</div>
+              <div className="text-sm font-semibold text-slate-100 leading-tight">Thêm Via</div>
               <div className="text-[11px] font-normal text-slate-400">
-                Dán Cookie → Tự nhận diện nick → Tự lấy toàn bộ Fanpage
+                Chỉ cần dán cookie
               </div>
             </div>
           </div>
@@ -828,7 +828,7 @@ export const AddViaWizardModal: React.FC<AddViaWizardModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 text-xs font-bold flex items-center justify-center">1</span>
-                    <span className="text-xs font-semibold text-slate-100">Dán Cookie Facebook (bắt buộc)</span>
+                    <span className="text-xs font-semibold text-slate-100">Cookie</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <input
@@ -869,10 +869,10 @@ export const AddViaWizardModal: React.FC<AddViaWizardModalProps> = ({
 
                 {showGuide && (
                   <div className="p-3 rounded-xl bg-sky-950/40 border border-sky-500/30 text-xs text-slate-300 space-y-1">
-                    <div className="font-semibold text-sky-300">Cách lấy Cookie nhanh trong 30 giây:</div>
+                    <div className="font-semibold text-sky-300">Lấy cookie trong 30 giây:</div>
                     <div>1. Cài tiện ích <b>Cookie-Editor</b> (hoặc J2TEAM Cookies) trên Chrome đang đăng nhập Facebook.</div>
                     <div>2. Mở facebook.com → bấm biểu tượng tiện ích → chọn <b>Export → Export as JSON</b> (hoặc Copy).</div>
-                    <div>3. Dán thẳng vào ô bên dưới — hệ thống tự đọc UID, tên và tất cả thông số cần thiết.</div>
+                    <div>3. Dán thẳng vào ô bên dưới là xong.</div>
                   </div>
                 )}
 
@@ -1013,7 +1013,7 @@ export const AddViaWizardModal: React.FC<AddViaWizardModalProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="w-5 h-5 rounded-full bg-slate-700/60 text-slate-300 text-xs font-bold flex items-center justify-center">2</span>
-                    <span className="text-xs font-semibold text-slate-200">Tên gọi &amp; Proxy <span className="text-slate-500 font-normal">(không bắt buộc)</span></span>
+                    <span className="text-xs font-semibold text-slate-200">Tên và proxy <span className="text-slate-500 font-normal">(có thể bỏ trống)</span></span>
                   </div>
                   <Button
                     size="small"
@@ -1021,7 +1021,7 @@ export const AddViaWizardModal: React.FC<AddViaWizardModalProps> = ({
                     onClick={() => setShowAdvanced((v) => !v)}
                     className="p-0 h-auto text-xs"
                   >
-                    {showAdvanced ? 'Ẩn dán Page tay' : '+ Dán sẵn Page tay'}
+                    {showAdvanced ? 'Ẩn ô dán Page' : 'Tự dán Page'}
                   </Button>
                 </div>
 
@@ -1091,8 +1091,8 @@ export const AddViaWizardModal: React.FC<AddViaWizardModalProps> = ({
                 <label className="flex items-center gap-2.5 cursor-pointer">
                   <Switch size="small" checked={autoScanPages} onChange={setAutoScanPages} disabled={submitting} />
                   <div>
-                    <div className="text-xs font-medium text-slate-100">Tự động quét toàn bộ Fanpage ngay sau khi thêm Via</div>
-                    <div className="text-[11px] text-slate-400">Mở trình duyệt ẩn lấy hết Page mà Via này đang cầm (khuyên bật)</div>
+                    <div className="text-xs font-medium text-slate-100">Lấy luôn danh sách Page</div>
+                    <div className="text-[11px] text-slate-400">Nên bật</div>
                   </div>
                 </label>
 
@@ -1110,7 +1110,7 @@ export const AddViaWizardModal: React.FC<AddViaWizardModalProps> = ({
                     : autoScanPages
                     ? existingMatch && updateIfDuplicate
                       ? 'Cập nhật & Quét Page'
-                      : 'Thêm Via & Quét Page'
+                      : 'Thêm Via'
                     : existingMatch && updateIfDuplicate
                     ? 'Cập nhật Via'
                     : 'Lưu Via'}

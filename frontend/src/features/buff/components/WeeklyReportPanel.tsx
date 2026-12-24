@@ -85,10 +85,10 @@ export default function WeeklyReportPanel() {
     const tagPart = report.activeCustomerTag ? ` · Khách: ${report.activeCustomerTag}` : '';
     const lines = [
       `📊 BÁO CÁO BUFF TUẦN (${report.weekLabel}${tagPart})`,
-      `• Số bài đã buff: ${nf.format(s.totalPosts)} bài (${nf.format(s.totalRuns)} lượt chạy)`,
+      `• Bài đã chạy: ${nf.format(s.totalPosts)} bài (${nf.format(s.totalRuns)} lượt chạy)`,
       `• Tổng like thành công: ${nf.format(s.totalSuccessLikes)} like (TB ${nf.format(s.avgLikesPerPost)} like/bài)`,
       s.totalComments > 0 ? `• Bình luận: ${nf.format(s.totalComments)}` : null,
-      `• Tỷ lệ thành công: ${s.successRate}%`,
+      `• Thành công: ${s.successRate}%`,
     ].filter(Boolean);
     navigator.clipboard.writeText(lines.join('\n'));
     message.success('Đã sao chép báo cáo tuần!');
@@ -239,7 +239,7 @@ export default function WeeklyReportPanel() {
           <DatePicker
             size="small"
             picker="week"
-            placeholder="Chọn tuần..."
+            placeholder="Chọn tuần"
             onChange={(d) => setSelectedDate(d ? d.format('YYYY-MM-DD') : null)}
             allowClear
           />
@@ -247,7 +247,7 @@ export default function WeeklyReportPanel() {
             <Select
               size="small"
               allowClear
-              placeholder="Lọc theo khách hàng..."
+              placeholder="Khách hàng"
               value={customerTagFilter || undefined}
               onChange={(v) => setCustomerTagFilter(v || '')}
               style={{ minWidth: 165 }}
@@ -258,10 +258,10 @@ export default function WeeklyReportPanel() {
 
         <div className="flex items-center gap-2 shrink-0">
           <Button size="small" icon={<CopyOutlined />} disabled={!report} onClick={copySummary}>
-            Copy báo cáo
+            Sao chép
           </Button>
           <Button size="small" icon={<DownloadOutlined />} disabled={!report?.posts.length} onClick={exportCsv}>
-            Xuất CSV tuần
+            Xuất CSV
           </Button>
         </div>
       </div>
@@ -274,23 +274,23 @@ export default function WeeklyReportPanel() {
         <>
           {/* 4 Weekly Summary KPIs */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="app-surface p-3.5">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase">Số bài đã buff</div>
+            <div className="app-surface p-5">
+              <div className="text-[13px] text-slate-300">Bài đã chạy</div>
               <div className="text-2xl font-bold text-slate-50 mt-1 tabular-nums">{nf.format(s.totalPosts)} bài</div>
               <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">{nf.format(s.totalRuns)} lượt chạy</div>
             </div>
-            <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30">
-              <div className="text-[11px] font-semibold text-emerald-400 uppercase">Like thành công</div>
-              <div className="text-2xl font-bold text-emerald-300 mt-1 tabular-nums">{nf.format(s.totalSuccessLikes)}</div>
-              <div className="text-[11px] text-emerald-300/70 mt-0.5 tabular-nums">TB {nf.format(s.avgLikesPerPost)} like/bài</div>
+            <div className="app-surface p-5">
+              <div className="text-[13px] text-slate-300">Like thành công</div>
+              <div className="text-2xl font-bold text-white mt-1 tabular-nums">{nf.format(s.totalSuccessLikes)}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">TB {nf.format(s.avgLikesPerPost)} like/bài</div>
             </div>
-            <div className="app-surface p-3.5">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase">Bình luận · Trùng</div>
-              <div className="text-2xl font-bold text-sky-300 mt-1 tabular-nums">{nf.format(s.totalComments)}</div>
+            <div className="app-surface p-5">
+              <div className="text-[13px] text-slate-300">Bình luận</div>
+              <div className="text-2xl font-bold text-white mt-1 tabular-nums">{nf.format(s.totalComments)}</div>
               <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">{nf.format(s.totalAlreadyLiked)} đã like trước</div>
             </div>
-            <div className="app-surface p-3.5">
-              <div className="text-[11px] font-semibold text-slate-400 uppercase">Tỷ lệ thành công</div>
+            <div className="app-surface p-5">
+              <div className="text-[13px] text-slate-300">Thành công</div>
               <div className="text-2xl font-bold text-slate-100 mt-1 tabular-nums">{s.successRate}%</div>
               <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">{nf.format(s.totalFailed)} lượt lỗi</div>
             </div>
@@ -298,7 +298,7 @@ export default function WeeklyReportPanel() {
 
           {/* Daily Mon–Sun Breakdown */}
           <div className="app-surface p-4 space-y-3">
-            <div className="text-xs font-semibold text-slate-200">Chi tiết theo từng ngày trong tuần (T2 → CN)</div>
+            <div className="text-[15px] font-semibold text-white">Like mỗi ngày</div>
             <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2">
               {report!.daily.map((d) => {
                 const total = d.successLikes + d.failed;
@@ -310,7 +310,7 @@ export default function WeeklyReportPanel() {
                     title={`${d.dayName} (${d.label}): ${nf.format(d.successLikes)} like cho ${d.postsCount} bài${d.failed > 0 ? ` · ${d.failed} lỗi` : ''}`}
                   >
                     <div className="flex flex-col items-center gap-1 h-full justify-end">
-                      <div className="text-[10px] font-mono text-emerald-300 tabular-nums h-3.5">
+                      <div className="text-[11px] text-slate-200 tabular-nums h-3.5">
                         {d.successLikes > 0 ? nf.format(d.successLikes) : ''}
                       </div>
                       <div className="w-full max-w-[36px] flex-1 flex items-end justify-center bg-white/[0.03] rounded-md overflow-hidden">
@@ -321,7 +321,7 @@ export default function WeeklyReportPanel() {
                             background:
                               total === 0
                                 ? 'rgba(148,163,184,0.14)'
-                                : `linear-gradient(to top, rgba(16,185,129,0.85) ${okPct}%, rgba(244,63,94,0.75) ${okPct}%)`,
+                                : `linear-gradient(to top, #338ced ${okPct}%, #eb6263 ${okPct}%)`,
                           }}
                         />
                       </div>
@@ -339,8 +339,8 @@ export default function WeeklyReportPanel() {
           {/* Per-Post List */}
           <div className="app-surface overflow-hidden">
             <div className="px-4 py-3 border-b border-white/[0.06] flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-200">
-                Danh sách bài viết đã buff trong tuần ({report!.posts.length})
+              <span className="text-[15px] font-semibold text-white">
+                {report!.posts.length} bài
               </span>
             </div>
             <Table<WeeklyPostRow>
@@ -354,7 +354,7 @@ export default function WeeklyReportPanel() {
               locale={{
                 emptyText: (
                   <div className="py-8">
-                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span className="text-xs text-slate-400">Tuần này chưa có bài nào được buff</span>} />
+                    <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={<span className="text-xs text-slate-400">Tuần này chưa có bài nào</span>} />
                   </div>
                 ),
               }}

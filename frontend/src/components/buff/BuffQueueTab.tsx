@@ -783,7 +783,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
         title={
           <div className="flex items-center gap-2 text-base font-bold text-slate-100">
             <UnorderedListOutlined className="text-cyan-400" />
-            <span>Chi tiết lượt buff & Danh sách Fanpage</span>
+            <span>Chi tiết bài</span>
           </div>
         }
         open={Boolean(detailModalTask)}
