@@ -112,7 +112,6 @@ export default function RunningTab({
   const totalBatchLikesTarget = batchOrders.reduce((sum, o) => sum + (o.totalLikesTarget || 0), 0);
   const totalBatchSuccess = batchOrders.reduce((sum, o) => sum + (o.successLikes || 0), 0);
   const totalBatchAlreadyLiked = batchOrders.reduce((sum, o) => sum + (o.details?.filter((d) => d.status === 'ALREADY_LIKED').length || 0), 0);
-  const totalBatchFailed = batchOrders.reduce((sum, o) => sum + (o.details?.filter((d) => d.status === 'FAILED' || d.status === 'ERROR').length || 0), 0);
 
   return (
               <div className="space-y-4">
@@ -202,7 +201,6 @@ export default function RunningTab({
                           const total = task.progress?.total || targetKpi;
                           const successCount = task.progress?.success ?? (task.pageDetails?.filter((p: any) => p.status === 'SUCCESS').length || 0);
                           const { current, previous, counts, old } = splitRuns<any>(task.pageDetails || [], task.runStartedAt);
-                          const failedCount = counts.failed;
                           const remainingNeeded = isKpiMode ? Math.max(0, targetKpi - successCount) : Math.max(0, total - done);
                           const pct = isKpiMode
                             ? Math.min(100, Math.max(0, Math.round((successCount / Math.max(1, targetKpi)) * 100)))
@@ -655,10 +653,6 @@ export default function RunningTab({
                             : (autoBuffProgress.details.length > 0 && !isWaitingOrRunning)
                         );
                         const elapsedSec = Math.max(0, Math.round(((runTiming.end || clockNow) - (runTiming.start || clockNow)) / 1000));
-                        const totalBatchLikesTarget = batchOrders.reduce((sum, o) => sum + (o.totalLikesTarget || 0), 0);
-                        const totalBatchSuccess = batchOrders.reduce((sum, o) => sum + (o.successLikes || 0), 0);
-                        const totalBatchAlreadyLiked = batchOrders.reduce((sum, o) => sum + (o.details?.filter((d) => d.status === 'ALREADY_LIKED').length || 0), 0);
-                        const totalBatchFailed = batchOrders.reduce((sum, o) => sum + (o.details?.filter((d) => d.status === 'FAILED' || d.status === 'ERROR').length || 0), 0);
                         const currentSuccessCount = isBatch ? totalBatchSuccess : (autoBuffProgress.success || 0);
                         const speedLikesPerMin = elapsedSec >= 4 && currentSuccessCount > 0 ? Math.round((currentSuccessCount / elapsedSec) * 60) : 0;
                         const speedSecPerLike = currentSuccessCount > 0 && elapsedSec > 0 ? (elapsedSec / currentSuccessCount).toFixed(1) : '0';

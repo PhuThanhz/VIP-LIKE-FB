@@ -7,6 +7,7 @@ import {
   ClockCircleOutlined,
   HistoryOutlined,
   IdcardOutlined,
+  HeartOutlined,
   FlagOutlined,
   CameraOutlined,
   SettingOutlined,
@@ -23,6 +24,7 @@ export type NavKey =
   | 'buff-hunter'
   | 'post-scan'
   | 'via-management'
+  | 'via-health'
   | 'fanpage-management'
   | 'avatar-management'
   | 'system-settings'
@@ -122,6 +124,15 @@ export const NAV_ITEMS: NavItem[] = [
     subtitle: 'Cookie, Proxy & trạng thái',
     iconColor: 'text-sky-400',
     Icon: IdcardOutlined,
+    group: 'management',
+  },
+  {
+    key: 'via-health',
+    label: 'Sức khỏe Via',
+    title: 'Sức khỏe Via',
+    subtitle: 'Via nào ổn, Via nào cần xử lý',
+    iconColor: 'text-rose-400',
+    Icon: HeartOutlined,
     group: 'management',
   },
   {

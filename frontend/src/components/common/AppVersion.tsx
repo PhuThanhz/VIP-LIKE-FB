@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Tooltip } from 'antd';
 import dayjs from 'dayjs';
 import { isTauri } from '../../utils/tauriBridge';
+import { setUpdateDialog, useAppUpdate } from '../../update/appUpdate';
 
 interface AppVersionProps {
   compact?: boolean;
@@ -10,13 +11,14 @@ interface AppVersionProps {
 
 /**
  * Version number + build time, shown at the bottom of the menu so you can tell whether the user's machine is up to date.
- * Desktop: reads the installed version (getVersion) and asks the updater whether a newer one exists.
+ * Desktop: reads the installed version; the newer one comes from the shared update state.
  */
 export default function AppVersion({ compact = false, className = '' }: AppVersionProps) {
   const [version, setVersion] = useState<string>(
     typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'
   );
-  const [latest, setLatest] = useState<string | null>(null);
+  const update = useAppUpdate();
+  const latest = ['available', 'downloading', 'installing', 'ready'].includes(update.phase) ? update.version : null;
   const builtAt = typeof __BUILD_TIME__ !== 'undefined' ? dayjs(__BUILD_TIME__) : null;
 
   useEffect(() => {
@@ -31,16 +33,6 @@ export default function AppVersion({ compact = false, className = '' }: AppVersi
       } catch {
         // Keep the default __APP_VERSION__
       }
-
-      try {
-        const { check } = await import('@tauri-apps/plugin-updater');
-        const update = await check();
-        if (!cancelled && update && update.available) {
-          setLatest(update.version);
-        }
-      } catch {
-        // No network / updater not configured
-      }
     })();
 
     return () => {
@@ -53,7 +45,7 @@ export default function AppVersion({ compact = false, className = '' }: AppVersi
     `Phiên bản ${version}`,
     builtAt && builtAt.isValid() ? `Build lúc ${builtAt.format('HH:mm DD/MM/YYYY')}` : null,
     latest
-      ? `Đã có phiên bản ${latest} — mở lại app hoặc bấm cập nhật`
+      ? `Có bản mới ${latest}, bấm để cập nhật`
       : isTauri()
       ? 'Bạn đang dùng phiên bản mới nhất'
       : 'Chế độ trình duyệt web',
@@ -61,7 +53,7 @@ export default function AppVersion({ compact = false, className = '' }: AppVersi
     .filter(Boolean)
     .join('\n');
 
-  const openUpdate = () => window.dispatchEvent(new Event('viplike:open-update'));
+  const openUpdate = () => setUpdateDialog(true);
 
   if (compact) {
     return (

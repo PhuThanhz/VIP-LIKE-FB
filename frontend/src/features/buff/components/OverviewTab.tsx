@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RightOutlined, ArrowUpOutlined, ArrowDownOutlined } from '@ant-design/icons';
+import { RightOutlined, ArrowUpOutlined, ArrowDownOutlined, LikeFilled, CheckCircleFilled, ClockCircleFilled, IdcardFilled } from '@ant-design/icons';
 import api from '../../../config/axios';
 import { useVisibleInterval } from '../../../hooks/useVisibleInterval';
 import type { QueueTask } from '../../../components/buff/BuffQueueTab';
@@ -74,7 +74,9 @@ const Card: React.FC<{ title: string; onMore?: () => void; className?: string; c
   </section>
 );
 
-const Stat: React.FC<{ label: string; value: string; unit?: string; note: React.ReactNode; onClick: () => void }> = ({
+const Stat: React.FC<{ icon: React.ReactNode; tint: string; label: string; value: string; unit?: string; note: React.ReactNode; onClick: () => void }> = ({
+  icon,
+  tint,
   label,
   value,
   unit,
@@ -82,8 +84,13 @@ const Stat: React.FC<{ label: string; value: string; unit?: string; note: React.
   onClick,
 }) => (
   <button type="button" onClick={onClick} className="app-surface flex flex-col p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer">
-    <div className="text-sm text-slate-300">{label}</div>
-    <div className="mt-2 text-[34px] font-semibold leading-none tracking-tight text-white">
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm text-slate-300">{label}</span>
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl text-base text-white shadow-inner" style={{ background: tint }} aria-hidden>
+        {icon}
+      </span>
+    </div>
+    <div className="mt-1 text-[36px] font-semibold leading-none tracking-tight text-white">
       {value}
       {unit && <span className="ml-1 text-lg font-medium text-slate-400">{unit}</span>}
     </div>
@@ -199,7 +206,11 @@ const LikesChart: React.FC<{ days: Day[]; previous: Day[] }> = ({ days, previous
             <>
               <path d={`${line(days)}L${x(last)},${y(0)}L${x(0)},${y(0)}Z`} fill="url(#ov-likes)" />
               <path d={line(previous)} fill="none" stroke={GRAY} strokeWidth="2" strokeLinecap="round" />
-              <path d={line(days)} fill="none" stroke={BLUE} strokeWidth="2.5" strokeLinecap="round" />
+              {/* Today is not over yet, so the stretch leading to it is dashed */}
+              <clipPath id="ov-done"><rect x="0" y="0" width={x(last - 1)} height={H} /></clipPath>
+              <clipPath id="ov-today"><rect x={x(last - 1)} y="0" width={Math.max(0, width - x(last - 1))} height={H} /></clipPath>
+              <path d={line(days)} fill="none" stroke={BLUE} strokeWidth="2.5" strokeLinecap="round" clipPath="url(#ov-done)" />
+              <path d={line(days)} fill="none" stroke={BLUE} strokeWidth="2.5" strokeDasharray="5 6" clipPath="url(#ov-today)" />
               {hover !== null && <line x1={x(at)} x2={x(at)} y1={top} y2={y(0)} stroke="rgba(255,255,255,0.35)" />}
               {hover !== null && previous[at] && <circle cx={x(at)} cy={y(previous[at].successLikes)} r="4" fill="#b9bccb" stroke="#24283e" strokeWidth="2" />}
               <circle cx={x(at)} cy={y(days[at].successLikes)} r="5.5" fill={BLUE} stroke="#fff" strokeWidth="2" />
@@ -364,12 +375,16 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ active, queueItems, overview,
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Stat
+          icon={<LikeFilled />}
+          tint="linear-gradient(160deg, #55a5ff, #1668e3)"
           label="Like 7 ngày"
           value={weeks ? nf.format(likes) : '—'}
           note={<Delta value={likesBefore > 0 ? ((likesDone - likesBefore) / likesBefore) * 100 : null} unit="%" />}
           onClick={() => onOpen('buff-history')}
         />
         <Stat
+          icon={<CheckCircleFilled />}
+          tint="linear-gradient(160deg, #4fd68b, #18985a)"
           label="Thành công"
           value={rate === null ? '—' : rate.toFixed(1).replace('.', ',')}
           unit={rate === null ? undefined : '%'}
@@ -377,12 +392,16 @@ const OverviewTab: React.FC<OverviewTabProps> = ({ active, queueItems, overview,
           onClick={() => onOpen('buff-history')}
         />
         <Stat
+          icon={<ClockCircleFilled />}
+          tint="linear-gradient(160deg, #ffc05a, #e08416)"
           label="Bài đang chờ"
           value={nf.format(waiting.length)}
           note={running.length > 0 ? `${running.length} bài đang chạy` : 'Không có bài đang chạy'}
           onClick={() => onOpen('buff-queue')}
         />
         <Stat
+          icon={<IdcardFilled />}
+          tint="linear-gradient(160deg, #a98bff, #6a46e0)"
           label="Via hoạt động"
           value={overview ? nf.format(liveVias) : '—'}
           unit={overview ? `/ ${nf.format(totalVias)}` : undefined}

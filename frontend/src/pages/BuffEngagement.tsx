@@ -1,5 +1,5 @@
-import React, { lazy, Suspense, useState } from 'react';
-import { Button, Tabs, Modal, Tooltip } from 'antd';
+import { lazy, Suspense, useState } from 'react';
+import { Button, Tabs } from 'antd';
 import { PlayCircleOutlined, CheckCircleFilled, StopOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { WORKER_BASE_URL } from '../config/axios';
 import type { ViaView } from './ViaManagementPage';
@@ -28,6 +28,8 @@ const RunningTab = lazy(() => import('../features/buff/components/RunningTab'));
 const ResumeBuffModal = lazy(() => import('../features/buff/components/ResumeBuffModal'));
 const AiSeedingModal = lazy(() => import('../features/buff/components/AiSeedingModal'));
 const OverviewTab = lazy(() => import('../features/buff/components/OverviewTab'));
+const CapacityModal = lazy(() => import('../features/buff/components/CapacityModal'));
+const ViaHealthTab = lazy(() => import('../features/buff/components/ViaHealthTab'));
 const CreateBuffTab = lazy(() => import('../features/buff/components/CreateBuffTab'));
 import { useBuffEngagementController } from '../features/buff/hooks/useBuffEngagementController';
 
@@ -108,6 +110,8 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
     systemSettings,
     setSystemSettings,
     savingSettings,
+    settingsUnsaved,
+    discardSettings,
     testingTelegram,
     deadViaList,
     handleSaveSettings,
@@ -148,7 +152,6 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
     refetchAccounts,
     accounts,
     fbAccounts,
-    modalViaAccount,
     currentModalPages,
     handleOpenManagePages,
     handleSavePagesForTargetVia,
@@ -180,9 +183,9 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
   return (
     <div className="space-y-4 max-w-[1440px] mx-auto pb-10">
       {/* Vias to sign in again; on pages without the tab bar, the stop button sits beside it */}
-      {(deadViaList.length > 0 || showStopHere) && (
+      {((deadViaList.length > 0 && activeTabKey !== 'via-health') || showStopHere) && (
         <div className="flex items-center justify-end gap-3">
-          {deadViaList.length > 0 && (
+          {deadViaList.length > 0 && activeTabKey !== 'via-health' && (
             <div
               title={deadViaList.map((v) => v.viaName || v.uid).join(', ')}
               className="flex min-w-0 flex-1 items-center justify-between gap-3 app-surface px-4 py-2"
@@ -543,6 +546,20 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
             ),
           },
           {
+            key: 'via-health',
+            label: 'Sức khỏe Via',
+            children: (
+              <Suspense fallback={<TableSkeleton rows={6} columns={5} />}>
+                <ViaHealthTab
+                  vias={bmOverview?.vias}
+                  deadVias={deadViaList}
+                  loading={!bmOverview}
+                  onUpdateCookie={openCookieAlertModal}
+                />
+              </Suspense>
+            ),
+          },
+          {
             key: 'system-settings',
             label: 'Cấu hình & Telegram',
             children: (
@@ -552,6 +569,8 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
                   setSystemSettings={setSystemSettings}
                   savingSettings={savingSettings}
                   onSaveSettings={handleSaveSettings}
+                  unsaved={settingsUnsaved}
+                  onDiscard={discardSettings}
                   testingTelegram={testingTelegram}
                   onTestTelegram={handleTestTelegram}
                   bmOverview={bmOverview}
@@ -597,7 +616,6 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
             fbAccounts={fbAccounts}
             targetViaForModal={targetViaForModal}
             setTargetViaForModal={setTargetViaForModal}
-            modalViaAccount={modalViaAccount}
             currentModalPages={currentModalPages}
             handleSavePagesForTargetVia={handleSavePagesForTargetVia}
             handleDeletePageForTargetVia={handleDeletePageForTargetVia}
@@ -662,99 +680,9 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
         )}
       </Suspense>
 
-      <Modal
-        open={capacityModalOpen}
-        onCancel={() => setCapacityModalOpen(false)}
-        title="Lượt hôm nay"
-        footer={[
-          <Button key="via" onClick={() => { setCapacityModalOpen(false); setActiveTabKey('via-management'); }}>
-            Mở quản lý Via
-          </Button>,
-          <Button key="close" type="primary" onClick={() => setCapacityModalOpen(false)}>
-            Đóng
-          </Button>,
-        ]}
-        width={680}
-        className="dark-modal"
-      >
-        {bmOverview ? (
-          <div className="space-y-4 pt-1 text-slate-200 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
-                <div className="text-[11px] text-slate-400">Lượt còn lại hôm nay</div>
-                <div className="text-lg font-semibold text-cyan-300 tabular-nums mt-0.5">
-                  {(bmOverview.remainingDailyActions ?? 0).toLocaleString('vi-VN')}
-                </div>
-                <div className="text-[10px] text-slate-500">
-                  / {(bmOverview.totalDailyCapacity ?? 0).toLocaleString('vi-VN')} tổng lượt
-                </div>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
-                <div className="text-[11px] text-slate-400">Đã dùng hôm nay</div>
-                <div className="text-lg font-semibold text-slate-100 tabular-nums mt-0.5">
-                  {(bmOverview.usedDailyActions ?? 0).toLocaleString('vi-VN')}
-                </div>
-                <div className="text-[10px] text-slate-500">
-                  Tối đa {bmOverview.dailyGovernorLimitPerPage || 25} lượt / Page
-                </div>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
-                <div className="text-[11px] text-slate-400">Page đã chạm trần ngày</div>
-                <div className="text-lg font-semibold text-amber-300 tabular-nums mt-0.5">
-                  {bmOverview.exhaustedPagesCount ?? 0}
-                </div>
-                <div className="text-[10px] text-slate-500">
-                  Trên tổng {bmOverview.liveUniquePagesCount ?? 0} Page live
-                </div>
-              </div>
-              <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
-                <div className="text-[11px] text-slate-400">Page đang cách ly</div>
-                <div className="text-lg font-semibold text-rose-300 tabular-nums mt-0.5">
-                  {bmOverview.totalQuarantinedPages ?? 0}
-                </div>
-                <div className="text-[10px] text-slate-500">Tự loại khỏi lượt buff</div>
-              </div>
-            </div>
-
-            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-              {(bmOverview.vias || []).map((v: any) => (
-                <div key={v.uid} className="p-3 rounded-lg bg-slate-900/50 border border-slate-800 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="font-semibold text-slate-100">
-                      {v.displayName || v.viaName || v.uid}{' '}
-                      <span className="text-[11px] font-normal text-slate-500">({v.tokenStatus || 'OK'})</span>
-                    </div>
-                    <div className="flex items-center gap-3 text-[11px] tabular-nums">
-                      <span className="text-slate-300">{v.usablePages ?? 0} Page</span>
-                      <span className="text-cyan-300">Còn {(v.remainingActionsToday ?? 0).toLocaleString('vi-VN')} lượt</span>
-                      {(v.quarantinedPages || 0) > 0 && (
-                        <span className="text-amber-400">{v.quarantinedPages} cách ly</span>
-                      )}
-                    </div>
-                  </div>
-                  {Array.isArray(v.quarantinedDetails) && v.quarantinedDetails.length > 0 && (
-                    <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
-                      <div className="text-[11px] text-amber-300/90">Page lỗi / bị cách ly gần đây:</div>
-                      <div className="max-h-24 overflow-y-auto space-y-0.5">
-                        {v.quarantinedDetails.map((qp: any) => (
-                          <div key={qp.pageId} className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-                            <span className="truncate">{qp.pageName} ({qp.pageId})</span>
-                            <span className="text-slate-500 shrink-0 truncate max-w-[220px]">{qp.reason}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="py-6 text-center text-xs text-slate-400">Chưa có dữ liệu công suất Via.</div>
-        )}
-      </Modal>
-
-
+      <Suspense fallback={null}>
+        {capacityModalOpen && <CapacityModal open={capacityModalOpen} onClose={() => setCapacityModalOpen(false)} overview={bmOverview} />}
+      </Suspense>
     </div>
   );
 }

@@ -135,7 +135,6 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
   const [cookieCUser, setCookieCUser] = useState('');
   const [cookieXs, setCookieXs] = useState('');
   const [rawCookieInput, setRawCookieInput] = useState('');
-  const [showRawCookieInput, setShowRawCookieInput] = useState(false);
   const [newProxyInput, setNewProxyInput] = useState('');
   const [autoRescanAfterUpdate, setAutoRescanAfterUpdate] = useState(true);
   const [isUpdatingCookie, setIsUpdatingCookie] = useState(false);
@@ -732,7 +731,6 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
     setCookieXs(isDead ? '' : matchXs);
     setRawCookieInput(isDead ? '' : existingCookie);
     setParsedCookieInfo(isDead ? null : (parsed.valid ? parsed : null));
-    setShowRawCookieInput(false);
     setNewProxyInput(record.proxyUrl || '');
     setAutoRescanAfterUpdate(true);
     setUpdateCookieTab('blob');
@@ -912,27 +910,7 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
     }
   };
 
-  // Total Fanpage stats across the whole system
-  const { totalPagesCount, totalDbPagesCount, totalDbGroupsCount, liveViaCount } = useMemo(() => {
-    let pagesSum = 0;
-    let liveSum = 0;
-    let dbPagesSum = 0;
-    let dbGroupsSum = 0;
-
-    for (const v of motherVias) {
-      pagesSum += v.totalUniquePagesCount;
-      dbPagesSum += v.dbPages.length;
-      dbGroupsSum += v.dbGroups.length;
-      if (v.tokenStatus === 'OK') liveSum++;
-    }
-
-    return {
-      totalPagesCount: pagesSum,
-      totalDbPagesCount: dbPagesSum,
-      totalDbGroupsCount: dbGroupsSum,
-      liveViaCount: liveSum,
-    };
-  }, [motherVias]);
+  const liveViaCount = useMemo(() => motherVias.filter((v) => v.tokenStatus === 'OK').length, [motherVias]);
 
   // Vias filtered by the search
   const filteredMotherVias = useMemo(() => {

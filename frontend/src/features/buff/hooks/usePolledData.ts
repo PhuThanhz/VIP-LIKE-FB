@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { WORKER_BASE_URL } from '../../../config/axios';
 import { useVisibleInterval } from '../../../hooks/useVisibleInterval';
@@ -155,11 +155,17 @@ export function useSystemSettings() {
     maxDailyPageActions: 25,
   });
 
+  /** What the backend holds: null until loaded */
+  const [saved, setSaved] = useState<any>(null);
+  const settingsUnsaved = useMemo(() => Boolean(saved) && JSON.stringify(saved) !== JSON.stringify(systemSettings), [saved, systemSettings]);
+  const discardSettings = useCallback(() => saved && setSystemSettings(saved), [saved]);
+
   const fetchSettings = useCallback(async (signal?: AbortSignal) => {
     try {
       const res = await axios.get(`${WORKER_BASE_URL}/api/buff-settings`, { signal });
       if (res.data?.success && res.data.settings) {
         setSystemSettings(res.data.settings);
+        setSaved(res.data.settings);
       }
     } catch {}
   }, []);
@@ -170,5 +176,5 @@ export function useSystemSettings() {
     return () => controller.abort();
   }, [fetchSettings]);
 
-  return { systemSettings, setSystemSettings, fetchSettings };
+  return { systemSettings, setSystemSettings, fetchSettings, settingsUnsaved, discardSettings };
 }

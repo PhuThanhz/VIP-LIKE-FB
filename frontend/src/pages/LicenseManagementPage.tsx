@@ -35,7 +35,7 @@ import api from '../config/axios';
 import { getMachineHwid } from '../utils/tauriBridge';
 import { isAdmin, useCurrentUser } from '../auth/session';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 
 interface LicenseInfo {
@@ -276,7 +276,7 @@ export const LicenseManagementPage: React.FC = () => {
       key: 'package',
       render: (_: any, record: AdminLicenseItem) => {
         const pkgMap: Record<string, { label: string; color: string }> = {
-          TRIAL_3DAYS: { label: '3-day trial', color: 'orange' },
+          TRIAL_3DAYS: { label: 'Dùng thử 3 ngày', color: 'orange' },
           '1_MONTH': { label: '1 tháng', color: 'blue' },
           '3_MONTHS': { label: '3 tháng', color: 'purple' },
           '6_MONTHS': { label: '6 tháng', color: 'magenta' },
@@ -304,7 +304,7 @@ export const LicenseManagementPage: React.FC = () => {
         return (
           <div>
             <div className={`text-xs font-semibold ${daysLeftColor(daysLeft)}`}>
-              {daysLeft <= 0 ? 'EXPIRED' : `Còn ${daysLeft} ngày`}
+              {daysLeft <= 0 ? 'Hết hạn' : `Còn ${daysLeft} ngày`}
             </div>
             <div className="text-[11px] text-slate-500">{new Date(record.expiresAt).toLocaleDateString('vi-VN')}</div>
           </div>
@@ -476,7 +476,7 @@ export const LicenseManagementPage: React.FC = () => {
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/20 text-emerald-400 font-black text-sm flex items-center justify-center border border-emerald-500/30 shrink-0">3</div>
                 <div>
                   <div className="font-bold text-slate-200">3. Dán key & Kích hoạt</div>
-                  <div className="text-[11px] text-slate-400">Bấm "Kích hoạt bản quyền ngay" để mở mọi tính năng</div>
+                  <div className="text-[11px] text-slate-400">Bấm "Kích hoạt" để mở mọi tính năng</div>
                 </div>
               </div>
             </div>
@@ -489,58 +489,45 @@ export const LicenseManagementPage: React.FC = () => {
                 title={
                   <div className="flex items-center gap-2 text-white">
                     <SafetyCertificateOutlined className="text-emerald-400 text-lg" />
-                    <span>Trạng thái bản quyền trên máy này</span>
+                    <span>Máy này</span>
                   </div>
                 }
               >
                 {currentLicense ? (
-                  <div className="space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-900/80 p-4 rounded-xl border border-slate-800">
+                  <div>
+                    <div className="flex items-end justify-between gap-4">
                       <div>
-                        <div className="flex items-center gap-2">
-                          <Tag color={isLicenseActive ? 'success' : 'error'} className="px-2 py-0.5 font-semibold">
-                            {isLicenseActive ? 'HỢP LỆ & ĐÃ KÍCH HOẠT' : currentLicense.isExpired ? 'EXPIRED' : currentLicense.status}
-                          </Tag>
-                          <Tag color="cyan">{currentLicense.packageType}</Tag>
+                        <Tag color={isLicenseActive ? 'success' : 'error'}>
+                          {isLicenseActive ? 'Đang dùng' : currentLicense.isExpired ? 'Hết hạn' : 'Chưa dùng được'}
+                        </Tag>
+                        {currentLicense.customerName && <div className="mt-3 text-xl font-bold text-white">{currentLicense.customerName}</div>}
+                      </div>
+                      {Number.isFinite(currentLicense.daysRemaining) && (
+                        <div className="text-right">
+                          <span className={`text-[34px] font-semibold leading-none ${daysLeftColor(currentLicense.daysRemaining)}`}>
+                            {Math.max(0, currentLicense.daysRemaining)}
+                          </span>
+                          <span className="ml-1.5 text-sm text-slate-300">ngày còn lại</span>
                         </div>
-                        <Title level={4} className="!text-white !mt-2 !mb-0">
-                          {currentLicense.customerName}
-                        </Title>
-                        <Text className="text-xs text-slate-400">
-                          Key: <span className="font-mono text-cyan-300">{currentLicense.licenseKey}</span>
-                        </Text>
-                      </div>
-
-                      <div className="text-right">
-                        <div className="text-xs text-slate-400 uppercase tracking-wider font-semibold">Thời hạn thuê</div>
-                        <div className={`text-2xl font-bold mt-1 ${daysLeftColor(currentLicense.daysRemaining)}`}>
-                          {currentLicense.daysRemaining} <span className="text-sm font-normal text-slate-300">ngày</span>
+                      )}
+                    </div>
+                    <dl className="m-0 mt-5 divide-y divide-white/10 border-t border-white/10 text-sm">
+                      {[
+                        ['Hết hạn', new Date(currentLicense.expiresAt).toLocaleDateString('vi-VN')],
+                        ['Số Via tối đa', currentLicense.maxVias ? String(currentLicense.maxVias) : '—'],
+                        ['Key', currentLicense.licenseKey],
+                      ].map(([label, value]) => (
+                        <div key={label} className="flex justify-between gap-4 py-3">
+                          <dt className="text-slate-300">{label}</dt>
+                          <dd className="m-0 break-all text-right font-medium text-white">{value}</dd>
                         </div>
-                        <Text className="text-[11px] text-slate-400">
-                          Hết hạn: {new Date(currentLicense.expiresAt).toLocaleDateString('vi-VN')}
-                        </Text>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      <div className="bg-slate-900/50 p-3 rounded-lg border border-slate-800/80">
-                        <Text className="text-slate-400 text-xs block">Giới hạn tài khoản</Text>
-                        <Text className="text-white font-bold text-base">{currentLicense.maxVias} Via</Text>
-                      </div>
-                      <div className="bg-slate-900/50 p-3 rounded-lg border border-slate-800/80">
-                        <Text className="text-slate-400 text-xs block">Mã máy (HWID)</Text>
-                        <Text className="text-cyan-300 font-mono text-xs block truncate">{hardwareHwid}</Text>
-                      </div>
-                      <div className="bg-slate-900/50 p-3 rounded-lg border border-slate-800/80">
-                        <Text className="text-slate-400 text-xs block">Chống gian lận</Text>
-                        <Text className="text-emerald-400 font-medium text-xs">🔒 Khóa 1 máy / 1 key</Text>
-                      </div>
-                    </div>
+                      ))}
+                    </dl>
                   </div>
                 ) : (
                   <Alert
                     message="Chưa có bản quyền"
-                    description="Máy này chưa kích hoạt bản quyền hoặc key đã hết hạn. Nhập key bạn được cấp để mở mọi tính năng nuôi và tương tác."
+                    description="Nhập key để dùng app."
                     type="warning"
                     showIcon
                     className="bg-amber-950/20 border-amber-900/50 text-slate-300"
@@ -556,13 +543,13 @@ export const LicenseManagementPage: React.FC = () => {
                 title={
                   <div className="flex items-center gap-2 text-white">
                     <KeyOutlined className="text-cyan-400 text-lg" />
-                    <span>Kích hoạt / Nhập License Key mới</span>
+                    <span>Nhập key mới</span>
                   </div>
                 }
               >
                 <div className="space-y-4">
                   <div>
-                    <Text className="text-slate-300 text-xs block mb-1 font-medium">Mã máy này (HWID):</Text>
+                    <Text className="text-slate-300 text-xs block mb-1 font-medium">Mã máy, gửi cho admin để lấy key</Text>
                     <div className="flex items-center gap-2">
                       <Input
                         readOnly
@@ -580,7 +567,7 @@ export const LicenseManagementPage: React.FC = () => {
                   </div>
 
                   <div>
-                    <Text className="text-slate-300 text-xs block mb-1 font-medium">Nhập License Key bạn được cấp:</Text>
+                    <Text className="text-slate-300 text-xs block mb-1 font-medium">Key</Text>
                     <Input
                       size="large"
                       placeholder="VIPLIKE-XXXX-XXXX-XXXX"
@@ -602,7 +589,7 @@ export const LicenseManagementPage: React.FC = () => {
                     onClick={handleActivate}
                     className="bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 font-semibold shadow-lg shadow-emerald-500/20"
                   >
-                    Kích hoạt bản quyền ngay
+                    Kích hoạt
                   </Button>
                 </div>
               </Card>
@@ -693,7 +680,7 @@ export const LicenseManagementPage: React.FC = () => {
                 <Select
                   className="bg-slate-900 border-slate-700 text-white"
                   options={[
-                    { label: '3-day trial', value: 'TRIAL_3DAYS' },
+                    { label: 'Dùng thử 3 ngày', value: 'TRIAL_3DAYS' },
                     { label: 'Gói 1 tháng (30 ngày)', value: '1_MONTH' },
                     { label: 'Gói 3 tháng (90 ngày)', value: '3_MONTHS' },
                     { label: 'Gói 6 tháng (180 ngày)', value: '6_MONTHS' },

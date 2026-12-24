@@ -30,7 +30,7 @@ interface SidebarProps {
 
 /** Small number to the right of a menu item (plain grey text, no colored box) */
 const Count: React.FC<{ value?: number }> = ({ value }) =>
-  value ? <span className="ml-auto text-xs text-slate-500 tabular-nums">{value > 99 ? '99+' : value}</span> : null;
+  value ? <span className="ml-auto text-xs text-white/70 tabular-nums">{value > 99 ? '99+' : value}</span> : null;
 
 const renderBadge = (key: NavKey, stats: SidebarStats): React.ReactNode => {
   switch (key) {
@@ -111,7 +111,7 @@ const SidebarComponent: React.FC<SidebarProps> = ({
         top.push(menuItem);
       } else if (['buff-like', 'buff-queue', 'buff-history', 'post-scan'].includes(item.key)) {
         groups.engagement.items.push(menuItem);
-      } else if (['via-management', 'fanpage-management', 'avatar-management'].includes(item.key)) {
+      } else if (['via-management', 'via-health', 'fanpage-management', 'avatar-management'].includes(item.key)) {
         groups.channels.items.push(menuItem);
       } else {
         groups.system.items.push(menuItem);

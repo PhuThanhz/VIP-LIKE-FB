@@ -1,11 +1,9 @@
 import React, { useState, useRef } from 'react';
-import { Modal, Tabs, Slider, Input, Button, Upload, message, Tooltip, Badge } from 'antd';
+import { Modal, Slider, Input, Button, message } from 'antd';
 import {
   PictureOutlined,
   UploadOutlined,
-  CheckCircleFilled,
   ReloadOutlined,
-  EyeOutlined,
   SlidersOutlined,
   LinkOutlined,
   CheckOutlined,
@@ -13,7 +11,6 @@ import {
 import {
   useWallpaper,
   WALLPAPER_PRESETS,
-  WallpaperPreset,
 } from '../../theme/WallpaperContext';
 
 interface WallpaperModalProps {
@@ -24,8 +21,6 @@ interface WallpaperModalProps {
 export const WallpaperModal: React.FC<WallpaperModalProps> = ({ open, onClose }) => {
   const {
     config,
-    currentPreset,
-    activeUrl,
     setPreset,
     setCustomUrl,
     setOverlayOpacity,

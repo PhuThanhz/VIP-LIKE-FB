@@ -661,7 +661,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
 
   // Enterprise Ops Settings & Telegram Bot State
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
-  const { systemSettings, setSystemSettings, fetchSettings } = useSystemSettings();
+  const { systemSettings, setSystemSettings, fetchSettings, settingsUnsaved, discardSettings } = useSystemSettings();
   const [savingSettings, setSavingSettings] = useState<boolean>(false);
   const [testingTelegram, setTestingTelegram] = useState<boolean>(false);
 
@@ -714,7 +714,7 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     try {
       const res = await axios.post(`${WORKER_BASE_URL}/api/buff-settings`, systemSettings);
       if (res.data?.success) {
-        message.success('Đã lưu cài đặt hệ thống & bot Telegram!');
+        message.success('Đã lưu');
         setIsSettingsModalOpen(false);
         fetchBmOverview();
         fetchSettings();
@@ -1357,10 +1357,9 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     <Tooltip title="Dừng ngay mọi tiến trình đang chạy để bảo vệ tài khoản">
       <Button
         danger
-        type="primary"
         icon={<StopOutlined />}
         onClick={handleEmergencyStop}
-        className="shrink-0"
+        className="stop-all shrink-0"
       >
         Dừng tất cả
       </Button>
@@ -1475,6 +1474,8 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     systemSettings,
     setSystemSettings,
     savingSettings,
+    settingsUnsaved,
+    discardSettings,
     testingTelegram,
     deadViaList: allDeadVias,
     handleSaveSettings,

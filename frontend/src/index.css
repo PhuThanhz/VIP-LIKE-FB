@@ -8,23 +8,24 @@
   --text: #f4f5fa;
   --text-muted: rgba(240, 240, 245, 0.78);
   --accent: #0a7aff;
-  --surface: rgba(44, 48, 66, 0.66);
+  --surface: linear-gradient(160deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.055) 60%);
   --raise: rgba(255, 255, 255, 0.08);
   --field: rgba(255, 255, 255, 0.11);
-  --line: rgba(255, 255, 255, 0.14);
+  --line: rgba(255, 255, 255, 0.13);
   --soft: rgba(255, 255, 255, 0.14);
   --soft-hover: rgba(255, 255, 255, 0.22);
   --picked: rgba(255, 255, 255, 0.26);
-  --panel: rgba(30, 34, 58, 0.74);
-  --float: #2f3450;
-  --blur: blur(36px) saturate(140%);
-  --shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.22), 0 18px 44px -18px rgba(0, 0, 0, 0.45);
+  --panel: linear-gradient(165deg, #343873, #25285a 55%, #22254f);
+  --float: #30345f;
+  --blur: blur(28px) saturate(150%);
+  --shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 20px 40px -24px rgba(4, 5, 30, 0.7);
+  --accent-fill: linear-gradient(180deg, #3d95ff, #0a6cf0);
 }
 
 html { color-scheme: dark; }
 body {
   font-family: 'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
-  background-color: #14123a;
+  background-color: #15173a;
   color: var(--text);
   margin: 0;
   min-height: 100vh;
@@ -48,7 +49,13 @@ body {
   box-shadow: var(--shadow) !important;
   color: var(--text) !important;
 }
-.app-surface, .ant-card { border-radius: 18px !important; }
+/* Blurring a smooth background changes nothing on screen but costs a lot on weak machines */
+html[data-wall='soft'] :is(.app-surface, .ant-card, .app-sider, .glass-bar) {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-wall='soft'] { --surface: linear-gradient(160deg, rgba(128, 146, 255, 0.24), rgba(112, 112, 235, 0.11) 65%); }
+.app-surface, .ant-card { border-radius: 20px !important; }
 .app-surface :is(.app-surface, .ant-card), .ant-card .app-surface {
   border-color: transparent !important;
   background: var(--raise) !important;
@@ -75,12 +82,15 @@ body {
 }
 .ant-btn-text.ant-btn-dangerous { color: #ffaaa4 !important; }
 .ant-btn-primary:not(.ant-btn-dangerous):not(:disabled) {
-  background: var(--accent) !important;
+  background: var(--accent-fill) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 18px -10px rgba(10, 110, 255, 0.9) !important;
   border-color: transparent !important;
   color: #fff !important;
   font-weight: 600 !important;
 }
-.ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):hover { background: #2b8dff !important; }
+.ant-btn-primary:not(.ant-btn-dangerous):not(:disabled):hover { filter: brightness(1.1); }
+/* The stop button stays quiet until the pointer is on it */
+.stop-all.ant-btn-default.ant-btn-dangerous:hover { background: #e5483f !important; color: #fff !important; }
 .ant-btn-primary:not(:disabled) :is(.anticon, span) { color: #fff !important; }
 .ant-btn-text:not(.ant-btn-dangerous) { color: var(--text) !important; }
 .ant-btn-text:hover:not(:disabled) { background: var(--soft) !important; }
@@ -137,12 +147,10 @@ body {
 .ant-table-tbody > tr:last-child > td { border-bottom: 0 !important; }
 
 /* ---------- Dialogs and menus ---------- */
-.ant-modal-mask, .ant-drawer-mask { background: rgba(6, 8, 20, 0.36) !important; }
+.ant-modal-mask, .ant-drawer-mask { background: rgba(8, 9, 30, 0.55) !important; }
 .ant-modal-content,
 .ant-drawer-content {
   background: var(--panel) !important;
-  backdrop-filter: blur(50px) saturate(190%) brightness(1.15);
-  -webkit-backdrop-filter: blur(50px) saturate(190%) brightness(1.15);
 }
 .ant-modal-content {
   border: 0.5px solid rgba(255, 255, 255, 0.22);
@@ -192,8 +200,10 @@ body {
   color: rgba(255, 255, 255, 0.88) !important;
 }
 .app-sider .ant-menu-item:hover { background: rgba(255, 255, 255, 0.12) !important; }
-.app-sider .ant-menu-item-selected {
-  background: rgba(255, 255, 255, 0.18) !important;
+.app-sider .ant-menu-item-selected,
+.app-sider .ant-menu-item-selected:hover {
+  background: var(--accent-fill) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 10px 22px -12px rgba(10, 110, 255, 0.95);
   color: #fff !important;
   font-weight: 600;
 }
