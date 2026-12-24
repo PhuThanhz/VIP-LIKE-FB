@@ -206,5 +206,57 @@ test('both writes blocked prevents silent offline rollback', async () => {
   fs.mkdirSync(file + '.recovery.tmp');
   assert.equal((await boot()).items[0].progress.success, 60);
   state.offline = true;
-  await assert.rejects(boot(), { code: 'QUEUE_OFFLINE' });
+  assert.equal((await boot()).items[0].progress.success, 60);
+});
+
+for (const restart of [false, true]) {
+  test('offline edits reconcile with newer SQL, restart=' + restart, async () => {
+    const { state, create, db, file } = fixture(queue(60, 2), queue(40, 1));
+    state.offline = true;
+    let store = create();
+    await store.init(db);
+    const local = queue(41);
+    local.items.push({ ...local.items[0], id: 'b' });
+    store.write('buff_queue', local);
+    await store.flush();
+    state.offline = false;
+    if (restart) {
+      store = create();
+      await store.init(db);
+    } else await store.flush();
+    assert.equal(state.sql.items[0].progress.success, 60);
+    assert.equal(store.read('buff_queue').items.length, 2);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file)), state.sql);
+    assert.equal(state.sql._offlineBase, undefined);
+  });
+}
+
+test('shutdown waits for at least one durable copy of the current revision', async () => {
+  const { state, create, db, file, boot } = fixture(null, queue(40, 1));
+  state.offline = true;
+  const store = create();
+  await store.init(db);
+  fs.mkdirSync(file + '.tmp');
+  fs.mkdirSync(file + '.recovery.tmp');
+  const blocked = path.join(path.dirname(file), 'recovery');
+  fs.writeFileSync(blocked, '');
+  store.write('buff_queue', queue(41));
+  await store.flush();
+  assert.equal(store.queueSaved(), false);
+  fs.renameSync(blocked, blocked + '.blocked');
+  await store.flush();
+  assert.equal(store.queueSaved(), true);
+  assert.equal((await boot()).items[0].progress.success, 41);
+});
+
+test('connection lost during a session preserves the SQL baseline across restart', async () => {
+  const { state, create, db, boot } = fixture(queue(40, 1));
+  const store = create();
+  await store.init(db);
+  state.offline = true;
+  store.write('buff_queue', queue(41));
+  await store.flush();
+  state.sql = queue(60, 2);
+  state.offline = false;
+  assert.equal((await boot()).items[0].progress.success, 60);
 });

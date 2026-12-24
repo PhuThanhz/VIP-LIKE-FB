@@ -17,7 +17,7 @@ on:
       - '*.txt'
 
 concurrency:
-  group: desktop-release
+  group: desktop-release-${{ github.run_number }}
   cancel-in-progress: false
 
 jobs:
@@ -27,7 +27,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - id: v
-        run: echo "version=1.0.${{ github.run_number == 62 && 61 || github.run_number }}" >> "$GITHUB_OUTPUT"
+        run: echo "version=1.0.$((GITHUB_RUN_NUMBER - 1))" >> "$GITHUB_OUTPUT"
 
   build-tauri:
     needs: version

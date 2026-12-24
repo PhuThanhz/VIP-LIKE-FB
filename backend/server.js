@@ -173,6 +173,7 @@ let queueSyncTail = Promise.resolve();
 function syncBuffQueueToMysql(queueData) {
   // One writer for startup repair and subsequent queue saves, including slow databases.
   queueSyncTail = queueSyncTail.then(async () => {
+    if (store.queueReconciliationPending()) return;
     const p = db.getPool();
     for (const it of queueData?.items || []) {
       if (!it?.id) continue;
@@ -7220,13 +7221,23 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
       if (syncQueueMysqlTimer) clearTimeout(syncQueueMysqlTimer);
       const lastSync = pendingQueueMysqlData ? syncBuffQueueToMysql(pendingQueueMysqlData) : queueSyncTail;
       await limit(Promise.all([store.flush(), lastSync]), 3500);
+      await waitForQueueSave();
       if (db.DB_DRIVER === 'sqlite') {
         const p = db.getPool();
         await Promise.race([p.end(), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
       }
     } catch (err) { console.error('[Shutdown]', err.message); await store.flush().catch(() => {}); }
+    await waitForQueueSave();
     process.exit(0);
   });
+}
+
+async function waitForQueueSave() {
+  while (!store.queueSaved()) {
+    console.error('[QUEUE_UNSAVED] Waiting for disk or database before exiting');
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await Promise.race([store.flush(), new Promise(resolve => setTimeout(resolve, 2000))]).catch(() => {});
+  }
 }
 
 // Desktop app: the Tauri shell holds our stdin open. When the app quits (or crashes) the pipe closes,

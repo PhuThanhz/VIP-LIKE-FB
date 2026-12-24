@@ -39,6 +39,11 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   let lastWarnAt = 0;
   let queueRevision = 0;
   let queueBlocked = false;
+  let offlineBase = null;
+  let sqlRevision = 0;
+  let savedVersion = -1;
+  const emergency = () => path.join(process.env.VIPLIKE_RECOVERY_DIR || path.join(dataDir, 'recovery'), keys.buff_queue.file);
+  const queueSaved = () => !dirty.has('buff_queue') || savedVersion === getVersion('buff_queue');
   const queueStatuses = new Set(['QUEUED', 'RUNNING', 'COMPLETED', 'PARTIAL', 'FAILED',
     'DEAD_LETTER', 'STOPPED', 'CANCELLED', 'NEEDS_REVIEW', 'PAUSED', 'WAITING']);
   const counters = ['success', 'failed', 'done', 'total', 'skipped', 'runDone', 'alreadyLiked',
@@ -95,7 +100,7 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
 
   // Legacy files have no trusted save timestamp. Keep SQL scheduling,
   // and recover only confirmed progress for the very same task and post.
-  function mergeLegacyProgress(primary, backup) {
+  function mergeLegacyProgress(primary, backup, offline = false) {
     const byId = new Map(backup.items.map(t => [t.id, t]));
     const successes = t => Math.max(0, Number(t.progress?.success) || 0, Number(t.result?.success) || 0,
       (t.pageDetails || []).filter(d => d.status === 'SUCCESS').length);
@@ -120,7 +125,7 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
     // SQL has no tombstones: retain unmatched pending work for review, never auto-dispatch it.
     const ids = new Set(primary.items.map(t => t.id));
     for (const local of backup.items) {
-      if (ids.has(local.id) || !['WAITING', 'QUEUED', 'RUNNING'].includes(local.status)) continue;
+      if (ids.has(local.id) || (!offline && !['WAITING', 'QUEUED', 'RUNNING'].includes(local.status))) continue;
       primary.items.push({
         ...local, status: 'NEEDS_REVIEW', executionStage: 'NEEDS_REVIEW',
         currentRunningPageName: null, reviewReason: 'LEGACY_LOCAL_ONLY',
@@ -173,6 +178,7 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   /** Non-blocking atomic file write serialized per key so Event Loop stays responsive. */
   const failedBackups = new Set();
   function writeFileAsync(key, value) {
+    const version = getVersion(key);
     const prev = writeChains.get(key) || Promise.resolve();
     const fp = filePath(key);
     const tmp = `${fp}.tmp`;
@@ -183,7 +189,10 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
         await fs.promises.writeFile(tmp, payload, 'utf-8');
         await fs.promises.rename(tmp, fp);
         failedBackups.delete(key);
-        if (key === 'buff_queue') await fs.promises.unlink(fp + '.recovery').catch(() => {});
+        if (key === 'buff_queue') {
+          savedVersion = version;
+          for (const extra of [fp + '.recovery', emergency()]) await fs.promises.unlink(extra).catch(() => {});
+        }
 
       })
       .catch(async (e) => {
@@ -193,10 +202,21 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
           try {
             await fs.promises.writeFile(fp + '.recovery.tmp', payload, { mode: 0o600 });
             await fs.promises.rename(fp + '.recovery.tmp', fp + '.recovery');
+            savedVersion = version;
           } catch (err) {
             log.error('[StateStore] Queue recovery copy failed: ' + err.message);
+            try {
+              const dest = emergency();
+              await fs.promises.mkdir(path.dirname(dest), { recursive: true, mode: 0o700 });
+              await fs.promises.writeFile(dest + '.tmp', payload, { mode: 0o600 });
+              await fs.promises.rename(dest + '.tmp', dest);
+              savedVersion = version;
+              return;
+            } catch (failure) {
+              log.error('[StateStore] Emergency save failed: ' + failure.message);
+            }
             // Do not present an obsolete local file as current on an offline restart.
-            for (const old of [fp, fp + '.recovery']) {
+            for (const old of [fp, fp + '.recovery', emergency()]) {
               await fs.promises.rename(old, old + '.corrupt-stale-' + Date.now()).catch(() => {});
             }
           }
@@ -226,12 +246,45 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
   async function persistKey(key) {
     if (!db) return false;
     try {
-      const version = getVersion(key);
-      await db.saveAppState(key, JSON.stringify(cache.get(key)));
+      let version = getVersion(key);
+      const value = cache.get(key);
+      if (key === 'buff_queue' && offlineBase !== null) {
+        await db.ensureAppStateTable();
+        const row = await db.getAppState(key);
+        if (getVersion(key) !== version) return false;
+        if (row) {
+          const remote = JSON.parse(row.value);
+          if (!validQueue(remote)) throw Error('Invalid SQL queue during reconnect');
+          const rev = revision(remote) || Number(row.updatedMs) || 0;
+          if (rev > offlineBase || !rev) {
+            mergeLegacyProgress(remote, value, true);
+            queueRevision = Math.max(Date.now(), queueRevision + 1, rev + 1);
+            Object.assign(value, remote, { _queueSavedMs: queueRevision, _offlineBase: offlineBase });
+            version = bumpVersion(key);
+            await writeFileAsync(key, value);
+            if (getVersion(key) !== version) return false;
+          }
+        }
+      }
+      const payload = key === 'buff_queue' ? { ...value } : value;
+      if (key === 'buff_queue') delete payload._offlineBase;
+      await db.saveAppState(key, JSON.stringify(payload));
+      if (key === 'buff_queue') sqlRevision = revision(payload);
+      if (key === 'buff_queue' && offlineBase !== null && getVersion(key) === version) {
+        offlineBase = null;
+        delete value._offlineBase;
+        await writeFileAsync(key, value);
+      }
       if (getVersion(key) === version) dirty.delete(key);
       return true;
     } catch (e) {
       dirty.add(key);
+      if (key === 'buff_queue' && offlineBase === null) {
+        offlineBase = sqlRevision;
+        const local = cache.get(key);
+        local._offlineBase = offlineBase;
+        await writeFileAsync(key, local);
+      }
       warnOnce(`[StateStore] ⚠️ Could not save "${key}" to MySQL yet: ${e.message}`);
       return false;
     }
@@ -285,7 +338,10 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
       // File timestamps change on copy. Only a revision written by this app proves freshness.
       let newerQueue = false;
       if (key === 'buff_queue') {
-        const recovery = readFile(key, filePath(key) + '.recovery');
+        let recovery = readFile(key, filePath(key) + '.recovery');
+        const extra = readFile(key, emergency());
+        if (validQueue(extra?.value) && (!validQueue(recovery?.value) ||
+            revision(extra.value) >= revision(recovery.value))) recovery = extra;
         let usingRecovery = false;
         if (recovery && validQueue(recovery.value) && (!validQueue(file?.value) ||
             revision(recovery.value) >= revision(file.value))) {
@@ -316,9 +372,16 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
           throw new Error('No valid queue snapshot. Refusing to replace existing data with an empty queue.');
         }
         const dbRevision = dbValue ? revision(dbValue) || Number(row?.updatedMs) || 0 : 0;
+        sqlRevision = dbRevision;
         queueRevision = Math.max(revision(file?.value), dbRevision);
         newerQueue = !!dbValue && revision(file?.value) > dbRevision;
-        if (dbValue && file && !revision(dbValue) && !revision(file.value) &&
+        offlineBase = Number.isSafeInteger(file?.value?._offlineBase) ? file.value._offlineBase
+          : !dbOk ? revision(file?.value) : null;
+        if (!dbOk && file) dirty.add(key);
+        if (offlineBase !== null && file && dbOk) {
+          newerQueue = true;
+        }
+        if (offlineBase === null && dbValue && file && !revision(dbValue) && !revision(file.value) &&
             mergeLegacyProgress(dbValue, file.value)) {
           queueRevision = Math.max(Date.now(), queueRevision + 1);
           dbValue._queueSavedMs = queueRevision;
@@ -380,6 +443,7 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
       if (!validQueue(value)) throw new Error('Invalid queue snapshot');
       queueRevision = Math.max(Date.now(), queueRevision + 1);
       value._queueSavedMs = queueRevision;
+      if (offlineBase !== null) value._offlineBase = offlineBase;
     }
     cache.set(key, value);
     bumpVersion(key);
@@ -419,6 +483,8 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
     getVersion,
     writeFileSyncSafe,
     isReady: () => ready,
+    queueSaved,
+    queueReconciliationPending: () => offlineBase !== null,
     pendingKeys: () => [...dirty],
     _cache: cache,
   };

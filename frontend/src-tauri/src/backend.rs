@@ -167,6 +167,7 @@ fn run(app: &AppHandle) -> Result<(), String> {
     let child = node_command(&p)
         .arg("server.js")
         .env("VIPLIKE_PARENT_PIPE", "1")
+        .env("VIPLIKE_RECOVERY_DIR", p.logs_dir.join("recovery"))
         .stdin(Stdio::piped())
         .stdout(out)
         .stderr(err)
@@ -198,7 +199,7 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-/// Closes the backend's stdin (it flushes data and exits), then kills it if it is still alive after 9s.
+/// Closes the backend's stdin (it flushes data and exits), then waits up to 9s for a graceful exit.
 pub fn stop(app: &AppHandle) {
     let state = app.state::<BackendState>();
     let child = state.child.lock().unwrap().take();
@@ -212,9 +213,9 @@ pub fn stop(app: &AppHandle) {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        let _ = c.kill();
-        let _ = c.wait();
-        log::info!("[backend] killed");
+        // A full disk can prevent even the shutdown warning from reaching the log.
+        log::warn!("[backend] graceful shutdown still pending; preserving unsaved data");
+        *state.child.lock().unwrap() = Some(c);
     }
 }
 
