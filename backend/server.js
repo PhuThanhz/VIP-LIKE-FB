@@ -449,6 +449,18 @@ function saveBuffMonitors(data) {
   store.write('buff_monitors', data);
 }
 
+function queueSuccessCount(t) {
+  return Math.max(Number(t.progress?.success) || 0, Number(t.result?.success) || 0,
+    Number(t.progress_likes) || 0, Number(t.progressLikes) || 0,
+    (t.pageDetails || []).filter(d => d.status === 'SUCCESS').length);
+}
+
+function selectedPagesOnly(pages, ids) {
+  if (!Array.isArray(ids)) return pages;
+  const allowed = new Set(ids.map(String));
+  return pages.filter(p => allowed.has(String(p.id)));
+}
+
 function applyMonitorLimit(task, monitor) {
   const limit = Number(monitor?.buffConfig?.targetLikes);
   if (!Number.isSafeInteger(limit) || limit < 1) return;
@@ -462,10 +474,19 @@ function refreshPendingLimits(monitors) {
   const queue = loadBuffQueue();
   let changed = false;
   for (const item of queue.items) {
-    if (!item.monitorId || !['QUEUED', 'PARTIAL'].includes(item.status)) continue;
+    if (!item.monitorId || !['QUEUED', 'PARTIAL', 'RUNNING', 'NEEDS_REVIEW'].includes(item.status)) continue;
     const before = item.targetLikes;
     applyMonitorLimit(item, byId.get(item.monitorId));
-    if (before !== item.targetLikes) changed = true;
+    if (before !== item.targetLikes) {
+      if (item.progress) item.progress.total = item.progress.kpiTarget = item.targetLikes;
+      if (item.result) item.result.total = item.result.targetKpi = item.targetLikes;
+      if (item.status === 'PARTIAL' && queueSuccessCount(item) >= item.targetLikes) {
+        item.status = item.executionStage = 'COMPLETED';
+        item.result = { ...item.result, success: queueSuccessCount(item), total: item.targetLikes,
+          targetKpi: item.targetLikes, message: 'Đã đạt mục tiêu' };
+      }
+      changed = true;
+    }
   }
   if (changed) saveBuffQueue(queue);
 }
@@ -3327,12 +3348,12 @@ app.post('/api/buff-queue/add', async (req, res) => {
 // ==========================================
 
 /** Not-yet-liked Pages of every live Via for a post, deduped by Page id */
-async function countAvailablePagesForPost(normUrl, liveVias) {
+async function countAvailablePagesForPost(normUrl, liveVias, ids) {
   const seen = new Set();
   for (const via of liveVias) {
     const uid = via.uid || fbBuffTool.getUserIdFromCookie(via.cookieString);
     const pages = await fbBuffTool.mergeCachedAndDbPages(uid, via.viaName).catch(() => []);
-    for (const p of filterAvailablePagesForPost(normUrl, pages || [])) seen.add(String(p.id));
+    for (const p of selectedPagesOnly(filterAvailablePagesForPost(normUrl, pages || []), ids)) seen.add(String(p.id));
   }
   return seen.size;
 }
@@ -3346,6 +3367,7 @@ async function findShortPostsToday() {
   startOfDay.setHours(0, 0, 0, 0);
   const sinceMs = startOfDay.getTime();
 
+  const scopes = new Map();
   const targets = new Map(); // normUrl -> { url, requested, reactionType }
   const addTarget = (url, requested, reactionType) => {
     const n = Number(requested);
@@ -3360,7 +3382,15 @@ async function findShortPostsToday() {
   for (const it of queue.items || []) {
     const norm = it.normalizedUrl || normalizeFbPostUrl(it.targetUrl);
     if (it.status === 'QUEUED' || it.status === 'RUNNING') busy.add(norm);
-    if (Date.parse(it.addedAt || '') >= sinceMs) addTarget(it.targetUrl, it.targetLikes, it.reactionType);
+    if (it.status === 'NEEDS_REVIEW') busy.add(norm);
+    if (Date.parse(it.addedAt || '') >= sinceMs) {
+      addTarget(it.targetUrl, it.targetLikes, it.reactionType);
+      if (Array.isArray(it.selectedPageIds)) {
+        const ids = it.selectedPageIds.map(String);
+        const allowed = new Set(ids);
+        scopes.set(norm, scopes.has(norm) ? scopes.get(norm).filter(id => allowed.has(id)) : ids);
+      }
+    }
   }
   try {
     const [rows] = await db.getPool().execute(
@@ -3379,10 +3409,11 @@ async function findShortPostsToday() {
     const achieved = countPostSuccessSince(norm, sinceMs);
     const shortBy = t.requested - achieved;
     if (shortBy <= 0) continue;
-    const available = await countAvailablePagesForPost(norm, liveVias);
+    const selectedPageIds = scopes.get(norm);
+    const available = await countAvailablePagesForPost(norm, liveVias, selectedPageIds);
     const missing = Math.min(shortBy, available);
     if (missing > 0) {
-      result.push({ url: t.url, requested: t.requested, achieved, available, missing, reactionType: t.reactionType || 'LIKE' });
+      result.push({ url: t.url, selectedPageIds, requested: t.requested, achieved, available, missing, reactionType: t.reactionType || 'LIKE' });
     }
   }
   return result.sort((a, b) => b.missing - a.missing);
@@ -3408,6 +3439,7 @@ app.post('/api/buff-topup/run', async (req, res) => {
       const r = addBuffQueueTask({
         targetUrl: p.url,
         targetLikes: p.missing,
+        selectedPageIds: p.selectedPageIds,
         reactionType: p.reactionType,
         source: 'RESUME_REMAINING',
         speedMode: 'SMART',
@@ -3435,7 +3467,7 @@ function requeuePartialTasks({ ids = null, hours = 48 } = {}) {
     if (!idFilter && minMs > 0 && itemMs > 0 && itemMs < minMs) continue;
 
     const target = it.targetLikes === 'ALL' ? 0 : Number(it.targetLikes) || 30;
-    const got = Number(it.result?.success ?? it.progress?.success ?? 0);
+    const got = queueSuccessCount(it);
     if (target > 0 && got >= target) continue;
 
     cancelledTaskIds.delete(it.id);
@@ -3849,9 +3881,9 @@ app.post('/api/buff-queue/review-resolve/:id', (req, res) => {
     }
 
     if (action === 'RESUME') {
-      const currentSuccess = Number(task.progress?.success || task.progressLikes || 0);
+      const currentSuccess = queueSuccessCount(task);
       const originalTarget = parseTargetLikes(task.targetLikes, 30);
-      const remainingTarget = originalTarget === 'ALL' ? 'ALL' : Math.max(1, originalTarget - currentSuccess);
+      const remainingTarget = originalTarget === 'ALL' ? 'ALL' : Math.max(0, originalTarget - currentSuccess);
 
       task.status = 'QUEUED';
       task.executionStage = 'INITIALIZED';
@@ -3903,23 +3935,18 @@ async function executeQueueTask(task) {
     return;
   }
 
-  if (currentTask.monitorId) {
-    const monitor = loadBuffMonitors().monitors.find(m => m.id === currentTask.monitorId);
+  {
+    const monitor = currentTask.monitorId && loadBuffMonitors().monitors.find(m => m.id === currentTask.monitorId);
     applyMonitorLimit(currentTask, monitor);
     task.targetLikes = currentTask.targetLikes;
-    const success = Math.max(
-      Number(currentTask.progress?.success) || 0,
-      Number(currentTask.result?.success) || 0,
-      Number(currentTask.progress_likes ?? currentTask.progressLikes) || 0,
-      (currentTask.pageDetails || []).filter(d => d.status === 'SUCCESS').length
-    );
+    const success = queueSuccessCount(currentTask);
     currentTask.progress = { ...currentTask.progress, success };
     if (success >= Number(task.targetLikes)) {
       currentTask.status = currentTask.executionStage = 'COMPLETED';
       currentTask.finishedAt = new Date().toISOString();
       currentTask.currentRunningPageName = null;
       currentTask.progress.total = currentTask.progress.kpiTarget = task.targetLikes;
-      currentTask.result = { ...currentTask.result, success, targetKpi: task.targetLikes };
+      currentTask.result = { ...currentTask.result, success, total: task.targetLikes, targetKpi: task.targetLikes, message: 'Đã đạt mục tiêu' };
       activeBuffTaskIds.delete(task.id);
       saveBuffQueue(queueData);
       return;
@@ -4015,26 +4042,28 @@ async function executeQueueTask(task) {
     const normUrl = normalizeFbPostUrl(task.targetUrl);
     await resolvePostUrlCanonical(task.targetUrl).catch(() => normUrl);
     allAvailablePages = filterAvailablePagesForPost(normUrl, allAvailablePages);
-    if (Array.isArray(task.selectedPageIds) && task.selectedPageIds.length > 0) {
-      const allowedSet = new Set(task.selectedPageIds.map(String));
-      const subset = allAvailablePages.filter((p) => allowedSet.has(String(p.id)));
-      if (subset.length > 0) allAvailablePages = subset;
-    }
-
-    if (allAvailablePages.length === 0) {
-      console.log(`[BuffQueue Worker] ℹ️ Every page already engaged with post "${task.targetUrl}". Completing the task.`);
+    allAvailablePages = selectedPagesOnly(allAvailablePages, task.selectedPageIds);
+    const priorSuccess = queueSuccessCount(currentTask);
+    if (!allAvailablePages.length) {
       const qd = loadBuffQueue();
-      const t = qd.items.find((it) => it.id === task.id);
-      if (t) {
-        t.status = 'COMPLETED';
+      const t = qd.items.find(it => it.id === task.id);
+      if (t && t.status === 'RUNNING') {
+        const stopped = t.stopRequested || cancelledTaskIds.has(t.id) || isEmergencyStopped();
+        const goal = t.targetLikes === 'ALL' ? priorSuccess : Number(t.targetLikes);
+        const short = priorSuccess < goal;
+        t.status = t.executionStage = stopped ? 'STOPPED' : short ? 'PARTIAL' : 'COMPLETED';
+        t.currentRunningPageName = null;
         t.finishedAt = new Date().toISOString();
-        t.result = { total: 0, success: 0, failed: 0, message: 'Already liked or no new pages left' };
+        t.progress = { ...t.progress, total: goal, kpiTarget: goal, success: priorSuccess };
+        const message = stopped ? 'Đã dừng' : short ? 'Không còn Page phù hợp trong phạm vi đã chọn' : 'Đã đạt mục tiêu';
+        t.result = { ...t.result, total: goal, targetKpi: goal, success: priorSuccess,
+          failed: t.progress.failed || 0, availablePages: 0, message };
         saveBuffQueue(qd);
       }
       return;
     }
 
-    let totalSuccess = Number(currentTask?.progress?.success ?? currentTask?.progress_likes ?? currentTask?.progressLikes ?? task?.progress_likes ?? 0);
+    let totalSuccess = priorSuccess;
     let totalDone = Number(currentTask?.progress?.done ?? totalSuccess);
     let totalFailed = Number(currentTask?.progress?.failed ?? 0);
 
@@ -4122,8 +4151,15 @@ async function executeQueueTask(task) {
 
     const isTaskCancelled = () => cancelledTaskIds.has(task.id) || (isPostHunterPaused() && isPostHunterTask(task));
     const laneErrors = [];
-    const queueKpiCoord = task.targetLikes !== 'ALL' ? createKpiCoordinator(desiredLikes) : null;
-    if (queueKpiCoord && totalSuccess > 0) queueKpiCoord.seedConfirmed(totalSuccess);
+    // Re-read the live ceiling before each reservation, including runs originally configured as ALL.
+    const liveGoal = () => Math.min(desiredLikes, Number(currentTask.targetLikes) || desiredLikes);
+    const queueKpiCoord = createKpiCoordinator(desiredLikes);
+    queueKpiCoord.seedConfirmed(totalSuccess);
+    const reached = () => Math.max(totalSuccess, queueKpiCoord.confirmed) >= liveGoal();
+    const reserve = () => {
+      if (Math.max(totalSuccess, queueKpiCoord.confirmed) + queueKpiCoord.reserved >= liveGoal()) return null;
+      return queueKpiCoord.tryReserve();
+    };
 
     const isProxyTransportError = (msg) =>
       /ERR_PROXY|ERR_TUNNEL|ERR_SOCKS|ECONNREFUSED|ECONNRESET|ETIMEDOUT|proxy|407/i.test(String(msg || ''));
@@ -4139,7 +4175,7 @@ async function executeQueueTask(task) {
     // Run 1 thread per Via sequentially (avoids the "using this too fast" warning) and allow up to 2 different Vias in parallel
     await runWithConcurrency(viaGroups, maxViaParallel, async (group) => {
       if (isEmergencyStopped() || isTaskCancelled()) return;
-      if (task.targetLikes !== 'ALL' && (totalSuccess >= desiredLikes || queueKpiCoord?.isReached())) return;
+      if (reached()) return;
 
       const laneUid = fbBuffTool.getUserIdFromCookie(group.cookieString);
       const effectiveSpeedMode = task.speedMode || sysSettings.defaultSpeedMode || 'NORMAL';
@@ -4171,8 +4207,8 @@ async function executeQueueTask(task) {
             comments: task.comments || [],
             proxyUrl: group.proxyUrl,
             proxyPool,
-            reserveKpiSlot: queueKpiCoord ? () => queueKpiCoord.tryReserve() : null,
-            shouldStop: () => fence?.isStale() || isEmergencyStopped() || isTaskCancelled() || (task.targetLikes !== 'ALL' && (totalSuccess >= desiredLikes || queueKpiCoord?.isReached())),
+            reserveKpiSlot: reserve,
+            shouldStop: () => fence?.isStale() || isEmergencyStopped() || isTaskCancelled() || reached(),
             onProgress: (ev) => {
               fence?.touch?.();
               if (ev.actionBlocked) {
@@ -4202,7 +4238,7 @@ async function executeQueueTask(task) {
                 const t = qd.items.find((it) => it.id === task.id);
                 if (t) {
                   t.executionStage = 'INTERACTING';
-                  t.progress = { done: totalDone, total: desiredLikes, success: totalSuccess, failed: totalFailed, kpiTarget: desiredLikes };
+                  t.progress = { done: totalDone, total: liveGoal(), success: totalSuccess, failed: totalFailed, kpiTarget: liveGoal() };
                   t.pageDetails = t.pageDetails || [];
                   t.pageDetails.push({
                     pageId: ev.pageId,
@@ -4271,7 +4307,7 @@ async function executeQueueTask(task) {
     const qd = loadBuffQueue();
     const t = qd.items.find((it) => it.id === task.id);
     if (t) {
-      const finalSuccess = (t.pageDetails || []).filter((d) => d.status === 'SUCCESS').length;
+      const finalSuccess = Math.max(totalSuccess, queueSuccessCount(t));
       const finalFailed = (t.pageDetails || []).filter((d) => d.status === 'ERROR' || d.status === 'FAILED').length;
       if (t.progress) t.progress.success = finalSuccess;
       const autoRefilledCount = Math.max(0, (finalSuccess + finalFailed) - desiredLikes);
@@ -4364,7 +4400,7 @@ async function executeQueueTask(task) {
       normalizedUrl: normUrl,
       firstBuffedAt: history[normUrl]?.firstBuffedAt || new Date().toISOString(),
       lastBuffedAt: new Date().toISOString(),
-      totalSuccess: (history[normUrl]?.totalSuccess || 0) + totalSuccess,
+      totalSuccess: (history[normUrl]?.totalSuccess || 0) + (history[normUrl]?.lastTaskId === task.id ? totalSuccess - priorSuccess : totalSuccess),
       reactionType: task.reactionType || 'RANDOM_POSITIVE',
       lastTaskId: task.id,
     };
@@ -4583,7 +4619,7 @@ async function runAutoTopUpPartialTick() {
       const age = nowMs - finishedMs;
       if (age < minAgeMs || age > maxAgeMs) return false;
       const target = it.targetLikes === 'ALL' ? 0 : Number(it.targetLikes) || 30;
-      const got = Number(it.result?.success ?? it.progress?.success ?? 0);
+      const got = queueSuccessCount(it);
       return target === 0 || got < target;
     });
     if (candidates.length === 0) return;
@@ -4593,7 +4629,8 @@ async function runAutoTopUpPartialTick() {
 
     for (const candidate of candidates) {
       const normUrl = candidate.normalizedUrl || normalizeFbPostUrl(candidate.targetUrl);
-      const availPages = await countAvailablePagesForPost(normUrl, liveVias).catch(() => 0);
+      const availPages = await countAvailablePagesForPost(normUrl, liveVias, candidate.selectedPageIds).catch(() => 0);
+      if (candidate.status !== 'PARTIAL' || candidate.stopRequested || cancelledTaskIds.has(candidate.id)) continue;
       if (availPages <= 0) {
         candidate.autoTopUpCount = (candidate.autoTopUpCount || 0) + 1;
         continue;

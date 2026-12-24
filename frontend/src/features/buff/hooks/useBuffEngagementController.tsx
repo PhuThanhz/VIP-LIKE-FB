@@ -449,7 +449,8 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
     }
 
     const payload = {
-      targetLikes: requestedLikes,
+      targetLikes: buffMode === 'BATCH' ? Math.min(batchLikesPerOrder, selectedPageIds.length) : requestedLikes,
+      selectedPageIds: actorMode === 'FANPAGES' ? selectedPageIds : null,
       reactionType: selectedReaction,
       enableLike: engagementMode !== 'COMMENT_ONLY',
       enableComment: engagementMode !== 'LIKE_ONLY',
