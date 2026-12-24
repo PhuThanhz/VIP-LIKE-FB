@@ -198,13 +198,13 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-/// Closes the backend's stdin (it flushes data and exits), then kills it if it is still alive after 5s.
+/// Closes the backend's stdin (it flushes data and exits), then kills it if it is still alive after 9s.
 pub fn stop(app: &AppHandle) {
     let state = app.state::<BackendState>();
     let child = state.child.lock().unwrap().take();
     if let Some(mut c) = child {
         drop(c.stdin.take());
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(9);
         while Instant::now() < deadline {
             if let Ok(Some(_)) = c.try_wait() {
                 log::info!("[backend] stopped");

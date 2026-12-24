@@ -661,26 +661,27 @@ export function useBuffEngagementController(props: BuffEngagementProps = {}) {
   const deadViaList = useMemo<{ uid: string; viaName?: string; tokenStatus: string }[]>(
     () =>
       (bmOverview?.vias || []).filter(
-        (v: any) => v.tokenStatus === 'EXPIRED' || v.tokenStatus === 'CHECKPOINT'
-      ),
+        (v: any) => v.sessionWarning || v.tokenStatus === 'EXPIRED' || v.tokenStatus === 'CHECKPOINT'
+      ).map((v: any) => ({ ...v, tokenStatus: v.sessionWarning || v.tokenStatus })),
     [bmOverview]
   );
   const notifiedDeadViaRef = useRef<Set<string> | null>(null);
   useEffect(() => {
     if (!bmOverview) return;
     const current = new Set(deadViaList.map((v) => v.uid));
-    // The first load only records the state without notifying; afterwards notify when a Via newly turns bad
-    if (notifiedDeadViaRef.current) {
-      const newlyDead = deadViaList.filter((v) => !notifiedDeadViaRef.current!.has(v.uid));
+    if (!current.size) notification.destroy('via-dead');
+    if (!notifiedDeadViaRef.current || current.size !== notifiedDeadViaRef.current.size ||
+        deadViaList.some(v => !notifiedDeadViaRef.current?.has(v.uid))) {
+      const newlyDead = deadViaList;
       if (newlyDead.length > 0) {
         notification.warning({
           key: 'via-dead',
-          message: newlyDead.length === 1 ? 'Có Via cần cập nhật Cookie' : `${newlyDead.length} Via cần cập nhật Cookie`,
+          message: newlyDead.length === 1 ? 'Via cần kiểm tra đăng nhập' : `${newlyDead.length} Via cần cập nhật Cookie`,
           description: (
             <div className="space-y-0.5">
               {newlyDead.map((v) => (
                 <div key={v.uid}>
-                  {v.viaName || v.uid} · {v.tokenStatus === 'CHECKPOINT' ? 'checkpointed' : 'cookie hết hạn'}
+                  {v.viaName || v.uid} · {v.tokenStatus === 'CHECKPOINT' ? 'cần xác minh đăng nhập' : 'phiên đăng nhập hết hạn'}
                 </div>
               ))}
             </div>

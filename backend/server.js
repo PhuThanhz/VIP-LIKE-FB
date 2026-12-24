@@ -13,6 +13,8 @@ require('dotenv').config();
 
 // Fast O(1) Weak ETag helper for high-frequency polled UI endpoints (avoids serializing/sending unchanged JSON)
 let accountsMutationEpoch = 1;
+let isShuttingDown = false;
+const syncRuns = new Set();
 let logsMutationEpoch = 1;
 function sendNotModifiedIfMatch(req, res, tagCore) {
   const etag = `W/"${tagCore}"`;
@@ -287,7 +289,7 @@ function recoverStaleRunningQueueTasks() {
 
       if (it.status === 'RUNNING') {
         const hasExternalSideEffects =
-          it.executionStage === 'INTERACTING' ||
+          it.executionStage === 'DISPATCHING' || it.executionStage === 'INTERACTING' ||
           Number(it.progress?.done || 0) > 0 ||
           Number(it.progress?.success || 0) > 0 ||
           Number(it.progressLikes || 0) > 0 ||
@@ -606,6 +608,7 @@ function getMaxPagesPerPost() {
 }
 
 function pumpBuffLanes() {
+  if (isShuttingDown) return;
   for (let i = 0; i < buffLaneWaiters.length; i++) {
     if (busyBuffLanes.size >= getBuffParallelVias()) return;
     const waiter = buffLaneWaiters[i];
@@ -729,6 +732,12 @@ async function runWithConcurrency(items, limit, fn) {
   return results;
 }
 
+const viaWarnings = new Map();
+function warnVia(evt, uid) {
+  if (!uid || evt.type !== 'COOKIE_EXPIRED') return;
+  viaWarnings.set(String(uid), evt.isCheckpoint ? 'CHECKPOINT' : 'EXPIRED');
+  accountsMutationEpoch++;
+}
 const deadBuffVias = new Map();
 const DEAD_VIA_TTL_MS = 60 * 60 * 1000;
 const DEAD_VIA_ERR_RE = /hết hạn|checkpoint|đăng nhập|xác minh|expired|log ?in|verif/i;
@@ -1786,6 +1795,8 @@ app.post('/api/vias/update-cookie', requireAdmin, async (req, res) => {
     accountsMutationEpoch++;
 
     // 2. Remove it from the deadBuffVias blacklist so the queue uses it again automatically
+    viaWarnings.delete(String(targetUid));
+    viaWarnings.delete(String(norm.uid));
     deadBuffVias.delete(targetUid);
     if (norm.uid) deadBuffVias.delete(norm.uid);
 
@@ -2121,6 +2132,12 @@ app.post('/api/buff-like', async (req, res) => {
     });
   }
 
+  const syncRun = {
+    sessionId: 'sync_' + crypto.randomUUID(), startedAt: new Date().toISOString(),
+    targetUrl, reactionType, total: Number(req.body.kpiTarget || req.body.totalSelectedCount) || selectedPages.length,
+    success: 0, done: 0, failed: 0, details: []
+  };
+  syncRuns.add(syncRun);
   manualRequests++;
   try {
     const sysSettings = loadBuffSettings();
@@ -2185,7 +2202,16 @@ app.post('/api/buff-like', async (req, res) => {
           dripDurationMinutes: parseInt(dripDurationMinutes, 10) || 30,
           fence,
           touch: fence?.touch,
-          shouldStop: () => fence?.isStale() || isEmergencyStopped(),
+          onProgress: evt => {
+            warnVia(evt, group.laneUid);
+            if (evt.type !== 'PAGE_FINISH') return;
+            syncRun.done++;
+            if (evt.status === 'SUCCESS') syncRun.success++;
+            if (['ERROR', 'FAILED', 'NO_BUTTON'].includes(evt.status)) syncRun.failed++;
+            syncRun.details.push({ pageId: evt.pageId, pageName: evt.pageName, viaName: group.viaName,
+              status: evt.status, message: evt.message, error: evt.error, recordedAt: new Date().toISOString() });
+          },
+          shouldStop: () => isShuttingDown || fence?.isStale() || isEmergencyStopped(),
         })
       );
       if (subResult?.details) {
@@ -2255,6 +2281,7 @@ app.post('/api/buff-like', async (req, res) => {
     console.error('[Buff API] ❌ Buff Like/Comment error:', err.message);
     return res.status(500).json({ success: false, error: err.message });
   } finally {
+    syncRuns.delete(syncRun);
     finishManualRequest();
   }
 });
@@ -2928,6 +2955,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
             );
           },
           onProgress: (evt) => {
+            warnVia(evt, group.laneUid);
             fence?.touch?.();
             const curSession = activeLiveBuffSessions.get(sessionKey) || activeLiveBuffSession;
             if (curSession) {
@@ -2953,6 +2981,7 @@ app.post('/api/buff-like-stream', async (req, res) => {
                 );
 
                 const detailItem = {
+                  recordedAt: new Date().toISOString(),
                   pageId: evt.pageId,
                   pageName: evt.pageName,
                   viaName: evt.viaName || group.viaName,
@@ -3912,6 +3941,9 @@ app.post('/api/buff-queue/review-resolve/:id', (req, res) => {
       return res.status(400).json({ success: false, error: `The task is in status ${task.status}, no reconciliation needed.` });
     }
 
+    if (action === 'RESUME' && task.source === 'LIVE_SNAPSHOT') {
+      return res.status(409).json({ success: false, error: 'Bản lưu trực tiếp chỉ dùng để đối chiếu.' });
+    }
     if (action === 'RESUME') {
       const currentSuccess = queueSuccessCount(task);
       const originalTarget = parseTargetLikes(task.targetLikes, 30);
@@ -4084,6 +4116,7 @@ async function executeQueueTask(task) {
         d.status === 'SUCCESS' || d.status === 'ALREADY_LIKED').map(d => String(d.pageId)));
       allAvailablePages = allAvailablePages.filter(p => !done.has(String(p.id)));
     }
+    if (isShuttingDown) return;
     const priorSuccess = queueSuccessCount(currentTask);
     if (!allAvailablePages.length) {
       const qd = loadBuffQueue();
@@ -4257,6 +4290,7 @@ async function executeQueueTask(task) {
             reserveKpiSlot: reserve,
             shouldStop: () => fence?.isStale() || isEmergencyStopped() || isTaskCancelled() || reached(),
             onProgress: (ev) => {
+              warnVia(ev, laneUid);
               fence?.touch?.();
               if (ev.actionBlocked) {
                 console.warn(`[QueueWorker] 🛑 Via rate-limited by Facebook (Action Blocked) on task ${task.id}. Stopping the task to protect the Via!`);
@@ -4359,6 +4393,7 @@ async function executeQueueTask(task) {
 
     const qd = loadBuffQueue();
     const t = qd.items.find((it) => it.id === task.id);
+    if (isShuttingDown) return;
     if (t) {
       const finalSuccess = Math.max(totalSuccess, queueSuccessCount(t));
       if (yielded && !cancelled && !isEmergencyStopped() && !t.stopRequested &&
@@ -4506,6 +4541,7 @@ async function executeQueueTask(task) {
     if (!stillBusy) notifyQueueIdle({ completedCount: queueCompletedSinceIdle + 1 }).catch(() => {});
     queueCompletedSinceIdle = stillBusy ? queueCompletedSinceIdle + 1 : 0;
   } catch (err) {
+    if (isShuttingDown) return;
     console.error(`[BuffQueue Worker] ❌ Task ${task.id} error:`, err.message);
     const qd = loadBuffQueue();
     const t = qd.items.find((it) => it.id === task.id);
@@ -4585,7 +4621,7 @@ function hasRunningLiveBuffSession(nowMs = Date.now()) {
 }
 
 async function runQueueWorker() {
-  if (!store.isReady() || isQueueDispatching) return;
+  if (isShuttingDown || !store.isReady() || isQueueDispatching) return;
   if (isEmergencyStopped()) return;
   // Wait for any direct Form buff ("Tiến độ trực tiếp") to finish before starting queued posts
   if (manualRequests || hasRunningLiveBuffSession()) return;
@@ -4607,10 +4643,10 @@ async function runQueueWorker() {
       if (it.status === 'RUNNING' && !activeBuffTaskIds.has(it.id)) {
         const runningDuration = it.startedAt ? (now.getTime() - new Date(it.startedAt).getTime()) : 9999999;
         if (runningDuration > 15 * 60 * 1000) {
-          console.warn(`[BuffQueue Recovery] 🚑 Task ${it.id} stuck in RUNNING for over 15 minutes. Restoring to QUEUED automatically.`);
-          it.status = 'QUEUED';
-          it.runAfter = new Date().toISOString();
-          it.error = 'Recovered automatically after a stuck run (Crash/Timeout Auto-Recovery)';
+          console.warn(`[BuffQueue Recovery] 🚑 Task ${it.id} stuck in RUNNING for over 15 minutes. Review required.`);
+          it.status = it.executionStage = 'NEEDS_REVIEW';
+          it.reviewReason = 'WORKER_INTERRUPTED';
+          it.error = 'Tác vụ đã mất kết nối. Kiểm tra tiến độ trước khi tiếp tục.';
           recoveryChanged = true;
         }
       }
@@ -4652,7 +4688,7 @@ async function runQueueWorker() {
       viaSafeParallel - activeBuffTaskIds.size,
       idleViasCount > 0 ? idleViasCount : 1
     );
-    if (manualRequests || hasRunningLiveBuffSession() || isEmergencyStopped()) return;
+    if (isShuttingDown || manualRequests || hasRunningLiveBuffSession() || isEmergencyStopped()) return;
     const holdHunter = manualWorkDue();
     const tasksToRun = eligibleQueued.filter(t => t.status === 'QUEUED' &&
       !(isPostHunterTask(t) && (holdHunter || isPostHunterPaused()))).slice(0, availableSlots);
@@ -5782,7 +5818,7 @@ app.post('/api/buff-monitors/:id/scan-now', async (req, res) => {
 let isHunterScanning = false;
 async function runHunterScheduler() {
   if (!store.isReady()) return;
-  if (isHunterScanning || isEmergencyStopped() || isPostHunterPaused() || manualWorkDue()) return;
+  if (isShuttingDown || isHunterScanning || isEmergencyStopped() || isPostHunterPaused() || manualWorkDue()) return;
   const data = loadBuffMonitors();
   const activeMonitors = (data.monitors || []).filter((m) => m.status === 'ACTIVE');
   if (activeMonitors.length === 0) return;
@@ -5954,6 +5990,7 @@ app.post('/api/buff-vias/health-check', async (req, res) => {
 
         // Only write a dead status when Facebook really says so. NETWORK_ERROR / ERROR (slow network,
         // dead proxy, timeout) must not mark the Via EXPIRED, or getLiveVias drops it and queueing fails.
+        if (status.isLive) viaWarnings.delete(String(via.uid || fbBuffTool.getUserIdFromCookie(via.cookieString)));
         const confirmedDead = status.status === 'EXPIRED' || status.status === 'CHECKPOINT';
         const wasDead = via.tokenStatus === 'EXPIRED' || via.tokenStatus === 'CHECKPOINT';
         if (typeof via.id === 'number' && (status.isLive || confirmedDead)) {
@@ -6572,6 +6609,7 @@ app.get('/api/buff-vias/overview', async (req, res) => {
             uid,
             viaName: row.pageName,
             tokenStatus: row.tokenStatus || 'OK',
+            sessionWarning: viaWarnings.get(String(uid)),
             proxyUrl: row.proxyUrl || '',
             lastCheckedAt: row.tokenCheckedAt,
           });
@@ -7078,25 +7116,60 @@ store
   })
   .catch((err) => console.error('[StateStore] ❌ Initialization error:', err.message));
 
+function saveInterruptedWork(liveAtExit, queueIds) {
+  if (!store.isReady()) return;
+  const q = loadBuffQueue();
+  const now = new Date().toISOString();
+  for (const s of liveAtExit) {
+    const live = getMergedLiveSession(s);
+    const key = String(s.sessionId).replace(/_g\d+$/, '') + '_' + Date.parse(live.startedAt);
+    const id = 'snapshot_' + key;
+    const rows = (live.details || []).map(d => ({ ...d, runStartedAt: live.startedAt }));
+    const task = {
+      id, source: 'LIVE_SNAPSHOT', targetUrl: live.targetUrl, reactionType: live.reactionType,
+      addedAt: live.startedAt, startedAt: live.startedAt, runStartedAt: live.startedAt,
+      targetLikes: live.runKpi || live.total, pageDetails: rows,
+      progress: { success: live.success, failed: live.failed, done: live.done, total: live.runKpi || live.total },
+      status: 'NEEDS_REVIEW', executionStage: 'NEEDS_REVIEW', reviewReason: 'APP_EXIT',
+      error: 'Đã lưu phiên trực tiếp khi đóng ứng dụng. Kiểm tra kết quả trước khi tạo đơn mới.',
+      savedAt: now
+    };
+    const index = q.items.findIndex(t => t.id === id);
+    if (index < 0) q.items.push(task); else q.items[index] = task;
+  }
+  for (const t of q.items) {
+    if (!queueIds.has(t.id) || t.stopRequested || ['STOPPED', 'CANCELLED', 'COMPLETED'].includes(t.status)) continue;
+    t.status = t.executionStage = 'NEEDS_REVIEW';
+    t.reviewReason = 'APP_EXIT';
+    t.savedAt = now;
+    t.currentRunningPageName = null;
+    t.progress = { ...t.progress, success: queueSuccessCount(t) };
+    t.error = 'Đã lưu tiến độ khi đóng ứng dụng. Kiểm tra lượt cuối trước khi tiếp tục.';
+  }
+  if (queueIds.size || liveAtExit.length) saveBuffQueue(q);
+}
+
 // Server shutdown: flush pending data and release locks
-let isShuttingDown = false;
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
     if (isShuttingDown) return;
     isShuttingDown = true;
     console.log(`[Server] 🛑 Received signal ${sig}. Releasing lane locks and flushing data...`);
     try {
-      busyBuffLanes.clear();
-      buffLaneWaiters.length = 0;
-      await Promise.all([
-        Promise.race([store.flush(), new Promise((r) => setTimeout(r, 4000))]),
-        Promise.race([browserPool.closeAll(), new Promise((r) => setTimeout(r, 2000))]),
-      ]);
+      const live = [...syncRuns, ...[...activeLiveBuffSessions.values()].filter(s => s.status === 'RUNNING' && !s.stopRequested)];
+      const ids = new Set(store.isReady() ? loadBuffQueue().items.filter(t => t.status === 'RUNNING').map(t => t.id) : []);
+      for (const lease of activeLaneLeases.values()) lease.abortController.abort();
+      for (const waiter of buffLaneWaiters.splice(0)) clearTimeout(waiter.waiterTimer);
+      saveInterruptedWork(live, ids);
+      const limit = (promise, ms) => Promise.race([promise, new Promise(resolve => setTimeout(resolve, ms))]);
+      await limit(Promise.allSettled([store.flush(), browserPool.closeAll()]), 2000);
+      saveInterruptedWork(live, ids);
+      await limit(store.flush(), 3500);
       if (db.DB_DRIVER === 'sqlite') {
         const p = db.getPool();
         await Promise.race([p.end(), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
       }
-    } catch (_) {}
+    } catch (err) { console.error('[Shutdown]', err.message); await store.flush().catch(() => {}); }
     process.exit(0);
   });
 }

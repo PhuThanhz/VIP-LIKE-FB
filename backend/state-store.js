@@ -106,11 +106,19 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
     } catch (_) {}
   }
 
-  async function pushToDb(key) {
+  const dbWrites = new Map();
+  function pushToDb(key) {
+    const next = (dbWrites.get(key) || Promise.resolve()).then(() => persistKey(key));
+    dbWrites.set(key, next);
+    return next;
+  }
+
+  async function persistKey(key) {
     if (!db) return false;
     try {
+      const version = getVersion(key);
       await db.saveAppState(key, JSON.stringify(cache.get(key)));
-      dirty.delete(key);
+      if (getVersion(key) === version) dirty.delete(key);
       return true;
     } catch (e) {
       dirty.add(key);
@@ -215,7 +223,7 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
       writes.push(writeFileAsync(key, cache.get(key)));
     }
     await Promise.all([...writeChains.values(), ...writes]).catch(() => {});
-    for (const key of [...dirty]) await pushToDb(key);
+    await Promise.all([...dbWrites.values(), ...[...dirty].map(pushToDb)]);
   }
 
   return {

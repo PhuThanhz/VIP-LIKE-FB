@@ -108,7 +108,8 @@ export interface QueueTask {
   runAfter?: string;
   startedAt?: string;
   finishedAt?: string;
-  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'DEAD_LETTER' | 'NEEDS_REVIEW' | 'STOPPED';
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'DEAD_LETTER' | 'NEEDS_REVIEW' | 'STOPPED' | 'CANCELLED';
+  savedAt?: string;
   progress?: {
     done: number;
     total: number;
@@ -151,7 +152,7 @@ export interface BuffQueueTabProps {
   onViewHistory?: (targetUrl?: string) => void;
 }
 
-type FilterStatus = 'ALL' | 'RUNNING' | 'QUEUED' | 'COMPLETED' | 'FAILED';
+type FilterStatus = 'ALL' | 'RUNNING' | 'QUEUED' | 'COMPLETED' | 'FAILED' | 'NEEDS_REVIEW' | 'STOPPED';
 
 export const REACTION_CONFIG: Record<
   string,
@@ -383,8 +384,10 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
       setToppingUpPartial(false);
     }
   };
+  const interrupted = queueItems.filter(i => i.status === 'NEEDS_REVIEW');
+  const stopped = queueItems.filter(i => i.status === 'STOPPED' || i.status === 'CANCELLED');
   const failedItems = useMemo(
-    () => queueItems.filter((i) => i.status === 'FAILED' || i.status === 'DEAD_LETTER' || i.status === 'STOPPED' || i.status === 'NEEDS_REVIEW'),
+    () => queueItems.filter((i) => i.status === 'FAILED' || i.status === 'DEAD_LETTER'),
     [queueItems]
   );
 
@@ -489,7 +492,9 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
         if (filterStatus === 'RUNNING' && item.status !== 'RUNNING') return false;
         if (filterStatus === 'QUEUED' && item.status !== 'QUEUED') return false;
         if (filterStatus === 'COMPLETED' && item.status !== 'COMPLETED' && item.status !== 'PARTIAL') return false;
-        if (filterStatus === 'FAILED' && item.status !== 'FAILED' && item.status !== 'DEAD_LETTER' && item.status !== 'STOPPED' && item.status !== 'NEEDS_REVIEW') return false;
+        if (filterStatus === 'FAILED' && item.status !== 'FAILED' && item.status !== 'DEAD_LETTER') return false;
+        if (filterStatus === 'NEEDS_REVIEW' && item.status !== 'NEEDS_REVIEW') return false;
+        if (filterStatus === 'STOPPED' && item.status !== 'STOPPED' && item.status !== 'CANCELLED') return false;
 
         if (searchKeyword.trim()) {
           const kw = searchKeyword.trim().toLowerCase();
@@ -588,11 +593,11 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             </Tag>
           );
         }
-        if (task.status === 'STOPPED') {
+        if (task.status === 'STOPPED' || task.status === 'CANCELLED') {
           return (
             <Tag className="font-medium text-xs py-0.5 px-2 rounded-md m-0 bg-slate-500/10 border-slate-500/30 text-slate-300">
               <span className="inline-block w-1.5 h-1.5 rounded-full bg-slate-400 mr-1.5 align-middle" />
-              Tạm dừng
+              Đã dừng
             </Tag>
           );
         }
@@ -600,7 +605,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
           return (
             <Tag className="font-medium text-xs py-0.5 px-2 rounded-md m-0 bg-purple-500/10 border-purple-500/30 text-purple-300">
               <span className="inline-block w-1.5 h-1.5 rounded-full bg-purple-400 mr-1.5 align-middle" />
-              Cần xem lại
+              Gián đoạn
             </Tag>
           );
         }
@@ -811,7 +816,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
           return (
             <Tooltip title={task.error || 'Bị gián đoạn khi app tắt/khởi động lại. Chọn Bù tiếp hoặc Hoàn tất.'}>
               <div className="text-purple-200 text-xs truncate max-w-[180px] bg-purple-400/10 px-2.5 py-1.5 rounded-full border border-purple-300/30 cursor-pointer">
-                Đã làm {doneLikes}/{target} · Cần xem lại
+                Đã lưu {doneLikes}/{target} · Gián đoạn
               </div>
             </Tooltip>
           );
@@ -888,7 +893,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
 
           {task.status === 'NEEDS_REVIEW' && (
             <>
-              <Tooltip title="Xếp hàng chạy tiếp phần like còn thiếu">
+              {task.source !== 'LIVE_SNAPSHOT' && <Tooltip title="Xếp hàng chạy tiếp phần like còn thiếu">
                 <Button
                   size="small"
                   type="primary"
@@ -898,7 +903,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                 >
                   Chạy bù
                 </Button>
-              </Tooltip>
+              </Tooltip>}
               <Tooltip title="Đánh dấu đơn này đã xong">
                 <Button
                   size="small"
@@ -1117,13 +1122,18 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             </div>
             <div className="text-2xl font-semibold text-slate-100 mt-1 flex items-baseline gap-2">
               <span>{failedItems.length}</span>
-              <span className="text-xs font-normal text-slate-400">cần xem lại</span>
+              <span className="text-xs font-normal text-slate-400">bài lỗi</span>
             </div>
           </div>
         </Col>
       </Row>
 
-      {/* 3. "🔥 LIVE BUFFING" section */}
+      {interrupted.length > 0 && (
+        <button type="button" className="w-full text-left rounded-xl border border-purple-400/30 bg-purple-950/25 px-4 py-3 text-purple-200"
+          onClick={() => setFilterStatus('NEEDS_REVIEW')}>
+          <b>{interrupted.length} bài gián đoạn</b> · Xem tiến độ đã lưu và kiểm tra lượt cuối trước khi tiếp tục →
+        </button>
+      )}
       {runningItems.length > 0 && (
         <Card
           className="app-surface border border-cyan-500/40 bg-gradient-to-r from-blue-950/30 via-slate-900 to-cyan-950/30 rounded-2xl shadow-md"
@@ -1234,7 +1244,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
         }
       >
         {/* Filter tabs */}
-        <div className="p-3 border-b border-slate-800/80 bg-slate-900/40">
+        <div className="overflow-x-auto p-3 border-b border-slate-800/80 bg-slate-900/40">
           <Segmented
             value={filterStatus}
             onChange={(val) => setFilterStatus(val as FilterStatus)}
@@ -1243,7 +1253,9 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
               { label: `Đang chạy (${runningItems.length})`, value: 'RUNNING' },
               { label: `Đang chờ (${queuedItems.length})`, value: 'QUEUED' },
               { label: `Đã xong (${completedItems.length})`, value: 'COMPLETED' },
-              { label: `Thất bại (${failedItems.length})`, value: 'FAILED' },
+              { label: 'Gián đoạn (' + interrupted.length + ')', value: 'NEEDS_REVIEW' },
+              { label: 'Đã dừng (' + stopped.length + ')', value: 'STOPPED' },
+              { label: 'Thất bại (' + failedItems.length + ')', value: 'FAILED' },
             ]}
             className="bg-slate-950 border border-slate-800 text-xs"
           />
@@ -1409,7 +1421,9 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
                     ) : detailModalTask.status === 'PARTIAL' ? (
                       <Tag color="warning">Xong một phần</Tag>
                     ) : detailModalTask.status === 'NEEDS_REVIEW' ? (
-                      <Tag color="purple">Cần xem lại</Tag>
+                      <Tag color="purple">Gián đoạn</Tag>
+                    ) : detailModalTask.status === 'STOPPED' || detailModalTask.status === 'CANCELLED' ? (
+                      <Tag>Đã dừng</Tag>
                     ) : (
                       <Tag color="error">Thất bại</Tag>
                     )}
@@ -1448,7 +1462,11 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
               </Col>
             </Row>
 
-            {/* Success progress */}
+            {detailModalTask.status === 'NEEDS_REVIEW' && <div className="p-3 rounded-xl bg-purple-950/30 text-purple-200">
+              Đã lưu {detailModalTask.progress?.success || 0} lượt thành công
+              {detailModalTask.savedAt && ' · ' + new Date(detailModalTask.savedAt).toLocaleString('vi-VN')}
+              {detailModalTask.source === 'LIVE_SNAPSHOT' && ' · Bản lưu trực tiếp để đối chiếu'}
+            </div>}
             {detailModalTask.result && detailModalTask.status !== 'RUNNING' && (
               <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30 flex items-center justify-between">
                 <div>

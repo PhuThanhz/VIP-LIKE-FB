@@ -196,9 +196,9 @@ export default function BuffEngagement(props: BuffEngagementProps = {}) {
       {deadViaList.length > 0 && (
         <div className="px-4 py-2 rounded-2xl border border-amber-400/25 bg-amber-400/10 backdrop-blur-xl flex items-center justify-between gap-3">
           <div className="min-w-0 text-[13px] text-amber-100 truncate">
-            <b className="font-semibold">{deadViaList.length} Via cần cập nhật Cookie</b>
+            <b className="font-semibold">{deadViaList.length} Via cần kiểm tra đăng nhập</b>
             <span className="text-amber-200/60 ml-2">
-              {deadViaList.map((v) => v.viaName || v.uid).join(' · ')}
+              {deadViaList.map((v) => (v.viaName || v.uid) + (v.tokenStatus === 'CHECKPOINT' ? ' (cần xác minh)' : ' (hết hạn)')).join(' · ')}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
