@@ -67,6 +67,7 @@ const {
 } = require('./page-post-registry');
 const { generateSeedingComments } = require('./ai-seeding');
 const avatarTool = require('./avatar-tool');
+const avatarLibrary = require('./avatar-library');
 const telemetry = require('./telemetry');
 
 const app = express();
@@ -1967,6 +1968,386 @@ app.post('/api/buff-get-pages', async (req, res) => {
   } catch (err) {
     console.error('[Buff API] ❌ Page scan error:', err.message);
     return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// =============================================================================
+// FANPAGE AVATAR CHANGE (used by the Via Management drawer)
+// =============================================================================
+
+const AVATAR_MAX_PAGES_PER_RUN = 200;
+const AVATAR_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+let activeAvatarJob = null; // { cancel: () => void }
+
+app.get('/api/avatars/presets', (req, res) => {
+  try {
+    const presets = avatarTool.getAvatarPresets();
+    return res.json({ success: true, ...presets });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/avatars/stop', (req, res) => {
+  if (activeAvatarJob) {
+    activeAvatarJob.cancel();
+    return res.json({ success: true, message: 'Đã gửi lệnh dừng đổi avatar' });
+  }
+  return res.json({ success: true, message: 'Không có tác vụ đổi avatar nào đang chạy' });
+});
+
+// Real profile pictures known so far (read through a logged-in Via; the public graph picture is always the
+// silhouette now). Only entries with a real, non-default picture URL.
+app.get('/api/avatars/cache', (req, res) => {
+  try {
+    const cache = avatarTool.loadAvatarCache() || {};
+    const avatars = {};
+    const missing = [];
+    for (const [id, v] of Object.entries(cache)) {
+      if (!v) continue;
+      if (v.avatarUrl && !avatarTool.isDefaultAvatarUrl(v.avatarUrl)) avatars[id] = v.avatarUrl;
+      else if (v.hasAvatar === false || v.isSilhouette) missing.push(id);
+    }
+    return res.json({ success: true, avatars, missing });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Scans the profile pictures of every profile/Page the Via can switch to, and stores them in the cache
+let avatarScanRunning = false;
+app.post('/api/avatars/scan-live', async (req, res) => {
+  const { cookieString = '', proxyUrl = '' } = req.body || {};
+  if (!/c_user=/.test(String(cookieString))) {
+    return res.status(400).json({ success: false, error: 'Via này chưa có cookie Facebook hợp lệ' });
+  }
+  if (avatarScanRunning) {
+    return res.status(409).json({ success: false, error: 'Đang quét avatar, hãy đợi lượt quét hiện tại xong' });
+  }
+  avatarScanRunning = true;
+  try {
+    const result = await avatarTool.scanLiveFanpageAvatars(cookieString, { maxRounds: 45, proxyUrl });
+    const avatars = {};
+    const missing = [];
+    for (const [id, v] of Object.entries(result.results || {})) {
+      if (!v) continue;
+      if (v.avatarUrl && !avatarTool.isDefaultAvatarUrl(v.avatarUrl)) avatars[id] = v.avatarUrl;
+      else if (v.hasAvatar === false || v.isSilhouette) missing.push(id);
+    }
+    return res.json({ success: true, stats: result.stats, avatars, missing });
+  } catch (err) {
+    console.error('[API /avatars/scan-live] ❌', err.message);
+    return res.status(500).json({ success: false, error: err.message });
+  } finally {
+    avatarScanRunning = false;
+  }
+});
+
+// ---- Avatar image library ("Kho ảnh") ----
+const publicLibraryItem = ({ hash, ext, ...rest }) => rest;
+app.get('/api/avatars/library', (req, res) => {
+  try {
+    const items = avatarLibrary.listLibrary().map(publicLibraryItem);
+    return res.json({ success: true, items, max: avatarLibrary.MAX_LIBRARY_IMAGES });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Adds up to 25 images per call: [{ name, data: dataURL, thumb: small dataURL }]
+app.post('/api/avatars/library', (req, res) => {
+  const images = Array.isArray(req.body?.images) ? req.body.images.slice(0, 25) : [];
+  if (images.length === 0) return res.status(400).json({ success: false, error: 'Chưa có ảnh nào để thêm vào kho' });
+  try {
+    return res.json({ success: true, ...avatarLibrary.addImages(images) });
+  } catch (err) {
+    return res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// { mode: 'ids' | 'used' | 'all', ids?: [] }
+app.post('/api/avatars/library/delete', (req, res) => {
+  const { mode = 'ids', ids = [] } = req.body || {};
+  if (!['ids', 'used', 'all'].includes(mode)) return res.status(400).json({ success: false, error: 'Kiểu xoá không hợp lệ' });
+  try {
+    return res.json({ success: true, ...avatarLibrary.removeImages({ mode, ids }) });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/avatars/library/reset-usage', (req, res) => {
+  try {
+    return res.json({ success: true, ...avatarLibrary.resetUsage() });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Checks which Pages really have an avatar (opens each Page with the Via's cookie). SSE stream.
+app.post('/api/avatars/check-stream', async (req, res) => {
+  const { cookieString = '', proxyUrl = '', pageIds = [] } = req.body || {};
+  if (!/c_user=/.test(String(cookieString))) {
+    return res.status(400).json({ success: false, error: 'Via này chưa có cookie Facebook hợp lệ' });
+  }
+  const ids = [...new Set((Array.isArray(pageIds) ? pageIds : []).map(String).filter((id) => /^[0-9]+$/.test(id)))];
+  if (ids.length === 0) return res.status(400).json({ success: false, error: 'Không có trang nào để kiểm tra' });
+  if (ids.length > 1000) return res.status(400).json({ success: false, error: 'Mỗi lần kiểm tra tối đa 1000 trang' });
+  if (isEmergencyStopped()) {
+    return res.status(403).json({ success: false, error: 'Hệ thống đang ở chế độ DỪNG KHẨN CẤP' });
+  }
+  if (activeAvatarJob) {
+    return res.status(409).json({ success: false, error: 'Đang có tác vụ avatar khác chạy, hãy đợi hoặc bấm Dừng' });
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  const sendEvent = (evt) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(evt)}\n\n`);
+  };
+  let isCancelled = false;
+  activeAvatarJob = { cancel: () => (isCancelled = true) };
+  res.on('close', () => (isCancelled = true));
+  try {
+    sendEvent({ type: 'INIT', total: ids.length });
+    const stats = await avatarTool.checkPageAvatars(
+      cookieString,
+      ids,
+      { proxyUrl: proxyUrl || '', shouldStop: () => isCancelled || isEmergencyStopped() },
+      (r) => sendEvent({ type: 'PAGE_RESULT', ...r })
+    );
+    sendEvent({ type: 'DONE', ...stats });
+  } catch (err) {
+    console.error('[API /avatars/check-stream] ❌', err.message);
+    sendEvent({ type: 'ERROR', error: err.message });
+  } finally {
+    activeAvatarJob = null;
+    res.end();
+  }
+});
+
+// AI avatar generation (OpenAI). The key stays on the server; the client only learns whether it is set.
+app.get('/api/avatars/ai/status', (req, res) => {
+  const { configured, model, themes } = avatarTool.getAiAvatarConfig();
+  return res.json({ success: true, configured, model, themes });
+});
+
+// Generates ONE avatar per call (the client loops, so each picture can be previewed / regenerated)
+let aiAvatarRunning = 0;
+const AI_AVATAR_MAX_PARALLEL = 3;
+app.post('/api/avatars/ai/generate', async (req, res) => {
+  if (!(await checkLicenseOrReject(req, res))) return;
+  const { theme = 'WOMEN_PORTRAIT', customPrompt = '', pageName = '' } = req.body || {};
+  if (isEmergencyStopped()) {
+    return res.status(403).json({ success: false, error: 'Hệ thống đang ở chế độ DỪNG KHẨN CẤP' });
+  }
+  if (aiAvatarRunning >= AI_AVATAR_MAX_PARALLEL) {
+    return res.status(429).json({ success: false, error: 'Đang tạo nhiều ảnh cùng lúc, hãy đợi một chút' });
+  }
+  aiAvatarRunning++;
+  try {
+    const image = await avatarTool.generateAiAvatar({ theme, customPrompt, pageName });
+    return res.json({ success: true, image });
+  } catch (err) {
+    console.error('[API /avatars/ai/generate] ❌', err.message);
+    return res.status(400).json({ success: false, error: err.message });
+  } finally {
+    aiAvatarRunning--;
+  }
+});
+
+// Change the Avatar of one or more Fanpages, streaming progress via Server-Sent Events
+app.post('/api/avatars/update-stream', async (req, res) => {
+  if (!(await checkLicenseOrReject(req, res))) return;
+
+  const {
+    cookieString = '',
+    proxyUrl = '',
+    pages = [],
+    presetCategory = 'RANDOM_MIX',
+    customImages = [],
+    delaySeconds = 4,
+  } = req.body || {};
+
+  // Validate before opening the stream so the client gets a plain JSON error
+  if (!/c_user=/.test(String(cookieString))) {
+    return res.status(400).json({ success: false, error: 'Via này chưa có cookie Facebook hợp lệ' });
+  }
+  const isImageData = (img) => typeof img === 'string' && /^data:image\/(png|jpe?g|webp);base64,/.test(img);
+  const imageBytes = (img) => Math.floor((img.length - img.indexOf(',') - 1) * 0.75);
+  const cleanPages = (Array.isArray(pages) ? pages : [])
+    .map((p) => ({
+      id: String(p?.id || '').trim(),
+      name: String(p?.name || ''),
+      // Optional image just for this page (AI avatars)
+      ...(isImageData(p?.image) ? { image: p.image } : {}),
+      // Or an image from the library ("Kho ảnh")
+      ...(p?.libraryImageId ? { libraryImageId: String(p.libraryImageId) } : {}),
+    }))
+    .filter((p) => /^[0-9]+$/.test(p.id));
+  // Library images become local file paths; remember which image each page got to mark it used on success
+  const libraryByPage = {};
+  for (const p of cleanPages) {
+    if (!p.libraryImageId) continue;
+    const file = avatarLibrary.resolveImagePath(p.libraryImageId);
+    if (!file) {
+      return res.status(400).json({ success: false, error: 'Có ảnh trong kho đã bị xoá, hãy mở lại cửa sổ đổi avatar' });
+    }
+    libraryByPage[p.id] = p.libraryImageId;
+    p.image = file;
+    delete p.libraryImageId;
+  }
+  if (cleanPages.length === 0) {
+    return res.status(400).json({ success: false, error: 'Chưa chọn Fanpage nào để đổi avatar' });
+  }
+  if (cleanPages.some((p) => p.image && imageBytes(p.image) > AVATAR_MAX_IMAGE_BYTES)) {
+    return res.status(400).json({ success: false, error: 'Mỗi ảnh tối đa 5MB' });
+  }
+  if (cleanPages.length > AVATAR_MAX_PAGES_PER_RUN) {
+    return res
+      .status(400)
+      .json({ success: false, error: `Mỗi lần chỉ đổi tối đa ${AVATAR_MAX_PAGES_PER_RUN} Fanpage` });
+  }
+  const images = (Array.isArray(customImages) ? customImages : []).filter(
+    (img) => typeof img === 'string' && /^data:image\/(png|jpe?g|webp);base64,/.test(img)
+  );
+  if (images.some((img) => Math.floor((img.length - img.indexOf(',') - 1) * 0.75) > AVATAR_MAX_IMAGE_BYTES)) {
+    return res.status(400).json({ success: false, error: 'Mỗi ảnh tối đa 5MB' });
+  }
+  if (isEmergencyStopped()) {
+    return res.status(403).json({ success: false, error: 'Hệ thống đang ở chế độ DỪNG KHẨN CẤP' });
+  }
+  if (activeAvatarJob) {
+    return res.status(409).json({ success: false, error: 'Đang có tác vụ đổi avatar khác chạy, hãy đợi hoặc bấm Dừng' });
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  const sendEvent = (evt) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(evt)}\n\n`);
+  };
+
+  let isCancelled = false;
+  const job = {
+    cancel: () => {
+      if (isCancelled) return;
+      isCancelled = true;
+      sendEvent({ type: 'STOPPING', message: 'Đang dừng sau Fanpage hiện tại...' });
+    },
+  };
+  activeAvatarJob = job;
+  res.on('close', () => {
+    isCancelled = true;
+  });
+
+  try {
+    sendEvent({ type: 'INIT', total: cleanPages.length });
+    const result = await avatarTool.bulkUpdateFanpageAvatars(
+      cookieString,
+      cleanPages,
+      {
+        presetCategory,
+        customImages: images,
+        delaySeconds: Math.min(60, Math.max(1, Number(delaySeconds) || 4)),
+        proxyUrl: proxyUrl || '',
+        shouldStop: () => isCancelled || isEmergencyStopped(),
+      },
+      (evt) => {
+        if (evt?.type === 'PAGE_FINISH' && evt.status === 'SUCCESS' && libraryByPage[String(evt.pageId)]) {
+          avatarLibrary.markUsed(libraryByPage[String(evt.pageId)], evt.pageId);
+        }
+        sendEvent(evt);
+      }
+    );
+    sendEvent({
+      type: 'DONE',
+      stopped: isCancelled,
+      total: result.total,
+      updatedCount: result.updatedCount,
+      details: result.details,
+    });
+  } catch (err) {
+    console.error('[API /avatars/update-stream] ❌', err.message);
+    sendEvent({ type: 'ERROR', error: err.message });
+  } finally {
+    if (activeAvatarJob === job) activeAvatarJob = null;
+    res.end();
+  }
+});
+
+// Change the profile picture of the Via itself. Same SSE events as /update-stream (one "page" = the Via)
+app.post('/api/avatars/update-via-stream', async (req, res) => {
+  if (!(await checkLicenseOrReject(req, res))) return;
+
+  const { cookieString = '', proxyUrl = '', viaName = '', presetCategory = 'RANDOM_MIX', customImages = [] } =
+    req.body || {};
+  const uid = (String(cookieString).match(/(?:^|;\s*)c_user=([^;]+)/) || [])[1] || '';
+  if (!/^[0-9]+$/.test(uid)) {
+    return res.status(400).json({ success: false, error: 'Via này chưa có cookie Facebook hợp lệ' });
+  }
+  const image = (Array.isArray(customImages) ? customImages : []).find(
+    (img) => typeof img === 'string' && /^data:image\/(png|jpe?g|webp);base64,/.test(img)
+  );
+  if (image && Math.floor((image.length - image.indexOf(',') - 1) * 0.75) > AVATAR_MAX_IMAGE_BYTES) {
+    return res.status(400).json({ success: false, error: 'Mỗi ảnh tối đa 5MB' });
+  }
+  if (isEmergencyStopped()) {
+    return res.status(403).json({ success: false, error: 'Hệ thống đang ở chế độ DỪNG KHẨN CẤP' });
+  }
+  if (activeAvatarJob) {
+    return res.status(409).json({ success: false, error: 'Đang có tác vụ đổi avatar khác chạy, hãy đợi hoặc bấm Dừng' });
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  const sendEvent = (evt) => {
+    if (!res.writableEnded) res.write(`data: ${JSON.stringify(evt)}\n\n`);
+  };
+
+  let isCancelled = false;
+  const job = {
+    cancel: () => {
+      isCancelled = true;
+      sendEvent({ type: 'STOPPING', message: 'Đang dừng...' });
+    },
+  };
+  activeAvatarJob = job;
+  res.on('close', () => {
+    isCancelled = true;
+  });
+
+  const pageName = viaName || `Via ${uid}`;
+  let ok = false;
+  try {
+    sendEvent({ type: 'INIT', total: 1 });
+    sendEvent({ type: 'PAGE_START', index: 1, total: 1, pageId: uid, pageName, status: 'RUNNING' });
+    await avatarTool.updateViaProfileAvatar(cookieString, {
+      image,
+      presetCategory,
+      proxyUrl,
+      shouldStop: () => isCancelled || isEmergencyStopped(),
+    });
+    ok = true;
+    sendEvent({ type: 'PAGE_FINISH', index: 1, total: 1, pageId: uid, pageName, status: 'SUCCESS' });
+  } catch (err) {
+    console.error('[API /avatars/update-via-stream] ❌', err.message);
+    sendEvent({ type: 'PAGE_FINISH', index: 1, total: 1, pageId: uid, pageName, status: 'ERROR', error: err.message });
+  } finally {
+    sendEvent({ type: 'DONE', stopped: isCancelled, total: 1, updatedCount: ok ? 1 : 0 });
+    if (activeAvatarJob === job) activeAvatarJob = null;
+    res.end();
   }
 });
 
@@ -5959,6 +6340,25 @@ app.post('/api/buff-check-pages-health', async (req, res) => {
     });
 
     return res.json({ success: true, results });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Vias confirmed EXPIRED/CHECKPOINT, polled by CookieAlertManager. A UID with several rows only counts as dead
+// when none of its rows still has a usable cookie. Never returns the cookie itself.
+app.get('/api/buff-vias/alerts', async (req, res) => {
+  try {
+    const isDead = (v) => v.tokenStatus === 'EXPIRED' || v.tokenStatus === 'CHECKPOINT';
+    const vias = await db.getLiveVias({ includeDead: true });
+    const liveUids = new Set(vias.filter((v) => !isDead(v)).map((v) => v.uid));
+    const deadByUid = new Map();
+    for (const v of vias) {
+      if (!isDead(v) || liveUids.has(v.uid) || deadByUid.has(v.uid)) continue;
+      deadByUid.set(v.uid, { id: v.id, uid: v.uid, viaName: v.viaName, tokenStatus: v.tokenStatus, proxyUrl: v.proxyUrl });
+    }
+    const deadVias = [...deadByUid.values()];
+    return res.json({ success: true, deadVias, totalDeadCount: deadVias.length });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }

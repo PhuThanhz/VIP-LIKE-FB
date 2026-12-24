@@ -14,8 +14,11 @@ import {
   Modal,
   Avatar,
   Segmented,
+  Dropdown,
   Tabs,
   Typography,
+  Checkbox,
+  Image,
 } from 'antd';
 import {
   KeyOutlined,
@@ -33,6 +36,9 @@ import {
   SafetyCertificateOutlined,
   LinkOutlined,
   SyncOutlined,
+  RobotOutlined,
+  DownOutlined,
+  StopOutlined,
   RocketOutlined,
   FacebookFilled,
   CrownOutlined,
@@ -42,10 +48,13 @@ import {
   FileTextOutlined,
   InfoCircleOutlined,
   ExclamationCircleOutlined,
+  CameraOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import api from '../config/axios';
+import api, { API_BASE_URL } from '../config/axios';
+import { HWID_KEY, getToken } from '../auth/session';
 const AddViaWizardModal = lazy(() => import('../components/via/AddViaWizardModal'));
+const ChangeAvatarModal = lazy(() => import('../components/via/ChangeAvatarModal'));
 import {
   parseFacebookCookie,
   extractUidFromCookie as extractUidHelper,
@@ -190,17 +199,29 @@ function useIncrementalList<T>(items: T[], resetKey: string, step = DRAWER_PAGE_
   };
 }
 
+// Public picture of a profile/Page. Facebook now serves the grey silhouette here for most Pages,
+// so a real picture URL read through a logged-in Via (`realUrl`, from /avatars/cache) is preferred.
+function fbGraphAvatarUrl(id: string, size = 'type=normal', version?: number) {
+  return `https://graph.facebook.com/${id}/picture?${size}${version ? `&t=${version}` : ''}`;
+}
+
 // Lazy-loaded Facebook avatar: the browser only loads it when scrolled into view
-function fbAvatarSrc(id?: string) {
+// `version` busts the browser cache after the avatar was just changed
+function fbAvatarSrc(id?: string, version?: number, realUrl?: string) {
   if (!id || !/^[0-9]+$/.test(id)) return undefined;
+  const graphUrl = fbGraphAvatarUrl(id, 'type=normal', version);
   return (
     <img
-      src={`https://graph.facebook.com/${id}/picture?type=normal`}
+      key={`${version || 0}_${realUrl || ''}`}
+      src={realUrl || graphUrl}
       loading="lazy"
       decoding="async"
       alt=""
+      referrerPolicy="no-referrer"
       onError={(e) => {
-        e.currentTarget.style.visibility = 'hidden';
+        // fbcdn links expire after a while: fall back to the public picture
+        if (realUrl && e.currentTarget.src !== graphUrl) e.currentTarget.src = graphUrl;
+        else e.currentTarget.style.visibility = 'hidden';
       }}
     />
   );
@@ -1160,13 +1181,236 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
 
   // Scanned Fanpages of the Via selected in the Drawer
   const currentScannedPages = activeDrawerVia?.scannedPages ?? EMPTY_PAGES;
+  const drawerViaHasCookie = /c_user=/.test(activeDrawerVia?.cookieString || '');
+
+  // Fanpage avatar change: selection in the drawer, pages sent to the modal, cache-busting versions
+  const [avatarSelectedIds, setAvatarSelectedIds] = useState<Set<string>>(() => new Set());
+  const [avatarModalPages, setAvatarModalPages] = useState<FanpageItem[] | null>(null);
+  const [avatarVersions, setAvatarVersions] = useState<Record<string, number>>({});
+  const [avatarPreviewId, setAvatarPreviewId] = useState<string | null>(null);
+  const [viaAvatarTarget, setViaAvatarTarget] = useState<MotherViaAccount | null>(null);
+  // Real profile-picture URLs (id -> fbcdn URL) read through a logged-in Via
+  const [realAvatars, setRealAvatars] = useState<Record<string, string>>({});
+  // Pages a scan found WITHOUT a real avatar (grey silhouette)
+  const [missingAvatarIds, setMissingAvatarIds] = useState<Set<string>>(() => new Set());
+  const [scanningAvatars, setScanningAvatars] = useState(false);
+  const [avatarModalSource, setAvatarModalSource] = useState<'upload' | 'ai'>('upload');
+  const loadRealAvatars = () =>
+    api
+      .get('/avatars/cache')
+      .then((res) => {
+        if (!res.data?.success) return;
+        setRealAvatars(res.data.avatars || {});
+        setMissingAvatarIds(new Set<string>(res.data.missing || []));
+      })
+      .catch(() => {});
+  useEffect(() => {
+    loadRealAvatars();
+  }, []);
+  // Per-page avatar check: opens every Page with the Via's cookie and reads its real picture
+  const [avatarCheck, setAvatarCheck] = useState<{ done: number; total: number; has: number; missing: number; unknown: number } | null>(null);
+  const avatarCheckAbort = useRef<AbortController | null>(null);
+  const checkAvatars = async (
+    pageIds: string[],
+    via: MotherViaAccount | null = activeDrawerVia,
+    quiet = false
+  ): Promise<{ ok: boolean; stopped?: boolean; error?: string; has?: number; missing?: number; unknown?: number }> => {
+    if (!via || pageIds.length === 0) return { ok: true, has: 0, missing: 0, unknown: 0 };
+    let outcome: { ok: boolean; stopped?: boolean; error?: string; has?: number; missing?: number; unknown?: number } = {
+      ok: false,
+      error: 'Mất kết nối với máy chủ trước khi xong',
+    };
+    setScanningAvatars(true);
+    setAvatarCheck({ done: 0, total: pageIds.length, has: 0, missing: 0, unknown: 0 });
+    const controller = new AbortController();
+    avatarCheckAbort.current = controller;
+    try {
+      const token = getToken();
+      const hwid = localStorage.getItem(HWID_KEY);
+      const response = await fetch(`${API_BASE_URL}/avatars/check-stream`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(hwid ? { 'X-Hardware-HWID': hwid } : {}),
+        },
+        body: JSON.stringify({ cookieString: via.cookieString, proxyUrl: via.proxyUrl || '', pageIds }),
+        signal: controller.signal,
+      });
+      if (!response.ok || !response.body) {
+        let errText = `Lỗi máy chủ (${response.status})`;
+        try {
+          const j = await response.json();
+          if (j?.error) errText = j.error;
+        } catch (_) {}
+        throw new Error(errText);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split('\n\n');
+        buffer = chunks.pop() || '';
+        for (const chunk of chunks) {
+          const raw = chunk.match(/^data:\s*(.*)$/m)?.[1];
+          if (!raw) continue;
+          let evt: any;
+          try {
+            evt = JSON.parse(raw);
+          } catch {
+            continue;
+          }
+          if (evt.type === 'PAGE_RESULT') {
+            const id = String(evt.pageId);
+            if (evt.state === 'has' && evt.avatarUrl) {
+              setRealAvatars((prev) => ({ ...prev, [id]: evt.avatarUrl }));
+            } else if (evt.state === 'missing') {
+              setRealAvatars((prev) => {
+                if (!(id in prev)) return prev;
+                const next = { ...prev };
+                delete next[id];
+                return next;
+              });
+            }
+            if (evt.state !== 'unknown') {
+              setMissingAvatarIds((prev) => {
+                const next = new Set(prev);
+                if (evt.state === 'missing') next.add(id);
+                else next.delete(id);
+                return next;
+              });
+            }
+            setAvatarCheck((prev) =>
+              prev ? { ...prev, done: prev.done + 1, [evt.state]: (prev as any)[evt.state] + 1 } : prev
+            );
+          } else if (evt.type === 'ERROR') {
+            throw new Error(evt.error || 'Kiểm tra avatar thất bại');
+          } else if (evt.type === 'DONE') {
+            outcome = { ok: true, stopped: Boolean(evt.stopped), has: evt.has, missing: evt.missing, unknown: evt.unknown };
+            if (!quiet) {
+              const msg = `Đã kiểm tra ${evt.checked} trang: ${evt.has} có avatar, ${evt.missing} chưa có${
+                evt.unknown ? `, ${evt.unknown} không đọc được` : ''
+              }`;
+              if (evt.stopped) message.info(`Đã dừng. ${msg}`);
+              else message.success(msg);
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      const stopped = err?.name === 'AbortError';
+      outcome = { ok: false, stopped, error: err?.message || 'Kiểm tra avatar thất bại' };
+      if (!stopped && !quiet) message.error(outcome.error);
+    } finally {
+      avatarCheckAbort.current = null;
+      setScanningAvatars(false);
+    }
+    return outcome;
+  };
+
+  // "Kiểm tra avatar toàn bộ": every Via with a cookie, one Via at a time (never two Facebook sessions at once)
+  const [globalAvatarCheck, setGlobalAvatarCheck] = useState<{ viaIndex: number; viaTotal: number; viaName: string } | null>(
+    null
+  );
+  const globalCheckCancel = useRef(false);
+  const runGlobalAvatarCheck = async (onlyUnchecked: boolean) => {
+    const vias = motherVias.filter((v) => /c_user=/.test(v.cookieString || '') && (v.scannedPages?.length || 0) > 0);
+    if (vias.length === 0) {
+      message.warning('Không có Via nào vừa có cookie vừa có Fanpage đã quét');
+      return;
+    }
+    globalCheckCancel.current = false;
+    const seen = new Set<string>(); // a Page shared by several Vias is checked once
+    const summary = { has: 0, missing: 0, unknown: 0, pages: 0 };
+    const failed: string[] = [];
+    try {
+      for (let i = 0; i < vias.length && !globalCheckCancel.current; i++) {
+        const via = vias[i];
+        const ids = via.scannedPages
+          .map((p) => p.id)
+          .filter((id) => !seen.has(id) && (!onlyUnchecked || avatarStateOf(id) === 'unchecked'));
+        ids.forEach((id) => seen.add(id));
+        setGlobalAvatarCheck({ viaIndex: i + 1, viaTotal: vias.length, viaName: via.pageName || via.uid });
+        if (ids.length === 0) continue;
+        const r = await checkAvatars(ids, via, true);
+        summary.pages += ids.length;
+        summary.has += r.has || 0;
+        summary.missing += r.missing || 0;
+        summary.unknown += r.unknown || 0;
+        if (r.stopped) break;
+        if (!r.ok) failed.push(`${via.pageName || via.uid}: ${r.error}`);
+      }
+    } finally {
+      setGlobalAvatarCheck(null);
+    }
+    const head = globalCheckCancel.current ? 'Đã dừng kiểm tra avatar toàn bộ.' : 'Đã kiểm tra avatar toàn bộ.';
+    const body = `${summary.has} trang có avatar, ${summary.missing} trang chưa có${
+      summary.unknown ? `, ${summary.unknown} không đọc được` : ''
+    }`;
+    Modal.info({
+      title: head,
+      content: (
+        <div className="space-y-2 text-sm">
+          <div>{body}</div>
+          {failed.length > 0 && (
+            <div className="text-rose-300 text-xs space-y-1">
+              <div>Via bị bỏ qua vì lỗi:</div>
+              {failed.map((f) => (
+                <div key={f}>• {f}</div>
+              ))}
+            </div>
+          )}
+          <div className="text-xs text-slate-400">Mở "Quản lý" từng Via và lọc "Chưa có" để đổi avatar cho các trang còn thiếu.</div>
+        </div>
+      ),
+    });
+  };
+  const stopGlobalAvatarCheck = () => {
+    globalCheckCancel.current = true;
+    stopAvatarCheck();
+  };
+  const stopAvatarCheck = async () => {
+    try {
+      await api.post('/avatars/stop');
+    } catch (_) {
+      avatarCheckAbort.current?.abort();
+    }
+  };
+  // Avatar state of a page: has / missing / unchecked
+  const avatarStateOf = (id: string): 'has' | 'missing' | 'unchecked' =>
+    realAvatars[id] ? 'has' : missingAvatarIds.has(id) ? 'missing' : 'unchecked';
+  const [avatarFilter, setAvatarFilter] = useState<'all' | 'has' | 'missing' | 'unchecked'>('all');
+  useEffect(() => {
+    setAvatarSelectedIds(new Set());
+  }, [activeDrawerVia?.uid]);
+  const drawerMissingPages = useMemo(
+    () => currentScannedPages.filter((p) => missingAvatarIds.has(p.id) && !realAvatars[p.id]),
+    [currentScannedPages, missingAvatarIds, realAvatars]
+  );
+  const toggleAvatarSelected = (id: string, checked: boolean) =>
+    setAvatarSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const avatarCounts = useMemo(() => {
+    const c = { has: 0, missing: 0, unchecked: 0 };
+    for (const p of currentScannedPages) c[realAvatars[p.id] ? 'has' : missingAvatarIds.has(p.id) ? 'missing' : 'unchecked']++;
+    return c;
+  }, [currentScannedPages, realAvatars, missingAvatarIds]);
   const filteredScannedPages = useMemo(() => {
-    if (!deferredPageQuery.trim()) return currentScannedPages;
     const q = deferredPageQuery.toLowerCase().trim();
-    return currentScannedPages.filter(
-      (p) => (p.name || '').toLowerCase().includes(q) || p.id.includes(q)
-    );
-  }, [currentScannedPages, deferredPageQuery]);
+    return currentScannedPages.filter((p) => {
+      if (q && !((p.name || '').toLowerCase().includes(q) || p.id.includes(q))) return false;
+      if (avatarFilter === 'all') return true;
+      const st = realAvatars[p.id] ? 'has' : missingAvatarIds.has(p.id) ? 'missing' : 'unchecked';
+      return st === avatarFilter;
+    });
+  }, [currentScannedPages, deferredPageQuery, avatarFilter, realAvatars, missingAvatarIds]);
 
   // DB Pages / Groups of the selected Via
   const currentDbPages = activeDrawerVia?.dbPages ?? EMPTY_CHILDREN;
@@ -1210,8 +1454,9 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
   }, [currentScannedPages, currentDbPages]);
 
   // Latest handlers for the table buttons, so columns don't need to be recreated on every render
-  const rowHandlersRef = useRef({ handleScanPagesForVia, handleTestViaProxy, handleTestViaLive, handleDeleteVia, handleOpenUpdateCookieModal });
-  rowHandlersRef.current = { handleScanPagesForVia, handleTestViaProxy, handleTestViaLive, handleDeleteVia, handleOpenUpdateCookieModal };
+  const openViaAvatarModal = (via: MotherViaAccount) => setViaAvatarTarget(via);
+  const rowHandlersRef = useRef({ handleScanPagesForVia, handleTestViaProxy, handleTestViaLive, handleDeleteVia, handleOpenUpdateCookieModal, openViaAvatarModal });
+  rowHandlersRef.current = { handleScanPagesForVia, handleTestViaProxy, handleTestViaLive, handleDeleteVia, handleOpenUpdateCookieModal, openViaAvatarModal };
 
   const viaColumns = useMemo<ColumnsType<MotherViaAccount>>(
     () => [
@@ -1224,7 +1469,7 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
         return (
           <div className="flex items-center gap-3 py-0.5 min-w-0">
             <Avatar
-              src={fbAvatarSrc(uid)}
+              src={fbAvatarSrc(uid, avatarVersions[uid], realAvatars[uid])}
               icon={<UserOutlined />}
               size={40}
               className="shrink-0 bg-slate-800 border border-slate-700"
@@ -1391,9 +1636,19 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
         title: '',
         key: 'actions',
         align: 'right',
-        width: 135,
+        width: 170,
         render: (_: any, record: MotherViaAccount) => (
           <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+            <Tooltip title={/c_user=/.test(record.cookieString || '') ? 'Đổi avatar nick Via' : 'Via chưa có cookie'}>
+              <Button
+                size="small"
+                type="text"
+                icon={<CameraOutlined />}
+                disabled={!/c_user=/.test(record.cookieString || '')}
+                onClick={() => rowHandlersRef.current.openViaAvatarModal(record)}
+                aria-label="Đổi avatar nick Via"
+              />
+            </Tooltip>
             <Button size="small" onClick={() => rowHandlersRef.current.handleOpenUpdateCookieModal(record)}>
               Đổi Cookie
             </Button>
@@ -1419,7 +1674,7 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
         ),
       },
     ],
-    [scanningUids, testingCookieIds, testingProxyVias, viaProxyHealthMap]
+    [scanningUids, testingCookieIds, testingProxyVias, viaProxyHealthMap, avatarVersions, realAvatars]
   );
 
   return (
@@ -1457,6 +1712,54 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
             >
               Kiểm tra Cookie
             </Button>
+            {globalAvatarCheck ? (
+              <Button
+                type="text"
+                danger
+                icon={<StopOutlined />}
+                onClick={stopGlobalAvatarCheck}
+                title="Dừng kiểm tra avatar toàn bộ"
+              >
+                Via {globalAvatarCheck.viaIndex}/{globalAvatarCheck.viaTotal}
+                {avatarCheck ? ` · trang ${avatarCheck.done}/${avatarCheck.total}` : ''} · Dừng
+              </Button>
+            ) : (
+              <Dropdown
+                trigger={['click']}
+                disabled={scanningAvatars}
+                menu={{
+                  items: [
+                    { key: 'unchecked', label: 'Chỉ trang chưa kiểm tra' },
+                    { key: 'all', label: 'Kiểm tra lại tất cả trang' },
+                  ],
+                  onClick: ({ key }) => {
+                    const vias = motherVias.filter(
+                      (v) => /c_user=/.test(v.cookieString || '') && (v.scannedPages?.length || 0) > 0
+                    );
+                    const total = new Set(vias.flatMap((v) => v.scannedPages.map((p) => p.id))).size;
+                    Modal.confirm({
+                      title: 'Kiểm tra avatar toàn bộ?',
+                      content: `Sẽ mở lần lượt ${vias.length} Via có cookie (khoảng ${total} trang, ${
+                        key === 'unchecked' ? 'bỏ qua trang đã kiểm tra' : 'kiểm tra lại cả trang đã kiểm tra'
+                      }). Mỗi lúc chỉ một Via, khoảng 2 giây mỗi trang. Có thể bấm Dừng bất cứ lúc nào.`,
+                      okText: 'Bắt đầu',
+                      cancelText: 'Hủy',
+                      onOk: () => {
+                        runGlobalAvatarCheck(key === 'unchecked');
+                      },
+                    });
+                  },
+                }}
+              >
+                <Button
+                  type="text"
+                  icon={<CameraOutlined className="text-violet-300" />}
+                  title="Mở từng Fanpage bằng cookie Via để xem trang nào đã có avatar"
+                >
+                  Kiểm tra avatar
+                </Button>
+              </Dropdown>
+            )}
             <Button
               type="text"
               icon={<GlobalOutlined className="text-sky-300" />}
@@ -1594,6 +1897,71 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
         </Suspense>
       )}
 
+      {/* Full-size preview of a Fanpage's current avatar */}
+      {avatarPreviewId && (
+        <Image
+          style={{ display: 'none' }}
+          src={
+            realAvatars[avatarPreviewId] ||
+            fbGraphAvatarUrl(avatarPreviewId, 'width=720&height=720', avatarVersions[avatarPreviewId])
+          }
+          preview={{ visible: true, onVisibleChange: (v) => !v && setAvatarPreviewId(null) }}
+        />
+      )}
+
+      {/* Via (personal profile) avatar change */}
+      {viaAvatarTarget && (
+        <Suspense fallback={null}>
+          <ChangeAvatarModal
+            open
+            mode="via"
+            via={viaAvatarTarget}
+            pages={[{ id: viaAvatarTarget.uid, name: viaAvatarTarget.pageName }]}
+            avatarVersions={avatarVersions}
+            realAvatars={realAvatars}
+            onClose={() => setViaAvatarTarget(null)}
+            onDone={(ids) => {
+              const now = Date.now();
+              setAvatarVersions((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, now])) }));
+              loadRealAvatars();
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Fanpage avatar change */}
+      {avatarModalPages && (
+        <Suspense fallback={null}>
+          <ChangeAvatarModal
+            open
+            via={activeDrawerVia}
+            pages={avatarModalPages}
+            avatarVersions={avatarVersions}
+            realAvatars={realAvatars}
+            initialSource={avatarModalSource}
+            onClose={() => {
+              setAvatarModalPages(null);
+              setAvatarModalSource('upload');
+            }}
+            onDone={(ids) => {
+              const now = Date.now();
+              setAvatarVersions((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, now])) }));
+              loadRealAvatars();
+              setMissingAvatarIds((prev) => {
+                const next = new Set(prev);
+                ids.forEach((id) => next.delete(id));
+                return next;
+              });
+              setAvatarSelectedIds((prev) => {
+                const next = new Set(prev);
+                ids.forEach((id) => next.delete(id));
+                return next;
+              });
+            }}
+          />
+        </Suspense>
+      )}
+
       {/* 3. PARENT VIA TABLE & THEIR FANPAGES */}
       <div className="app-surface p-5 space-y-4 rounded-2xl shadow-xl">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
@@ -1709,12 +2077,15 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
             {/* Parent Via summary card */}
             <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <Avatar
-                  src={fbAvatarSrc(activeDrawerVia.uid)}
-                  icon={<UserOutlined />}
-                  size={42}
-                  className="bg-slate-800 border border-slate-700 shrink-0"
-                />
+                <Tooltip title="Bấm để xem avatar hiện tại">
+                  <Avatar
+                    src={fbAvatarSrc(activeDrawerVia.uid, avatarVersions[activeDrawerVia.uid], realAvatars[activeDrawerVia.uid])}
+                    icon={<UserOutlined />}
+                    size={42}
+                    onClick={() => setAvatarPreviewId(activeDrawerVia.uid)}
+                    className="bg-slate-800 border border-slate-700 shrink-0 cursor-zoom-in"
+                  />
+                </Tooltip>
                 <div className="min-w-0">
                   <div className="font-bold text-white text-sm truncate flex items-center gap-2">
                     <span>{activeDrawerVia.pageName}</span>
@@ -1739,6 +2110,17 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
               </div>
 
               <div className="flex items-center gap-2">
+                <Tooltip title={drawerViaHasCookie ? '' : 'Via chưa có cookie'}>
+                  <Button
+                    size="small"
+                    icon={<CameraOutlined />}
+                    disabled={!drawerViaHasCookie}
+                    onClick={() => setViaAvatarTarget(activeDrawerVia)}
+                    className="text-xs rounded-lg"
+                  >
+                    Đổi avatar Via
+                  </Button>
+                </Tooltip>
                 <Button
                   size="small"
                   type="primary"
@@ -1936,6 +2318,135 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
                   ),
                   children: (
                     <div className="space-y-2 mt-2">
+                      {currentScannedPages.length > 0 && (
+                        <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
+                          <Segmented
+                            size="small"
+                            value={avatarFilter}
+                            onChange={(v) => setAvatarFilter(v as typeof avatarFilter)}
+                            options={[
+                              { label: `Tất cả (${currentScannedPages.length})`, value: 'all' },
+                              { label: `Có avatar (${avatarCounts.has})`, value: 'has' },
+                              { label: `Chưa có (${avatarCounts.missing})`, value: 'missing' },
+                              { label: `Chưa kiểm tra (${avatarCounts.unchecked})`, value: 'unchecked' },
+                            ]}
+                          />
+                          {scanningAvatars && avatarCheck ? (
+                            <div className="flex items-center gap-2 text-xs text-slate-300">
+                              <SyncOutlined spin className="text-sky-300" />
+                              <span className="tabular-nums">
+                                Đang kiểm tra {avatarCheck.done}/{avatarCheck.total}
+                              </span>
+                              <Button size="small" danger onClick={stopAvatarCheck} className="rounded-lg text-xs">
+                                Dừng
+                              </Button>
+                            </div>
+                          ) : (
+                            <Tooltip
+                              title={
+                                drawerViaHasCookie
+                                  ? 'Mở từng trang bằng cookie Via để xem trang nào đã có avatar (khoảng 2 giây mỗi trang)'
+                                  : 'Via chưa có cookie'
+                              }
+                            >
+                              <Dropdown
+                                disabled={!drawerViaHasCookie}
+                                trigger={['click']}
+                                menu={{
+                                  items: [
+                                    {
+                                      key: 'unchecked',
+                                      label: `Trang chưa kiểm tra (${avatarCounts.unchecked})`,
+                                      disabled: avatarCounts.unchecked === 0,
+                                    },
+                                    {
+                                      key: 'selected',
+                                      label: `Trang đang chọn (${avatarSelectedIds.size})`,
+                                      disabled: avatarSelectedIds.size === 0,
+                                    },
+                                    { key: 'all', label: `Kiểm tra lại tất cả (${currentScannedPages.length})` },
+                                  ],
+                                  onClick: ({ key }) => {
+                                    const ids =
+                                      key === 'selected'
+                                        ? currentScannedPages.filter((p) => avatarSelectedIds.has(p.id)).map((p) => p.id)
+                                        : key === 'unchecked'
+                                        ? currentScannedPages.filter((p) => avatarStateOf(p.id) === 'unchecked').map((p) => p.id)
+                                        : currentScannedPages.map((p) => p.id);
+                                    checkAvatars(ids);
+                                  },
+                                }}
+                              >
+                                <Button size="small" icon={<SyncOutlined />} className="rounded-lg text-xs">
+                                  Kiểm tra avatar <DownOutlined className="text-[10px]" />
+                                </Button>
+                              </Dropdown>
+                            </Tooltip>
+                          )}
+                        </div>
+                      )}
+                      {filteredScannedPages.length > 0 && (
+                        <div className="flex items-center justify-between gap-2 px-1">
+                          <Checkbox
+                            checked={filteredScannedPages.every((p) => avatarSelectedIds.has(p.id))}
+                            indeterminate={
+                              filteredScannedPages.some((p) => avatarSelectedIds.has(p.id)) &&
+                              !filteredScannedPages.every((p) => avatarSelectedIds.has(p.id))
+                            }
+                            onChange={(e) =>
+                              setAvatarSelectedIds((prev) => {
+                                const next = new Set(prev);
+                                for (const p of filteredScannedPages) {
+                                  if (e.target.checked) next.add(p.id);
+                                  else next.delete(p.id);
+                                }
+                                return next;
+                              })
+                            }
+                            className="text-xs text-slate-300"
+                          >
+                            Chọn tất cả{deferredPageQuery.trim() ? ' (đang lọc)' : ''}
+                          </Checkbox>
+                          <div className="flex items-center gap-2">
+                          <Tooltip
+                            title={
+                              !drawerViaHasCookie
+                                ? 'Via chưa có cookie'
+                                : drawerMissingPages.length === 0
+                                ? 'Chưa thấy trang nào thiếu avatar, bấm "Kiểm tra avatar" trước'
+                                : 'Tạo ảnh bằng ChatGPT cho các trang đang là hình xám, rồi tải lên'
+                            }
+                          >
+                            <Button
+                              size="small"
+                              icon={<RobotOutlined />}
+                              disabled={!drawerViaHasCookie || drawerMissingPages.length === 0}
+                              onClick={() => {
+                                setAvatarModalSource('ai');
+                                setAvatarModalPages(drawerMissingPages);
+                              }}
+                              className="rounded-lg text-xs"
+                            >
+                              Avatar AI cho trang thiếu{drawerMissingPages.length ? ` (${drawerMissingPages.length})` : ''}
+                            </Button>
+                          </Tooltip>
+                          <Tooltip title={drawerViaHasCookie ? '' : 'Via chưa có cookie'}>
+                            <Button
+                              size="small"
+                              type="primary"
+                              icon={<CameraOutlined />}
+                              disabled={!drawerViaHasCookie || avatarSelectedIds.size === 0}
+                              onClick={() =>
+                                setAvatarModalPages(currentScannedPages.filter((p) => avatarSelectedIds.has(p.id)))
+                              }
+                              className="rounded-lg text-xs"
+                            >
+                              Đổi avatar{avatarSelectedIds.size > 0 ? ` (${avatarSelectedIds.size})` : ''}
+                            </Button>
+                          </Tooltip>
+                          </div>
+                        </div>
+                      )}
                       {filteredScannedPages.length === 0 ? (
                         <div className="py-12 text-center text-slate-500 text-xs">
                           {currentScannedPages.length === 0
@@ -1949,15 +2460,35 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
                             className="p-3 rounded-xl bg-slate-900/60 border border-slate-800/80 hover:border-slate-700 flex items-center justify-between gap-3 transition-colors"
                           >
                             <div className="flex items-center gap-3 min-w-0">
+                              <Checkbox
+                                checked={avatarSelectedIds.has(page.id)}
+                                onChange={(e) => toggleAvatarSelected(page.id, e.target.checked)}
+                              />
+                              <Tooltip title="Bấm để xem avatar hiện tại">
                               <Avatar
-                                src={fbAvatarSrc(page.id)}
+                                src={realAvatars[page.id] ? fbAvatarSrc(page.id, avatarVersions[page.id], realAvatars[page.id]) : undefined}
                                 icon={<ThunderboltOutlined />}
                                 size={36}
-                                className="shrink-0 bg-cyan-950 border border-cyan-800/60 text-cyan-400"
+                                onClick={() => setAvatarPreviewId(page.id)}
+                                className="shrink-0 cursor-zoom-in bg-cyan-950 border border-cyan-800/60 text-cyan-400"
                               />
+                              </Tooltip>
                               <div className="min-w-0">
                                 <div className="font-semibold text-slate-200 text-xs truncate flex items-center gap-2">
                                   <span>{page.name || `Fanpage ${page.id}`}</span>
+                                  {avatarStateOf(page.id) === 'has' ? (
+                                    <span className="text-[9px] font-semibold rounded px-1.5 py-px leading-tight bg-emerald-500/15 text-emerald-300">
+                                      Có avatar
+                                    </span>
+                                  ) : avatarStateOf(page.id) === 'missing' ? (
+                                    <span className="text-[9px] font-semibold rounded px-1.5 py-px leading-tight bg-rose-500/15 text-rose-300">
+                                      Chưa có avatar
+                                    </span>
+                                  ) : (
+                                    <span className="text-[9px] font-medium rounded px-1.5 py-px leading-tight bg-white/[0.06] text-slate-400">
+                                      Chưa kiểm tra
+                                    </span>
+                                  )}
                                   {pageHealthMap[page.id] && (
                                     <Tag
                                       color={
@@ -2005,6 +2536,17 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
                               </div>
                             </div>
 
+                            <div className="flex items-center shrink-0">
+                            <Tooltip title={drawerViaHasCookie ? 'Đổi avatar Fanpage này' : 'Via chưa có cookie'}>
+                              <Button
+                                size="small"
+                                type="text"
+                                disabled={!drawerViaHasCookie}
+                                icon={<CameraOutlined className="text-xs" />}
+                                onClick={() => setAvatarModalPages([page])}
+                                className="rounded-lg text-slate-400 hover:text-cyan-300"
+                              />
+                            </Tooltip>
                             <Popconfirm
                               title="Gỡ Fanpage này khỏi Via?"
                               onConfirm={() => handleDeletePageFromVia(page.id)}
@@ -2020,6 +2562,7 @@ export const ViaManagementPage: React.FC<ViaManagementPageProps> = ({
                                 className="hover:bg-rose-950/40 rounded-lg text-slate-500 hover:text-rose-400"
                               />
                             </Popconfirm>
+                            </div>
                           </div>
                         ))
                       )}

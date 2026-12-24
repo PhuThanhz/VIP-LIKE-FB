@@ -388,6 +388,476 @@ async function downloadImageToTemp(url, prefix = 'avatar') {
 // =============================================================================
 
 /**
+ * On a profile/Page that is already open in `tab` (and acting as that identity), opens the
+ * "update profile picture" flow, uploads `localTempFile` and clicks Save.
+ * Shared by the Fanpage bulk update and the Via (personal profile) update.
+ */
+// Debug captures for failed avatar runs, so we can see what Facebook actually showed
+const AVATAR_DEBUG_DIR = path.join(DATA_DIR, 'avatar_debug');
+
+// Selectors for the "update profile picture" control, most specific first (VI + EN UI)
+const PROFILE_PICTURE_BUTTON_SELECTORS = [
+  '[aria-label="Cập nhật ảnh đại diện"]',
+  '[aria-label="Update profile picture"]',
+  '[aria-label*="Hành động với ảnh đại diện"]',
+  '[aria-label*="Profile picture actions" i]',
+  '[role="button"][aria-label*="ảnh đại diện"]',
+  '[role="button"][aria-label*="profile picture" i]',
+  'div[aria-label*="ảnh đại diện"]',
+  'div[aria-label*="profile picture" i]',
+];
+
+// Returns the first VISIBLE element matching any selector, polling until timeoutMs
+async function findFirstVisible(tab, selectors, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    for (const sel of selectors) {
+      const all = tab.locator(sel);
+      const n = Math.min(await all.count().catch(() => 0), 10);
+      for (let k = 0; k < n; k++) {
+        const el = all.nth(k);
+        if (await el.isVisible().catch(() => false)) return el;
+      }
+    }
+    await tab.waitForTimeout(1000);
+  }
+  return null;
+}
+
+// Saves a screenshot + the page's relevant aria-labels; returns the screenshot path (or '')
+async function captureAvatarDebug(tab, label) {
+  try {
+    fs.mkdirSync(AVATAR_DEBUG_DIR, { recursive: true });
+    const safe = String(label).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 60);
+    const file = path.join(AVATAR_DEBUG_DIR, `${Date.now()}_${safe}.png`);
+    await tab.screenshot({ path: file, fullPage: false });
+    const labels = await tab
+      .$$eval('[aria-label]', (els) =>
+        els
+          .map((e) => e.getAttribute('aria-label'))
+          .filter((t) => t && /ảnh|anh dai dien|picture|photo|camera|chuyển|switch/i.test(t))
+          .slice(0, 40)
+      )
+      .catch(() => []);
+    console.warn(`[AvatarStudio] 🧪 Debug for ${label}: url=${tab.url()} screenshot=${file}`);
+    console.warn(`[AvatarStudio] 🧪 aria-labels: ${JSON.stringify([...new Set(labels)])}`);
+    return file;
+  } catch (e) {
+    console.warn('[AvatarStudio] ⚠️ Could not capture debug screenshot:', e.message);
+    return '';
+  }
+}
+
+// Facebook rejects profile pictures narrower than 180px; upscale anything below this
+const MIN_AVATAR_SIDE = 400;
+
+// =============================================================================
+// AI AVATARS (OpenAI Images API). Key in backend/.env: OPENAI_API_KEY
+// Optional: OPENAI_IMAGE_MODEL (default gpt-image-1), OPENAI_IMAGE_QUALITY (low | medium | high, default medium)
+// OPENAI_BASE_URL (default https://api.openai.com/v1) for an OpenAI-compatible proxy
+// =============================================================================
+
+const AI_AVATAR_THEMES = {
+  WOMEN_PORTRAIT:
+    'A natural, candid profile photo of a young Vietnamese woman, soft daylight, shallow depth of field, friendly expression, head and shoulders, centered, square crop',
+  MEN_PORTRAIT:
+    'A natural, candid profile photo of a young Vietnamese man, soft daylight, shallow depth of field, friendly expression, head and shoulders, centered, square crop',
+  NATURE: 'A beautiful scenic landscape photograph, vivid but natural colors, centered composition, square crop',
+  PETS: 'A cute pet (cat or dog) portrait photograph, soft light, centered, square crop',
+  LOGO: 'A clean, modern, flat logo icon for a Facebook page, centered on a solid soft-colored background, no text, square',
+};
+
+function getAiAvatarConfig() {
+  return {
+    configured: Boolean(String(process.env.OPENAI_API_KEY || '').trim()),
+    model: process.env.OPENAI_IMAGE_MODEL || 'gpt-image-1',
+    quality: process.env.OPENAI_IMAGE_QUALITY || 'medium',
+    themes: Object.keys(AI_AVATAR_THEMES),
+  };
+}
+
+function buildAiAvatarPrompt({ theme = 'WOMEN_PORTRAIT', customPrompt = '', pageName = '' } = {}) {
+  const custom = String(customPrompt || '').trim().slice(0, 800);
+  let base = custom || AI_AVATAR_THEMES[theme] || AI_AVATAR_THEMES.WOMEN_PORTRAIT;
+  if (theme === 'LOGO' && !custom && pageName) base += `. Theme inspired by the page name "${String(pageName).slice(0, 80)}"`;
+  // Each request gets a different variation so pages do not end up with near-identical pictures
+  const seed = Math.random().toString(36).slice(2, 8);
+  return `${base}. Unique variation ${seed}. No text, no watermark, no borders.`;
+}
+
+/**
+ * Generates one square avatar with the OpenAI Images API.
+ * Returns a data URL (data:image/png;base64,...). Throws a Vietnamese error message on failure.
+ */
+async function generateAiAvatar(options = {}) {
+  const cfg = getAiAvatarConfig();
+  if (!cfg.configured) {
+    throw new Error('Chưa có OPENAI_API_KEY trong backend/.env, hãy thêm key rồi khởi động lại backend');
+  }
+  const body = { model: cfg.model, prompt: buildAiAvatarPrompt(options), n: 1, size: '1024x1024' };
+  if (/^dall-e/i.test(cfg.model)) body.response_format = 'b64_json';
+  else body.quality = cfg.quality;
+  try {
+    const baseUrl = String(process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const res = await axios.post(`${baseUrl}/images/generations`, body, {
+      headers: { Authorization: `Bearer ${String(process.env.OPENAI_API_KEY).trim()}`, 'Content-Type': 'application/json' },
+      timeout: 180000,
+    });
+    const item = res.data?.data?.[0] || {};
+    if (item.b64_json) return `data:image/png;base64,${item.b64_json}`;
+    if (item.url) {
+      const img = await axios.get(item.url, { responseType: 'arraybuffer', timeout: 60000 });
+      return `data:image/png;base64,${Buffer.from(img.data).toString('base64')}`;
+    }
+    throw new Error('OpenAI không trả về ảnh');
+  } catch (err) {
+    const status = err.response?.status;
+    const apiMsg = err.response?.data?.error?.message;
+    if (status === 401) throw new Error('OPENAI_API_KEY không hợp lệ (OpenAI từ chối key)');
+    if (status === 429) throw new Error(`OpenAI báo vượt giới hạn hoặc hết credit${apiMsg ? `: ${apiMsg}` : ''}`);
+    if (status === 400 && apiMsg) throw new Error(`OpenAI từ chối yêu cầu: ${apiMsg}`);
+    throw new Error(apiMsg ? `Lỗi OpenAI: ${apiMsg}` : `Lỗi gọi OpenAI: ${err.message}`);
+  }
+}
+
+// Facebook's generic silhouette pictures (= no real avatar)
+const DEFAULT_AVATAR_MARKERS = ['84628273_', '176159830', '453178253_', '102047530', 'rsrc.php'];
+function isDefaultAvatarUrl(url) {
+  return !url || DEFAULT_AVATAR_MARKERS.some((m) => url.includes(m));
+}
+
+// CDN file name, which changes whenever the profile picture changes (query params do not matter)
+function avatarFileKey(url) {
+  try {
+    return new URL(url).pathname.split('/').pop() || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+// src of the big round profile picture in the header of the profile/Page open in `tab` ('' if not found).
+// Read through the logged-in session: the public graph.facebook.com picture now always returns the silhouette.
+async function readProfilePictureSrc(tab) {
+  return tab
+    .evaluate(() => {
+      window.scrollTo(0, 0);
+      const cands = [];
+      for (const el of document.querySelectorAll('svg image, img')) {
+        const src = el.getAttribute('xlink:href') || el.getAttribute('href') || el.getAttribute('src') || '';
+        if (!/fbcdn\.net|facebook\.com/.test(src)) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width < 100 || r.top > 520) continue; // header area only, skips feed / friend suggestions
+        if (Math.abs(r.width - r.height) / r.width > 0.15) continue; // square/round, skips the cover photo
+        cands.push({ src, area: r.width * r.height });
+      }
+      cands.sort((a, b) => b.area - a.area);
+      return cands.length ? cands[0].src : '';
+    })
+    .catch(() => '');
+}
+
+// Returns a file whose shorter side is at least MIN_AVATAR_SIDE px (upscaled in the browser when needed)
+async function ensureMinImageSize(tab, file) {
+  const buf = fs.readFileSync(file);
+  const hex = buf.subarray(0, 4).toString('hex');
+  const mime =
+    hex === '89504e47' ? 'image/png' : buf.subarray(8, 12).toString() === 'WEBP' ? 'image/webp' : 'image/jpeg';
+  const page = await tab.context().newPage();
+  try {
+    const out = await page.evaluate(
+      async ({ src, min }) => {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (Math.min(w, h) >= min) return { w, h, data: null };
+        const scale = min / Math.min(w, h);
+        const c = document.createElement('canvas');
+        c.width = Math.round(w * scale);
+        c.height = Math.round(h * scale);
+        const g = c.getContext('2d');
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0, 0, c.width, c.height);
+        return { w, h, nw: c.width, nh: c.height, data: c.toDataURL('image/jpeg', 0.92) };
+      },
+      { src: `data:${mime};base64,${buf.toString('base64')}`, min: MIN_AVATAR_SIDE }
+    );
+    if (!out.data) return file;
+    const upscaled = path.join(TEMP_AVATARS_DIR, `upscaled_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`);
+    fs.writeFileSync(upscaled, Buffer.from(out.data.replace(/^data:image\/\w+;base64,/, ''), 'base64'));
+    console.log(`[AvatarStudio] 🔍 Image ${out.w}x${out.h} is too small for Facebook, upscaled to ${out.nw}x${out.nh}`);
+    return upscaled;
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+// Reloads the profile/Page until its header picture differs from `beforeSrc`; returns the new src.
+// Returns '' when the picture cannot be read at all (nothing to compare), throws when it stays the same.
+async function verifyProfilePictureChanged(tab, profileUrl, beforeSrc, label, timeoutMs = 45000) {
+  const beforeKey = avatarFileKey(beforeSrc);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await tab.goto(profileUrl, { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+    await tab.waitForTimeout(4000);
+    const src = await readProfilePictureSrc(tab);
+    const key = avatarFileKey(src);
+    if (key && key !== beforeKey && !isDefaultAvatarUrl(src)) {
+      console.log(`[AvatarStudio] ✔️ ${label} now shows the new profile picture`);
+      return src;
+    }
+    if (!beforeKey && !key) {
+      console.warn(`[AvatarStudio] ⚠️ Could not read the profile picture of ${label}, skipping the check`);
+      return '';
+    }
+  }
+  throw new Error(
+    `Đã bấm Lưu nhưng sau ${Math.round(timeoutMs / 1000)} giây ${label} vẫn hiện ảnh đại diện cũ, nên Facebook chưa nhận ảnh mới`
+  );
+}
+
+/**
+ * Checks, through the Via's logged-in session, which Pages really have a profile picture.
+ * Opens each Page (a few tabs in parallel) and reads the picture at the top of the Page.
+ * onResult({ pageId, state: 'has' | 'missing' | 'unknown', avatarUrl }) is called for every page.
+ * Results are stored in the avatar status cache.
+ */
+async function checkPageAvatars(cookieString, pageIds = [], options = {}, onResult = null) {
+  const { proxyUrl = '', shouldStop = () => false, concurrency = 3 } = options;
+  const cookies = parseCookieString(cookieString).filter((c) => c.name !== 'i_user');
+  if (!cookies.length) throw new Error('Cookie của Via trống hoặc sai định dạng');
+  const proxy = parseProxy(proxyUrl);
+  const { context, release } = await browserPool.acquireScrapeContext(
+    {
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      viewport: { width: 1280, height: 800 },
+    },
+    {
+      proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : null,
+      launchArgs: BROWSER_ARGS,
+    }
+  );
+
+  const cache = loadAvatarCache();
+  const stats = { checked: 0, has: 0, missing: 0, unknown: 0 };
+  const queue = pageIds.map(String).filter((id) => /^[0-9]+$/.test(id));
+  let fatal = null;
+  let sinceSave = 0;
+
+  const checkOne = async (tab, pageId) => {
+    await tab.goto(`https://www.facebook.com/profile.php?id=${pageId}`, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+    if (/\/checkpoint\//.test(tab.url())) throw Object.assign(new Error('Via đang bị checkpoint, cần xác minh trên Facebook'), { fatal: true });
+    if (await isLoggedOut(tab)) {
+      throw Object.assign(new Error('Cookie của Via đã hết hạn (Facebook đang hiện trang đăng nhập), hãy bấm "Đổi Cookie"'), { fatal: true });
+    }
+    let src = '';
+    for (let attempt = 0; attempt < 3 && !src; attempt++) {
+      await tab.waitForTimeout(attempt === 0 ? 3000 : 2500);
+      src = await readProfilePictureSrc(tab);
+    }
+    const state = !src ? 'unknown' : isDefaultAvatarUrl(src) ? 'missing' : 'has';
+    return { pageId, state, avatarUrl: state === 'has' ? src : '' };
+  };
+
+  try {
+    await context.addCookies(cookies);
+    const worker = async () => {
+      const tab = await context.newPage();
+      try {
+        while (queue.length && !fatal && !shouldStop()) {
+          const pageId = queue.shift();
+          let result;
+          try {
+            result = await checkOne(tab, pageId);
+          } catch (err) {
+            if (err.fatal) {
+              fatal = err;
+              break;
+            }
+            result = { pageId, state: 'unknown', avatarUrl: '', error: err.message };
+          }
+          stats.checked++;
+          stats[result.state]++;
+          if (result.state !== 'unknown') {
+            cache[pageId] = {
+              ...(cache[pageId] || {}),
+              pageId,
+              hasAvatar: result.state === 'has',
+              isSilhouette: result.state === 'missing',
+              avatarUrl: result.avatarUrl,
+              checkedAt: new Date().toISOString(),
+            };
+            if (++sinceSave >= 10) {
+              saveAvatarCache(cache);
+              sinceSave = 0;
+            }
+          }
+          if (onResult) onResult(result);
+        }
+      } finally {
+        await tab.close().catch(() => {});
+      }
+    };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, worker));
+  } finally {
+    saveAvatarCache(cache);
+    await release().catch(() => {});
+  }
+  if (fatal) throw fatal;
+  return { ...stats, stopped: queue.length > 0 };
+}
+
+/**
+ * Changes the profile picture on the profile/Page open in `tab`.
+ * With `profileUrl`, reloads it afterwards to check Facebook really shows a new picture,
+ * and returns that picture's URL ('' when it could not be read).
+ */
+async function uploadProfilePictureOnCurrentPage(tab, localTempFile, label, profileUrl = '') {
+  let preparedFile = localTempFile;
+  try {
+    preparedFile = await ensureMinImageSize(tab, localTempFile);
+    const beforeSrc = profileUrl ? await readProfilePictureSrc(tab) : '';
+    await uploadProfilePictureSteps(tab, preparedFile, label);
+    return profileUrl ? await verifyProfilePictureChanged(tab, profileUrl, beforeSrc, label) : '';
+  } catch (err) {
+    const shot = await captureAvatarDebug(tab, label);
+    if (shot) err.message = `${err.message} (ảnh chụp: ${path.basename(shot)})`;
+    throw err;
+  } finally {
+    if (preparedFile !== localTempFile) fs.unlink(preparedFile, () => {});
+  }
+}
+
+// Text of a visible Facebook error popup (e.g. "Ảnh Quá nhỏ"), or '' when there is none
+async function readFacebookErrorDialog(tab) {
+  const texts = await tab
+    .$$eval('[role="dialog"], [role="alertdialog"]', (els) =>
+      els
+        .filter((e) => e.offsetParent !== null || e.getClientRects().length > 0)
+        .map((e) => (e.innerText || '').trim())
+        .filter((t) => t && t.length < 400)
+    )
+    .catch(() => []);
+  const hit = texts.find((t) =>
+    /quá nhỏ|too small|không thể|đã xảy ra lỗi|something went wrong|thử lại sau|try again|không hợp lệ|isn't supported|không được hỗ trợ/i.test(t)
+  );
+  return hit ? hit.replace(/\s+/g, ' ').replace(/\s*(Đóng|Close|OK)\s*$/i, '').trim() : '';
+}
+
+// True when Facebook shows the logged-out view (login form / "Đăng nhập" bar): the cookie no longer works
+async function isLoggedOut(tab) {
+  if (/\/login|login\.php/.test(tab.url())) return true;
+  const loginForm = tab.locator('form[action*="login"] input[name="email"], input[name="email"][type="text"], input[name="pass"]');
+  return (await loginForm.count().catch(() => 0)) > 0;
+}
+
+async function uploadProfilePictureSteps(tab, localTempFile, label) {
+  if (/\/checkpoint\//.test(tab.url())) {
+    throw new Error('Via đang bị checkpoint, cần xác minh trên Facebook');
+  }
+  if (await isLoggedOut(tab)) {
+    throw new Error('Cookie của Via đã hết hạn (Facebook đang hiện trang đăng nhập), hãy bấm "Đổi Cookie" để cập nhật cookie mới');
+  }
+
+  // 4. Find and trigger the change-profile-picture button (Camera button / Profile picture actions)
+  const cameraLoc = await findFirstVisible(tab, PROFILE_PICTURE_BUTTON_SELECTORS, 15000);
+  if (!cameraLoc) {
+    throw new Error(`Không tìm thấy nút đổi ảnh đại diện trên ${label}`);
+  }
+
+  console.log(`[AvatarStudio] 📸 Found the profile picture button, opening the menu for ${label}...`);
+  await cameraLoc.click({ force: true });
+  await tab.waitForTimeout(2000);
+
+  // 5. In the popup menu, pick "Choose profile picture"
+  const chooseAvatarMenuItem = tab.locator('div[role="menuitem"]:has-text("Chọn ảnh đại diện"), div[role="menuitem"]:has-text("Choose profile picture"), div[role="menuitem"]:has-text("Tải ảnh lên"), div[role="menuitem"]').first();
+  if ((await chooseAvatarMenuItem.count().catch(() => 0)) > 0 && (await chooseAvatarMenuItem.isVisible().catch(() => false))) {
+    await chooseAvatarMenuItem.click({ force: true }).catch(() => {});
+    await tab.waitForTimeout(2500);
+  }
+
+  // 6. In the "Choose profile picture" dialog, click "+ Upload photo" and load the file via filechooser
+  let uploadSuccess = false;
+  const uploadBtn = tab.locator('div[role="dialog"] div[role="button"]:has-text("Tải ảnh lên"), div[role="dialog"] div[role="button"]:has-text("Upload photo"), div[role="dialog"] button:has-text("Tải ảnh lên")').first();
+
+  if ((await uploadBtn.count().catch(() => 0)) > 0 && (await uploadBtn.isVisible().catch(() => false))) {
+    const [fileChooser] = await Promise.all([
+      tab.waitForEvent('filechooser', { timeout: 12000 }).catch(() => null),
+      uploadBtn.click({ force: true }).catch(() => {}),
+    ]);
+
+    if (fileChooser) {
+      await fileChooser.setFiles(localTempFile);
+      uploadSuccess = true;
+      console.log(`[AvatarStudio] 📤 Loaded the image file for ${label}`);
+    }
+  }
+
+  if (!uploadSuccess) {
+    // Try the file input directly in the dialog
+    const dialogFileInput = tab.locator('div[role="dialog"] input[type="file"]').first();
+    if ((await dialogFileInput.count().catch(() => 0)) > 0) {
+      await dialogFileInput.setInputFiles(localTempFile);
+      uploadSuccess = true;
+    }
+  }
+
+  if (!uploadSuccess) {
+    throw new Error('Could not open Facebook\'s file picker dialog');
+  }
+
+  // 7. Wait for Facebook to upload the image and click the required "Save" button
+  let saveClicked = false;
+  const saveSelectors = [
+    'div[role="dialog"] div[role="button"]:has-text("Lưu")',
+    'div[role="dialog"] button:has-text("Lưu")',
+    'div[role="dialog"] [aria-label="Lưu"]',
+    'div[role="dialog"] div[role="button"]:has-text("Save")',
+    'div[role="dialog"] button:has-text("Save")',
+  ];
+
+  let saveBtn = null;
+  for (let waitSec = 0; waitSec < 20 && !saveClicked; waitSec++) {
+    await tab.waitForTimeout(1000);
+    const fbError = await readFacebookErrorDialog(tab);
+    if (fbError) throw new Error(`Facebook báo lỗi khi tải ảnh: ${fbError}`);
+    for (const sel of saveSelectors) {
+      const btn = tab.locator(sel).first();
+      if ((await btn.count().catch(() => 0)) === 0 || !(await btn.isVisible().catch(() => false))) continue;
+      // Facebook keeps Save disabled while the photo is still uploading
+      if ((await btn.getAttribute('aria-disabled').catch(() => null)) === 'true') continue;
+      await btn.click({ force: true }).catch(() => {});
+      saveBtn = btn;
+      saveClicked = true;
+      console.log(`[AvatarStudio] 💾 Clicked "Save" on the profile picture for ${label}...`);
+      break;
+    }
+  }
+
+  if (!saveClicked) {
+    throw new Error('Nút "Lưu" ảnh đại diện không xuất hiện trên Facebook (ảnh chưa tải xong hoặc mạng chậm)');
+  }
+
+  // Wait until the Save dialog is really gone (Facebook finished saving) before the browser is closed
+  let closed = false;
+  for (let waitSec = 0; waitSec < 40; waitSec++) {
+    await tab.waitForTimeout(1000);
+    const fbError = await readFacebookErrorDialog(tab);
+    if (fbError) throw new Error(`Facebook báo lỗi khi lưu ảnh: ${fbError}`);
+    if (!(await saveBtn.isVisible().catch(() => false))) {
+      closed = true;
+      break;
+    }
+  }
+  if (!closed) {
+    throw new Error('Đã bấm "Lưu" nhưng hộp thoại của Facebook không đóng sau 40 giây, ảnh có thể chưa được lưu');
+  }
+  await tab.waitForTimeout(4000);
+}
+
+/**
  * Changes the Avatar for the selected Fanpages
  * @param {string} cookieString Parent account Cookie
  * @param {Array<{id: string, name: string, imageUrl?: string}>} pagesToUpdate
@@ -428,6 +898,7 @@ async function bulkUpdateFanpageAvatars(cookieString, pagesToUpdate = [], option
   let context = null;
   const details = [];
   let updatedCount = 0;
+  let accountBlocked = false;
   const avatarCacheMap = loadAvatarCache();
 
   try {
@@ -474,10 +945,15 @@ async function bulkUpdateFanpageAvatars(cookieString, pagesToUpdate = [], option
         });
       }
 
+      // Public URL of the image used (kept in the avatar cache); empty for uploaded/base64 images
+      let chosenImageUrl = '';
+
       try {
         // 1. Prepare the image file for this Page
-        if (customImages.length > 0) {
-          const chosenCustom = customImages[i % customImages.length];
+        // A page may carry its own image (AI-generated per page); otherwise rotate through customImages
+        const ownImage = typeof pagesToUpdate[i]?.image === 'string' ? pagesToUpdate[i].image : '';
+        if (ownImage || customImages.length > 0) {
+          const chosenCustom = ownImage || customImages[i % customImages.length];
           if (typeof chosenCustom === 'string' && chosenCustom.startsWith('data:image')) {
             // Base64 image
             const base64Data = chosenCustom.replace(/^data:image\/\w+;base64,/, '');
@@ -485,6 +961,7 @@ async function bulkUpdateFanpageAvatars(cookieString, pagesToUpdate = [], option
             fs.writeFileSync(tmpFile, Buffer.from(base64Data, 'base64'));
             localTempFile = tmpFile;
           } else if (typeof chosenCustom === 'string' && chosenCustom.startsWith('http')) {
+            chosenImageUrl = chosenCustom;
             localTempFile = await downloadImageToTemp(chosenCustom, `custom_url_${pageId}`);
           } else if (typeof chosenCustom === 'string' && fs.existsSync(chosenCustom)) {
             localTempFile = chosenCustom;
@@ -494,6 +971,7 @@ async function bulkUpdateFanpageAvatars(cookieString, pagesToUpdate = [], option
         if (!localTempFile) {
           // Take it from the sample library or the given URL
           const chosenUrl = pageItem.imageUrl || presetPool[i % presetPool.length];
+          chosenImageUrl = chosenUrl;
           localTempFile = await downloadImageToTemp(chosenUrl, `p_${pageId}`);
         }
 
@@ -539,7 +1017,13 @@ async function bulkUpdateFanpageAvatars(cookieString, pagesToUpdate = [], option
             sameSite: 'Lax',
           },
         ]);
-        await tab.waitForTimeout(1000);
+
+        // Re-open the Page profile now that we act as the Page: the switch step may have left us on
+        // another URL (the /profile/switch fallback) or on a page rendered before i_user was set
+        await tab
+          .goto(`https://www.facebook.com/profile.php?id=${pageId}`, { waitUntil: 'domcontentloaded', timeout: 25000 })
+          .catch(() => {});
+        await tab.waitForTimeout(3000);
 
         // 3. Close any welcome popups ("Welcome to the new Pages experience!", "Use Page", etc.)
         const dungTrangBtn = tab.locator('div[role="button"]:has-text("Dùng Trang"), div[role="button"]:has-text("Use Page"), div[role="button"]:has-text("Bắt đầu khám phá"), div[aria-label="Đóng"], div[aria-label="Close"]').first();
@@ -550,105 +1034,27 @@ async function bulkUpdateFanpageAvatars(cookieString, pagesToUpdate = [], option
         await tab.keyboard.press('Escape').catch(() => {});
         await tab.waitForTimeout(1000);
 
-        // 4. Find and trigger the change-profile-picture button (Camera button / Profile picture actions)
-        const cameraLoc = tab.locator('div[aria-label*="ảnh đại diện"], div[aria-label*="Hành động với ảnh đại diện"], div[aria-label*="Cập nhật ảnh đại diện"], div[aria-label*="Profile picture" i]').first();
-        if ((await cameraLoc.count().catch(() => 0)) === 0 || !(await cameraLoc.isVisible().catch(() => false))) {
-          throw new Error('Profile picture camera button not found on the Fanpage');
-        }
-
-        console.log(`[AvatarStudio] 📸 Found the profile picture button, opening the menu for Page "${pageName}"...`);
-        await cameraLoc.click({ force: true });
-        await tab.waitForTimeout(2000);
-
-        // 5. In the popup menu, pick "Choose profile picture"
-        const chooseAvatarMenuItem = tab.locator('div[role="menuitem"]:has-text("Chọn ảnh đại diện"), div[role="menuitem"]:has-text("Choose profile picture"), div[role="menuitem"]:has-text("Tải ảnh lên"), div[role="menuitem"]').first();
-        if ((await chooseAvatarMenuItem.count().catch(() => 0)) > 0 && (await chooseAvatarMenuItem.isVisible().catch(() => false))) {
-          await chooseAvatarMenuItem.click({ force: true }).catch(() => {});
-          await tab.waitForTimeout(2500);
-        }
-
-        // 6. In the "Choose profile picture" dialog, click "+ Upload photo" and load the file via filechooser
-        let uploadSuccess = false;
-        const uploadBtn = tab.locator('div[role="dialog"] div[role="button"]:has-text("Tải ảnh lên"), div[role="dialog"] div[role="button"]:has-text("Upload photo"), div[role="dialog"] button:has-text("Tải ảnh lên")').first();
-
-        if ((await uploadBtn.count().catch(() => 0)) > 0 && (await uploadBtn.isVisible().catch(() => false))) {
-          const [fileChooser] = await Promise.all([
-            tab.waitForEvent('filechooser', { timeout: 12000 }).catch(() => null),
-            uploadBtn.click({ force: true }).catch(() => {}),
-          ]);
-
-          if (fileChooser) {
-            await fileChooser.setFiles(localTempFile);
-            uploadSuccess = true;
-            console.log(`[AvatarStudio] 📤 Loaded the image file for Page "${pageName}"`);
-          }
-        }
-
-        if (!uploadSuccess) {
-          // Try the file input directly in the dialog
-          const dialogFileInput = tab.locator('div[role="dialog"] input[type="file"]').first();
-          if ((await dialogFileInput.count().catch(() => 0)) > 0) {
-            await dialogFileInput.setInputFiles(localTempFile);
-            uploadSuccess = true;
-          }
-        }
-
-        if (!uploadSuccess) {
-          throw new Error('Could not open Facebook\'s file picker dialog');
-        }
-
-        // 7. Wait for Facebook to upload the image and click the required "Save" button
-        let saveClicked = false;
-        const saveSelectors = [
-          'div[role="dialog"] div[role="button"]:has-text("Lưu")',
-          'div[role="dialog"] button:has-text("Lưu")',
-          'div[role="dialog"] [aria-label="Lưu"]',
-          'div[role="dialog"] div[role="button"]:has-text("Save")',
-          'div[role="dialog"] button:has-text("Save")',
-        ];
-
-        for (let waitSec = 0; waitSec < 12; waitSec++) {
-          await tab.waitForTimeout(1000);
-          for (const sel of saveSelectors) {
-            const btn = tab.locator(sel).first();
-            if ((await btn.count().catch(() => 0)) > 0 && (await btn.isVisible().catch(() => false))) {
-              await btn.click({ force: true }).catch(() => {});
-              saveClicked = true;
-              console.log(`[AvatarStudio] 💾 Clicked "Save" on the profile picture for Page "${pageName}"...`);
-              break;
-            }
-          }
-          if (saveClicked) break;
-        }
-
-        if (!saveClicked) {
-          throw new Error('The profile picture "Save" button did not appear on Facebook (upload unfinished or slow network)');
-        }
-
-        // Wait for the save modal to close, confirming Facebook finished saving
-        await tab.waitForSelector('div[role="dialog"] div[role="button"]:has-text("Lưu")', {
-          state: 'hidden',
-          timeout: 25000,
-        }).catch(() => {});
-        await tab.waitForTimeout(3000);
+        const newAvatarUrl = await uploadProfilePictureOnCurrentPage(
+          tab,
+          localTempFile,
+          `Page "${pageName}"`,
+          `https://www.facebook.com/profile.php?id=${pageId}`
+        );
 
         console.log(`[AvatarStudio] ✅ Avatar update SUCCEEDED for Page: "${pageName}" (ID: ${pageId})`);
         updatedCount++;
 
         // Refresh the avatar status cache right away
-        if (avatarCacheMap[pageId]) {
-          avatarCacheMap[pageId].hasAvatar = true;
-          avatarCacheMap[pageId].isSilhouette = false;
-        } else {
-          avatarCacheMap[pageId] = {
-            pageId,
-            pageName,
-            hasAvatar: true,
-            isSilhouette: false,
-            avatarUrl: chosenImageUrl,
-            scannedAt: new Date().toISOString(),
-          };
-        }
+        avatarCacheMap[pageId] = {
+          ...(avatarCacheMap[pageId] || {}),
+          pageId,
+          pageName,
+          hasAvatar: true,
+          isSilhouette: false,
+          avatarUrl: newAvatarUrl || avatarCacheMap[pageId]?.avatarUrl || '',
+          sourceImageUrl: chosenImageUrl,
+          scannedAt: new Date().toISOString(),
+        };
         saveAvatarCache(avatarCacheMap);
 
         const detail = {
@@ -670,6 +1076,8 @@ async function bulkUpdateFanpageAvatars(cookieString, pagesToUpdate = [], option
         }
       } catch (pageErr) {
         console.warn(`[AvatarStudio] ⚠️ Error updating Page "${pageName}":`, pageErr.message);
+        // Expired cookie / checkpoint affects every Page of this Via: stop instead of retrying each one
+        if (/Cookie của Via đã hết hạn|checkpoint/i.test(pageErr.message)) accountBlocked = true;
         const detail = {
           pageId,
           pageName,
@@ -694,6 +1102,11 @@ async function bulkUpdateFanpageAvatars(cookieString, pagesToUpdate = [], option
         }
       }
 
+      if (accountBlocked) {
+        console.warn('[AvatarStudio] 🛑 Stopping: the Via cannot act on Facebook (expired cookie / checkpoint).');
+        break;
+      }
+
       // Safe rest between Pages to avoid checkpoints
       if (i < pagesToUpdate.length - 1) {
         const sleepMs = Math.max(1000, Number(delaySeconds) * 1000);
@@ -713,6 +1126,94 @@ async function bulkUpdateFanpageAvatars(cookieString, pagesToUpdate = [], option
     updatedCount,
     details,
   };
+}
+
+/**
+ * Changes the profile picture of the Via itself (the personal profile that owns the cookie).
+ * @param {string} cookieString Via cookie (must contain c_user)
+ * @param {object} options { image?: dataURL | http URL, presetCategory?, proxyUrl?, shouldStop? }
+ * @returns {Promise<{ success: true, uid: string, imageUrl: string }>}
+ */
+async function updateViaProfileAvatar(cookieString, options = {}) {
+  const { image = '', presetCategory = 'RANDOM_MIX', proxyUrl = '' } = options;
+
+  const uid = (String(cookieString || '').match(/(?:^|;\s*)c_user=([^;]+)/) || [])[1] || '';
+  if (!uid) throw new Error('Cookie của Via không có c_user');
+
+  // 1. Prepare the image file
+  let localTempFile = null;
+  let imageUrl = '';
+  if (typeof image === 'string' && image.startsWith('data:image')) {
+    localTempFile = path.join(TEMP_AVATARS_DIR, `via_b64_${uid}_${Date.now()}.jpg`);
+    fs.writeFileSync(localTempFile, Buffer.from(image.replace(/^data:image\/\w+;base64,/, ''), 'base64'));
+  } else {
+    const presets = getAvatarPresets();
+    const cat = presets.categories.find((c) => c.id === presetCategory) || presets.categories[4];
+    imageUrl = typeof image === 'string' && image.startsWith('http') ? image : cat.items[0];
+    localTempFile = await downloadImageToTemp(imageUrl, `via_${uid}`);
+  }
+
+  const device = getDeviceForUid(uid);
+  const proxy = parseProxy(proxyUrl);
+  const profileDir = path.join(PROFILES_DIR, `via_${uid}`);
+  fs.mkdirSync(profileDir, { recursive: true });
+
+  console.log(`[AvatarStudio] 🙋 Starting the profile picture update for Via ${uid}...`);
+  let context = null;
+  try {
+    context = await chromium.launchPersistentContext(profileDir, {
+      headless: true,
+      args: BROWSER_ARGS,
+      proxy: proxy ? { server: proxy.server, username: proxy.username, password: proxy.password } : undefined,
+      userAgent: device.userAgent,
+      viewport: device.viewport,
+      deviceScaleFactor: device.deviceScaleFactor,
+      isMobile: device.isMobile,
+      hasTouch: device.hasTouch,
+      locale: 'vi-VN',
+      timezoneId: 'Asia/Ho_Chi_Minh',
+    });
+    await applyFingerprintToContext(context, device);
+
+    // Act as the personal profile: drop any Page identity (i_user) left by an earlier Fanpage run
+    await context.clearCookies({ name: 'i_user' }).catch(() => {});
+    const cookies = parseCookieString(cookieString).filter((c) => c.name !== 'i_user');
+    if (cookies.length > 0) await context.addCookies(cookies);
+
+    if (typeof options.shouldStop === 'function' && options.shouldStop()) {
+      throw new Error('Đã dừng trước khi bắt đầu');
+    }
+
+    const tab = context.pages().length ? context.pages()[0] : await context.newPage();
+    await tab
+      .goto(`https://www.facebook.com/profile.php?id=${uid}`, { waitUntil: 'domcontentloaded', timeout: 25000 })
+      .catch(() => {});
+    await tab.waitForTimeout(3000);
+
+    const url = tab.url();
+    if (/\/checkpoint\//.test(url)) throw new Error('Via đang bị checkpoint, cần xác minh trên Facebook');
+    if (/\/login|login\.php/.test(url)) throw new Error('Cookie Via đã hết hạn, Facebook yêu cầu đăng nhập lại');
+
+    await tab.keyboard.press('Escape').catch(() => {});
+    await tab.waitForTimeout(1000);
+
+    const newAvatarUrl = await uploadProfilePictureOnCurrentPage(
+      tab,
+      localTempFile,
+      `Via ${uid}`,
+      `https://www.facebook.com/profile.php?id=${uid}`
+    );
+    console.log(`[AvatarStudio] ✅ Profile picture update SUCCEEDED for Via ${uid}`);
+    if (newAvatarUrl) {
+      const cache = loadAvatarCache();
+      cache[uid] = { ...(cache[uid] || {}), pageId: uid, hasAvatar: true, isSilhouette: false, avatarUrl: newAvatarUrl, scannedAt: new Date().toISOString() };
+      saveAvatarCache(cache);
+    }
+    return { success: true, uid, imageUrl, avatarUrl: newAvatarUrl };
+  } finally {
+    if (context) await context.close().catch(() => {});
+    if (localTempFile && localTempFile.includes(TEMP_AVATARS_DIR)) fs.unlink(localTempFile, () => {});
+  }
 }
 
 /**
@@ -1015,6 +1516,12 @@ module.exports = {
   getCoverPresets,
   downloadImageToTemp,
   bulkUpdateFanpageAvatars,
+  updateViaProfileAvatar,
+  uploadProfilePictureOnCurrentPage,
+  checkPageAvatars,
+  getAiAvatarConfig,
+  generateAiAvatar,
+  isDefaultAvatarUrl,
   bulkUpdateFanpageCovers,
   loadAvatarCache,
   saveAvatarCache,

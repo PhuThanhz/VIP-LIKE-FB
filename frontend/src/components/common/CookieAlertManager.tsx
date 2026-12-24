@@ -265,11 +265,8 @@ export const CookieAlertProvider: React.FC<{
   }, []);
 
   const dismissAlert = useCallback(async (id?: string, all = false) => {
-    try {
-      await api.post('/buff-vias/alerts/dismiss', { id, all });
-      setAlerts((prev) => (all ? [] : prev.filter((a) => a.id !== id)));
-      setUnreadCount(0);
-    } catch {}
+    setAlerts((prev) => (all ? [] : prev.filter((a) => a.id !== id)));
+    setUnreadCount(0);
   }, []);
 
   const quickUpdateCookie = useCallback(
