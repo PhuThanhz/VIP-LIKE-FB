@@ -152,6 +152,16 @@ export interface BuffQueueTabProps {
   onViewHistory?: (targetUrl?: string) => void;
 }
 
+function reviewSuccess(task: QueueTask) {
+  return Math.max(Number(task.progress?.success) || 0, Number(task.result?.success) || 0,
+    task.pageDetails?.filter(row => row.status === 'SUCCESS').length || 0);
+}
+
+function canResumeReview(task: QueueTask) {
+  return task.source !== 'LIVE_SNAPSHOT' &&
+    (task.targetLikes === 'ALL' || reviewSuccess(task) < (Number(task.targetLikes) || 30));
+}
+
 type FilterStatus = 'ALL' | 'RUNNING' | 'QUEUED' | 'COMPLETED' | 'FAILED' | 'NEEDS_REVIEW' | 'STOPPED';
 
 export const REACTION_CONFIG: Record<
@@ -811,7 +821,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
         }
 
         if (task.status === 'NEEDS_REVIEW') {
-          const doneLikes = task.progress?.success ?? 0;
+          const doneLikes = reviewSuccess(task);
           const target = task.targetLikes === 'ALL' ? 'ALL' : (task.targetLikes || 30);
           return (
             <Tooltip title={task.error || 'Bị gián đoạn khi app tắt/khởi động lại. Chọn Bù tiếp hoặc Hoàn tất.'}>
@@ -893,7 +903,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
 
           {task.status === 'NEEDS_REVIEW' && (
             <>
-              {task.source !== 'LIVE_SNAPSHOT' && <Tooltip title="Xếp hàng chạy tiếp phần like còn thiếu">
+              {canResumeReview(task) && <Tooltip title="Xếp hàng chạy tiếp phần like còn thiếu">
                 <Button
                   size="small"
                   type="primary"
@@ -1463,7 +1473,7 @@ export const BuffQueueTab: React.FC<BuffQueueTabProps> = ({
             </Row>
 
             {detailModalTask.status === 'NEEDS_REVIEW' && <div className="p-3 rounded-xl bg-purple-950/30 text-purple-200">
-              Đã lưu {detailModalTask.progress?.success || 0} lượt thành công
+              Đã lưu {reviewSuccess(detailModalTask)} lượt thành công
               {detailModalTask.savedAt && ' · ' + new Date(detailModalTask.savedAt).toLocaleString('vi-VN')}
               {detailModalTask.source === 'LIVE_SNAPSHOT' && ' · Bản lưu trực tiếp để đối chiếu'}
             </div>}

@@ -506,8 +506,9 @@ async function updateViaCookieByUid(uid, cookieString, proxyUrl) {
       params.push(String(proxyUrl).trim());
     }
     await p.execute(
-      `UPDATE social_accounts SET ${updates.join(', ')} WHERE platform_account_id = ? OR access_token LIKE ?`,
-      [...params, targetUid, `%c_user=${targetUid}%`]
+      `UPDATE social_accounts SET ${updates.join(', ')} WHERE platform_account_id = ?
+        OR INSTR(CONCAT(';', REPLACE(access_token, '; ', ';'), ';'), ?) > 0`,
+      [...params, targetUid, `;c_user=${targetUid};`]
     );
   } catch (err) {
     dbSaved = false;

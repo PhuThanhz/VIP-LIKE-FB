@@ -167,69 +167,77 @@ async function pruneCompletedQueueItems({ maxFinished = 150, maxAgeDays = 14 } =
 // saveBuffQueue is called very often (even while the worker runs) → only write items that actually changed.
 const syncedQueueSignatures = new Map();
 
-async function syncBuffQueueToMysql(queueData) {
-  try {
+let queueSyncTail = Promise.resolve();
+function syncBuffQueueToMysql(queueData) {
+  // One writer for startup repair and subsequent queue saves, including slow databases.
+  queueSyncTail = queueSyncTail.then(async () => {
     const p = db.getPool();
-    const items = queueData?.items || [];
-    for (const it of items) {
-      if (!it.id) continue;
-      const progressLikes = queueSuccessCount(it);
-      const sig = JSON.stringify([
-        it.targetUrl || it.normalizedUrl || '',
-        it.targetLikes, it.reactionType, it.delayMinutes, Boolean(it.enableComment), it.comments || [],
-        it.status, progressLikes,
-        it.runAfter || null, it.addedAt || null, it.finishedAt || null,
-      ]);
-      if (syncedQueueSignatures.get(it.id) === sig) continue;
-      const targetUrl = it.targetUrl || it.normalizedUrl || '';
-      const targetLikes = Number(it.targetLikes) || 30;
-      const reactionType = it.reactionType || 'RANDOM_POSITIVE';
-      const delayMinutes = Number(it.delayMinutes) || 5;
-      const enableComment = it.enableComment ? 1 : 0;
-      const commentList = JSON.stringify(it.comments || []);
-      let status = 'WAITING';
-      if (it.status === 'COMPLETED') status = 'COMPLETED';
-      else if (it.status === 'RUNNING') status = 'RUNNING';
-      else if (it.status === 'FAILED') status = 'FAILED';
-      else if (it.status === 'PAUSED') status = 'PAUSED';
-      else if (['CANCELLED', 'STOPPED', 'PARTIAL', 'NEEDS_REVIEW', 'DEAD_LETTER'].includes(it.status)) {
-        status = it.status;
+    for (const it of queueData?.items || []) {
+      if (!it?.id) continue;
+      try {
+        const progressLikes = queueSuccessCount(it);
+        const sig = JSON.stringify([
+          it.targetUrl || it.normalizedUrl || '',
+          it.targetLikes, it.reactionType, it.delayMinutes, Boolean(it.enableComment), it.comments || [],
+          it.status, progressLikes,
+          it.runAfter || null, it.addedAt || null, it.finishedAt || null,
+        ]);
+        if (syncedQueueSignatures.get(it.id) === sig) continue;
+        const targetUrl = it.targetUrl || it.normalizedUrl || '';
+        const targetLikes = Number(it.targetLikes) || 30;
+        const reactionType = it.reactionType || 'RANDOM_POSITIVE';
+        const delayMinutes = Number(it.delayMinutes) || 5;
+        const enableComment = it.enableComment ? 1 : 0;
+        const commentList = JSON.stringify(it.comments || []);
+        let status = 'WAITING';
+        if (it.status === 'COMPLETED') status = 'COMPLETED';
+        else if (it.status === 'RUNNING') status = 'RUNNING';
+        else if (it.status === 'FAILED') status = 'FAILED';
+        else if (it.status === 'PAUSED') status = 'PAUSED';
+        else if (['CANCELLED', 'STOPPED', 'PARTIAL', 'NEEDS_REVIEW', 'DEAD_LETTER'].includes(it.status)) {
+          status = it.status;
+        }
+
+        const progressComments = 0;
+        const scheduleTime = it.runAfter ? new Date(it.runAfter) : new Date();
+        const createdAt = it.addedAt ? new Date(it.addedAt) : new Date();
+        const completedAt = it.finishedAt ? new Date(it.finishedAt) : null;
+
+        await p.execute(
+          `INSERT INTO buff_queue (id, target_url, target_likes, reaction_type, delay_minutes, enable_comment, comment_list, status, progress_likes, progress_comments, schedule_time, created_at, completed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE
+             target_url = VALUES(target_url),
+             target_likes = VALUES(target_likes),
+             reaction_type = VALUES(reaction_type),
+             status = VALUES(status),
+             progress_likes = VALUES(progress_likes),
+             completed_at = VALUES(completed_at)`,
+          [
+            it.id,
+            targetUrl,
+            targetLikes,
+            reactionType,
+            delayMinutes,
+            enableComment,
+            commentList,
+            status,
+            progressLikes,
+            progressComments,
+            scheduleTime,
+            createdAt,
+            completedAt,
+          ]
+        );
+        syncedQueueSignatures.set(it.id, sig);
+      } catch (err) {
+        // Leave failed rows eligible for the next sync even if the task changes back.
+        syncedQueueSignatures.delete(it.id);
+        console.warn('[QueueSync] Could not save row', it.id, err?.code || 'WRITE_FAILED');
       }
-
-      const progressComments = 0;
-      const scheduleTime = it.runAfter ? new Date(it.runAfter) : new Date();
-      const createdAt = it.addedAt ? new Date(it.addedAt) : new Date();
-      const completedAt = it.finishedAt ? new Date(it.finishedAt) : null;
-
-      await p.execute(
-        `INSERT INTO buff_queue (id, target_url, target_likes, reaction_type, delay_minutes, enable_comment, comment_list, status, progress_likes, progress_comments, schedule_time, created_at, completed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           target_url = VALUES(target_url),
-           target_likes = VALUES(target_likes),
-           reaction_type = VALUES(reaction_type),
-           status = VALUES(status),
-           progress_likes = VALUES(progress_likes),
-           completed_at = VALUES(completed_at)`,
-        [
-          it.id,
-          targetUrl,
-          targetLikes,
-          reactionType,
-          delayMinutes,
-          enableComment,
-          commentList,
-          status,
-          progressLikes,
-          progressComments,
-          scheduleTime,
-          createdAt,
-          completedAt,
-        ]
-      );
-      syncedQueueSignatures.set(it.id, sig);
     }
-  } catch (_) {}
+  }).catch(err => console.warn('[QueueSync] Database unavailable', err?.code || 'DB_FAILED'));
+  return queueSyncTail;
 }
 
 // Set of taskIds explicitly requested to cancel (e.g. turning off Post Hunter)
@@ -3967,6 +3975,9 @@ app.post('/api/buff-queue/review-resolve/:id', (req, res) => {
     if (action === 'RESUME') {
       const currentSuccess = queueSuccessCount(task);
       const originalTarget = parseTargetLikes(task.targetLikes, 30);
+      if (originalTarget !== 'ALL' && currentSuccess >= originalTarget) {
+        return res.status(409).json({ success: false, error: 'Bài đã đủ KPI. Hãy kiểm tra kết quả và chọn Xong.' });
+      }
       const remainingTarget = originalTarget === 'ALL' ? 'ALL' : Math.max(0, originalTarget - currentSuccess);
 
       task.status = 'QUEUED';
@@ -5958,7 +5969,12 @@ app.post('/api/buff-vias/quick-update-cookie', async (req, res) => {
     if (!norm.valid) {
       return res.status(400).json({ success: false, error: 'Invalid Cookie: both c_user and xs are required.' });
     }
-    const targetUid = uid || norm.uid;
+    const targetUid = String(uid ?? norm.uid).trim();
+    const owners = [...norm.cookie.matchAll(/(?:^|;)\s*c_user\s*=\s*([^;]*)/gi)];
+    if (!/^\d+$/.test(targetUid) || owners.length !== 1 || owners[0][1].trim() !== targetUid || norm.uid !== targetUid) {
+      return res.status(400).json({ success: false, uidMismatch: true,
+        error: 'Cookie không khớp với Via đã chọn hoặc có nhiều UID. Vui lòng kiểm tra lại.' });
+    }
     const result = await db.updateViaCookieByUid(targetUid, norm.cookie, proxyUrl);
     clearViaWarning(targetUid, norm.uid);
     let autoTopUp = { count: 0, ids: [] };
@@ -7187,7 +7203,9 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
       const limit = (promise, ms) => Promise.race([promise, new Promise(resolve => setTimeout(resolve, ms))]);
       await limit(Promise.allSettled([store.flush(), browserPool.closeAll()]), 2000);
       saveInterruptedWork(live, ids);
-      await limit(store.flush(), 3500);
+      if (syncQueueMysqlTimer) clearTimeout(syncQueueMysqlTimer);
+      const lastSync = pendingQueueMysqlData ? syncBuffQueueToMysql(pendingQueueMysqlData) : queueSyncTail;
+      await limit(Promise.all([store.flush(), lastSync]), 3500);
       if (db.DB_DRIVER === 'sqlite') {
         const p = db.getPool();
         await Promise.race([p.end(), new Promise((r) => setTimeout(r, 1500))]).catch(() => {});
