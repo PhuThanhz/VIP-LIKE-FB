@@ -448,7 +448,8 @@ function createStateStore({ dataDir = require('./paths').DATA_DIR, keys = KEYS, 
     cache.set(key, value);
     bumpVersion(key);
     dirty.add(key);
-    if (timers.has(key)) clearTimeout(timers.get(key));
+    // Keep the running timer: restarting it on every write postponed saving for as long as Pages kept finishing
+    if (timers.has(key)) return value;
     timers.set(
       key,
       setTimeout(() => {

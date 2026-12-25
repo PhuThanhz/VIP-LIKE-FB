@@ -260,3 +260,17 @@ test('connection lost during a session preserves the SQL baseline across restart
   state.offline = false;
   assert.equal((await boot()).items[0].progress.success, 60);
 });
+
+test('constant progress updates do not postpone saving', async () => {
+  const { state, create, db } = fixture(queue(40, 1));
+  const store = create();
+  await store.init(db);
+  // Pages finishing every 200 ms: faster than the 1.5 s save interval, so a restarted timer would never fire
+  for (let success = 41; success <= 52; success++) {
+    store.write('buff_queue', queue(success));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  assert.ok(state.sql.items[0].progress.success > 40);
+  await store.flush();
+  assert.equal(state.sql.items[0].progress.success, 52);
+});

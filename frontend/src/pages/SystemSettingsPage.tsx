@@ -3,12 +3,16 @@ import { Alert, App, Input, Button, Switch, ConfigProvider, Select, Tag } from '
 import { SendOutlined, ReloadOutlined, CaretRightOutlined, DeleteOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { isAdmin, useCurrentUser } from '../auth/session';
 import api from '../config/axios';
+import { isTauri } from '../utils/tauriBridge';
+import { checkForUpdate, setUpdateDialog, useAppUpdate } from '../update/appUpdate';
 
 export interface SystemSettingsPageProps {
   systemSettings: any;
   setSystemSettings: React.Dispatch<React.SetStateAction<any>>;
   savingSettings: boolean;
   onSaveSettings: () => void;
+  unsaved: boolean;
+  onDiscard: () => void;
   testingTelegram: boolean;
   onTestTelegram: () => void;
   bmOverview?: any;
@@ -60,6 +64,43 @@ const ToggleRow: React.FC<{
   </label>
 );
 
+/** Installed version, with a manual update check */
+const UpdateSection: React.FC = () => {
+  const update = useAppUpdate();
+  const [version, setVersion] = useState(typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '');
+  const desktop = isTauri();
+  useEffect(() => {
+    if (!desktop) return;
+    import('@tauri-apps/api/app').then((m) => m.getVersion()).then(setVersion).catch(() => {});
+  }, [desktop]);
+  const hasNew = ['available', 'downloading', 'installing', 'ready'].includes(update.phase);
+  const note = !desktop
+    ? 'Đang mở bằng trình duyệt. App trên máy tự báo khi có bản mới.'
+    : hasNew
+    ? `Có bản mới ${update.version}`
+    : update.phase === 'error'
+    ? update.error
+    : update.phase === 'latest'
+    ? 'Đang dùng bản mới nhất'
+    : 'Tự kiểm tra mỗi 4 giờ';
+
+  return (
+    <ConfigProvider componentDisabled={false}>
+      <section className="app-surface flex items-center justify-between gap-4 rounded-2xl px-5 py-4">
+        <div>
+          <h3 className="m-0 text-base font-semibold text-slate-100">Phiên bản {version && version !== 'dev' ? version : 'thử nghiệm'}</h3>
+          <p className={`m-0 mt-1 text-xs ${hasNew ? 'text-emerald-300' : 'text-slate-400'}`} role="status">{note}</p>
+        </div>
+        {desktop && (
+          <Button type={hasNew ? 'primary' : 'default'} loading={update.phase === 'checking'} onClick={() => (hasNew ? setUpdateDialog(true) : checkForUpdate())}>
+            {hasNew ? 'Cập nhật' : 'Kiểm tra'}
+          </Button>
+        )}
+      </section>
+    </ConfigProvider>
+  );
+};
+
 const EVENT_LABELS: Record<string, string> = {
   BUFF_COMPLETED: 'Hoàn tất',
   VIA_DEAD: 'Via lỗi',
@@ -75,6 +116,8 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
   setSystemSettings,
   savingSettings,
   onSaveSettings,
+  unsaved,
+  onDiscard,
   testingTelegram,
   onTestTelegram,
   bmOverview,
@@ -198,7 +241,7 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
   const fetchHistory = useCallback(async () => {
     setLoadingHistory(true);
     try {
-      const res = await api.get('/api/telegram/history?limit=30');
+      const res = await api.get('/telegram/history?limit=30');
       if (res.data?.success && Array.isArray(res.data.notifications)) {
         setHistoryLogs(res.data.notifications);
       }
@@ -215,7 +258,7 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
   const handleTestScenario = async (scenario: string, label: string) => {
     setSendingScenario(scenario);
     try {
-      const res = await api.post('/api/telegram/test-scenario', { scenario });
+      const res = await api.post('/telegram/test-scenario', { scenario });
       if (res.data?.success) {
         message.success(`Đã gửi thử "${label}" tới Telegram`);
         fetchHistory();
@@ -269,10 +312,12 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
           />
         )}
 
+        <UpdateSection />
+
         {/* Telegram */}
         <Section
           title="Telegram"
-          description="Nhận thông báo trên điện thoại qua bot Telegram."
+          description="Nhận thông báo và điều khiển app trên điện thoại."
           extra={
             <span
               className={`inline-flex items-center gap-1.5 text-xs shrink-0 ${
@@ -330,7 +375,7 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
                   <div>
                     <label className="block text-xs text-slate-300 mb-1.5">Chat ID</label>
                     <Input
-                      placeholder="123456789 or -100123456789"
+                      placeholder="123456789"
                       value={systemSettings.telegramChatId}
                       onChange={(e) => set({ telegramChatId: e.target.value })}
                       className="font-mono text-xs h-10"
@@ -445,13 +490,13 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
           )}
           <ToggleRow
             title="Lệnh Telegram"
-            description="/status · /stop · /resume"
+            description="Điều khiển app bằng tin nhắn. Gõ /help trong bot để xem."
             checked={systemSettings.telegramCommands !== false}
             onChange={(checked) => set({ telegramCommands: checked })}
           />
           <ToggleRow
-            title="Khung giờ nghỉ đêm tự động (Hàng đợi & Săn bài)"
-            description="Tạm dừng nhận việc mới và lùi lịch bài săn được ban đêm sang giờ mở lại (giờ VN)."
+            title="Nghỉ đêm"
+            description="Không chạy bài mới ban đêm, sáng chạy tiếp."
             checked={Boolean(systemSettings.autoQuietHoursEnabled)}
             onChange={(checked) => set({ autoQuietHoursEnabled: checked })}
           />
@@ -476,29 +521,17 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
             </div>
           )}
           <ToggleRow
-            title="Tự bù đơn thiếu (48h) khi cập nhật Cookie Via mới"
-            description="Khi Via vừa được cập nhật cookie sống lại, tự động xếp hàng chạy tiếp các đơn PARTIAL."
+            title="Chạy bù khi có cookie mới"
+            description="Via sống lại thì chạy tiếp các bài thiếu like trong 48 giờ."
             checked={Boolean(systemSettings.autoTopUpOnCookieUpdate)}
             onChange={(checked) => set({ autoTopUpOnCookieUpdate: checked })}
           />
           <ToggleRow
-            title="Tự động chạy bù đơn PARTIAL sau 10 phút"
-            description="Nếu đơn hoàn thành thiếu KPI nhưng hệ thống vẫn còn Page chưa like bài đó, tự động xếp lại vào hàng chờ 1 lần."
+            title="Chạy bù bài thiếu like"
+            description="Sau 10 phút, chạy thêm một lần nếu còn Page chưa like."
             checked={Boolean(systemSettings.autoTopUpPartial)}
             onChange={(checked) => set({ autoTopUpPartial: checked })}
           />
-          <div className="h-2" />
-        </Section>
-
-        {/* Automation note */}
-        <Section
-          title="Tự động săn & buff bài mới"
-          description="App hiện chỉ hỗ trợ Săn bài & VIP Like tự động qua Monitor (không có module tự đăng bài lên Facebook)."
-        >
-          <div className="px-5 py-3.5 border-t border-slate-800/80 text-xs text-slate-400">
-            Muốn tự động buff mỗi khi Fanpage / Group của bạn có bài mới, hãy thêm link Fanpage / Group đó vào mục{' '}
-            <span className="text-slate-200 font-medium">Like &amp; Bình luận → Săn bài</span>.
-          </div>
           <div className="h-2" />
         </Section>
 
@@ -518,15 +551,15 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
             onChange={(checked) => set({ autoStopOnActionBlocked: checked })}
           />
           <ToggleRow
-            title="Tự xoay Proxy dự phòng khi lỗi mạng / proxy"
-            description="Nếu proxy của Via bị rớt hoặc timeout, tự đổi sang proxy khỏe trong Proxy Pool và thử lại."
+            title="Đổi proxy khi lỗi"
+            description="Proxy của Via hỏng thì dùng proxy dự phòng."
             checked={systemSettings.autoRotateProxyOnError !== false}
             onChange={(checked) => set({ autoRotateProxyOnError: checked })}
           />
           <div className="flex items-center justify-between gap-4 px-5 py-3.5 border-t border-slate-800/80">
             <div>
-              <span className="block text-sm text-slate-200">Kiểm tra sức khỏe Via định kỳ</span>
-              <span className="block text-xs text-slate-500 mt-0.5">Tự kiểm tra cookie sống/chết khi hệ thống rảnh và báo Telegram.</span>
+              <span className="block text-sm text-slate-200">Kiểm tra Via định kỳ</span>
+              <span className="block text-xs text-slate-500 mt-0.5">Xem cookie còn sống không, báo qua Telegram.</span>
             </div>
             <Select
               value={Number(systemSettings.autoHealthCheckHours ?? 6)}
@@ -647,7 +680,7 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
             <div className="text-xs text-slate-300">
               <span className="font-medium text-slate-200">Sao lưu &amp; Khôi phục dữ liệu</span>
               <span className="block text-[11px] text-slate-500 mt-0.5">
-                Xuất Via, Cookie, Proxy, Fanpage, Monitor &amp; Mẫu bình luận ra file .json để chuyển máy.
+                Chuyển Via, Page và cài đặt sang máy khác. File có cookie, đừng gửi cho người lạ.
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -712,9 +745,10 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
         </section>
 
         {/* Sticky save bar */}
-        {canEdit && (
-          <div className="sticky bottom-4 z-10 px-4 py-3 rounded-2xl border border-slate-800 bg-slate-900/95 backdrop-blur flex items-center justify-between gap-3 shadow-2xl">
-            <span className="text-xs text-slate-400">Thay đổi có hiệu lực sau khi lưu.</span>
+        {canEdit && unsaved && (
+          <div className="sticky bottom-4 z-10 px-4 py-3 rounded-2xl glass-float flex items-center justify-between gap-3 shadow-2xl">
+            <span className="text-sm text-slate-200">Có thay đổi chưa lưu</span>
+            <Button type="text" className="ml-auto" onClick={onDiscard}>Bỏ</Button>
             <Button type="primary" loading={savingSettings} onClick={onSaveSettings} className="px-6">
               Lưu
             </Button>

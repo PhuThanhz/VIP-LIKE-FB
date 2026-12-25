@@ -12,7 +12,7 @@ import {
   MoreOutlined,
 } from '@ant-design/icons';
 import type { AuthModalTab } from './auth/AuthModal';
-import { CurrentUser, isAdmin } from '../auth/session';
+import { CurrentUser, PASSWORD_PROMPTED_KEY, isAdmin } from '../auth/session';
 
 const AuthModal = lazy(() => import('./auth/AuthModal'));
 const WallpaperModal = lazy(() => import('./common/WallpaperModal'));
@@ -35,10 +35,12 @@ const SidebarAccountComponent: React.FC<SidebarAccountProps> = ({
   const [accountModalTab, setAccountModalTab] = useState<AuthModalTab | null>(null);
   const [wallpaperModalOpen, setWallpaperModalOpen] = useState(false);
 
-  // Prompt user to change default password on first login
+  // Ask once per sign-in, not on every page load; afterwards the account card keeps a quiet reminder
   useEffect(() => {
-    if (currentUser?.isDefaultPassword) setAccountModalTab('change-password');
-  }, [currentUser?.isDefaultPassword]);
+    if (!currentUser.isDefaultPassword || localStorage.getItem(PASSWORD_PROMPTED_KEY) === currentUser.username) return;
+    localStorage.setItem(PASSWORD_PROMPTED_KEY, currentUser.username);
+    setAccountModalTab('change-password');
+  }, [currentUser.isDefaultPassword, currentUser.username]);
 
   const displayName = (currentUser.fullName || currentUser.username || 'User').trim();
   const roleLabel = admin ? 'Quản trị viên' : 'Thành viên';
@@ -94,7 +96,9 @@ const SidebarAccountComponent: React.FC<SidebarAccountProps> = ({
             <>
               <span className="flex flex-col min-w-0 flex-1 leading-tight">
                 <span className="text-[13px] font-semibold text-white truncate">{displayName}</span>
-                <span className="text-[11px] text-slate-400 truncate mt-0.5">{subLabel}</span>
+                <span className={`text-[11px] truncate mt-0.5 ${currentUser.isDefaultPassword ? 'text-amber-300' : 'text-slate-400'}`}>
+                  {currentUser.isDefaultPassword ? 'Nên đổi mật khẩu' : subLabel}
+                </span>
               </span>
               <MoreOutlined className="text-slate-400 text-sm shrink-0" />
             </>

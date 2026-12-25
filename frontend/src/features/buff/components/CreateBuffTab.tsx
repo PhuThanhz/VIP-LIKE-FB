@@ -1,19 +1,47 @@
-import { AppstoreOutlined, BulbOutlined, CheckCircleFilled, ClockCircleOutlined, CommentOutlined, ControlOutlined, DownOutlined, EditOutlined, ExclamationCircleOutlined, ExportOutlined, InfoCircleOutlined, InteractionOutlined, LikeOutlined, LoadingOutlined, ReloadOutlined, RobotOutlined, RocketOutlined, SafetyCertificateOutlined, SearchOutlined, SettingOutlined, ShareAltOutlined, ThunderboltFilled, UpOutlined, UserOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import {
+  AppstoreOutlined,
+  BulbOutlined,
+  CheckCircleFilled,
+  ClockCircleOutlined,
+  CommentOutlined,
+  ControlOutlined,
+  DownOutlined,
+  EditOutlined,
+  ExclamationCircleOutlined,
+  ExportOutlined,
+  InfoCircleOutlined,
+  InteractionOutlined,
+  LikeOutlined,
+  LoadingOutlined,
+  ReloadOutlined,
+  RobotOutlined,
+  RocketOutlined,
+  SafetyCertificateOutlined,
+  SearchOutlined,
+  ThunderboltFilled,
+  UpOutlined,
+  UserOutlined,
+  VideoCameraOutlined,
+} from '@ant-design/icons';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Button, Checkbox, Col, Dropdown, Input, InputNumber, Progress, Row, Segmented, Select, Switch, Tag, Tooltip } from 'antd';
 import PageCardItem from './PageCardItem';
 import PasteLinkInput from '../../../components/common/PasteLinkInput';
 const BuffViewModal = lazy(() => import('./BuffViewModal'));
 import { REACTIONS, SPEED_PRESETS } from '../constants';
-import { cleanPageName, extractCUser, formatDelaySeconds, formatDuration, getSpeedLabel, isUsableActor } from '../utils';
+import {
+  cleanPageName,
+  formatDelaySeconds,
+  formatDuration,
+  getSpeedLabel,
+  isUsableActor,
+} from '../utils';
 import { parseFacebookCookie } from '../../../utils/cookieHelper';
 import type { BuffController } from '../hooks/useBuffEngagementController';
 import LikeCapacityCard from './LikeCapacityCard';
-import { useCookieAlert } from '../../../components/common/CookieAlertManager';
 
 /** "New" tab: enter the post, engagement, pick accounts/Fanpages, run now or add to the queue */
 export default function CreateBuffTab({ controller }: { controller: BuffController }) {
-  const { openModal: openCookieModal } = useCookieAlert();
   const {
     actorMode,
     bmOverview,
@@ -30,7 +58,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
     combinedAlreadyLikedIds,
     commentListText,
     concurrency,
-    currentViaAccount,
     customCookie,
     customSpeed,
     delayMs,
@@ -128,7 +155,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
     customerTag,
     setCustomerTag,
     unlikedScannedPages,
-    deadViaSummary,
     usableUnlikedCount,
     viaFilter,
     viaGroupCounts,
@@ -143,7 +169,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
       : ceiling < 10
       ? Array.from({ length: ceiling }, (_, i) => i + 1)
       : [5, ...QUICK_LIKE_COUNTS.filter((n) => n <= ceiling)];
-  const actorUnit = actorMode === 'VIAS' ? 'tài khoản' : 'Page';
   // Real like ceiling for this post: runnable Pages/Vias, minus already-liked ones when dedupe is on
   const likeCeiling = autoSkipAlreadyLiked
     ? usableUnlikedCount
@@ -166,6 +191,10 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
     };
   }, []);
 
+  // The like-count buttons already pick Pages, so the full list stays closed until asked for
+  const [showPagePicker, setShowPagePicker] = useState(false);
+  const pickerOpen = showPagePicker || scannedPages.length === 0 || selectedAccountId === 'CUSTOM';
+
   return (
               <div className="space-y-5">
                 <Row gutter={[20, 20]} align="top">
@@ -184,28 +213,11 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 <span className="text-sm sm:text-base font-semibold text-slate-100">
                                   Bài viết
                                 </span>
-                                {targetPostUrl && (
-                                  <span className="text-xs text-slate-400">
-                                    {targetPostUrl.includes('/groups/')
-                                      ? 'Group Facebook'
-                                      : targetPostUrl.includes('/reel')
-                                      ? 'Video Reels'
-                                      : 'Bài viết'}
-                                  </span>
-                                )}
                               </div>
                             </div>
                           </div>
 
                           <div className="flex items-center gap-2 flex-wrap">
-                            <Tooltip title="Tăng lượt xem Video / Reels Facebook">
-                              <Button
-                                icon={<VideoCameraOutlined className="text-cyan-400" />}
-                                onClick={() => setBuffViewModalOpen(true)}
-                              >
-                                Buff View
-                              </Button>
-                            </Tooltip>
                             {/* Quick presets: 3 presets in 1 button to save a row of buttons on the form */}
                             <Dropdown
                               trigger={['click']}
@@ -222,6 +234,12 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     icon: <RobotOutlined className="text-purple-400" />,
                                     label: 'Like + bình luận AI',
                                     onClick: handleQuickPresetAiSeeding,
+                                  },
+                                  {
+                                    key: 'view',
+                                    icon: <VideoCameraOutlined />,
+                                    label: 'Tăng lượt xem video',
+                                    onClick: () => setBuffViewModalOpen(true),
                                   },
                                   {
                                     key: 'vias',
@@ -254,7 +272,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             <PasteLinkInput
                               value={targetPostUrl}
                               onChange={(val) => setTargetPostUrl(val)}
-                              placeholder="Dán link bài Facebook (Group, Fanpage, Profile, Reels)"
+                              placeholder="Dán link bài Facebook"
                             />
 
                             {/* Checking dedupe history */}
@@ -283,21 +301,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   className="text-xs p-0 h-auto text-amber-400 font-bold hover:underline shrink-0"
                                 >
                                   Bỏ chọn {combinedAlreadyLikedIds.size} tài khoản đã like
-                                </Button>
-                              </div>
-                            )}
-
-                            {/* Dead Vias silently shrink the like ceiling: say so before the run, not after */}
-                            {deadViaSummary.length > 0 && (
-                              <div className="mt-3 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-400/25 text-xs flex items-center justify-between gap-2">
-                                <span className="text-rose-200 flex items-center gap-2 min-w-0">
-                                  <ExclamationCircleOutlined className="text-rose-300 text-sm shrink-0" />
-                                  <span className="truncate">
-                                    Chỉ <b>{usableUnlikedCount}</b> {actorUnit} dùng được · {deadViaSummary.length} Via cần cập nhật Cookie
-                                  </span>
-                                </span>
-                                <Button size="small" onClick={() => openCookieModal()} className="shrink-0">
-                                  Cập nhật
                                 </Button>
                               </div>
                             )}
@@ -546,18 +549,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                           </div>
                         )}
 
-                        <div className="pt-2 border-t border-slate-800/70 flex flex-col sm:flex-row sm:items-center gap-2">
-                          <span className="text-[11px] font-medium text-slate-400 shrink-0">Khách hàng / Chiến dịch:</span>
-                          <Input
-                            size="small"
-                            allowClear
-                            maxLength={60}
-                            placeholder="Không bắt buộc (VD: Shop Hoa Lan) — dùng lọc Báo cáo tuần"
-                            value={customerTag}
-                            onChange={(e) => setCustomerTag(e.target.value)}
-                            className="sm:max-w-xs text-xs bg-slate-900/80 border-slate-700/80 text-slate-200"
-                          />
-                        </div>
                       </div>
 
                       {/* ENGAGEMENT FINE-TUNING PANEL */}
@@ -573,29 +564,26 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
 
                         {/* 1. Engagement type: Combo / Like / Comment */}
                         <div>
-                          <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                            Kiểu tương tác:
-                          </label>
                           <div className="grid grid-cols-3 gap-2">
                             <button
                               type="button"
                               onClick={() => setEngagementMode('LIKE_ONLY')}
-                              className={`p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                              className={`p-2.5 rounded-xl border flex items-center justify-center gap-2 transition-all cursor-pointer ${
                                 engagementMode === 'LIKE_ONLY'
-                                  ? 'border-blue-500 bg-blue-600/30 text-white font-bold shadow-md shadow-blue-500/20'
-                                  : 'border-slate-800 bg-slate-950/40 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                                  ? 'border-blue-500 bg-blue-500/10 text-blue-400'
+                                  : 'border-transparent bg-slate-800/60 text-slate-300 hover:text-slate-200 hover:border-slate-700'
                               }`}
                             >
                               <LikeOutlined className="text-base" />
-                              <span className="text-xs font-bold">Chỉ like/thả cảm xúc</span>
+                              <span className="text-xs font-bold">Like</span>
                             </button>
                             <button
                               type="button"
                               onClick={() => setEngagementMode('LIKE_AND_COMMENT')}
-                              className={`p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                              className={`p-2.5 rounded-xl border flex items-center justify-center gap-2 transition-all cursor-pointer ${
                                 engagementMode === 'LIKE_AND_COMMENT'
-                                  ? 'border-blue-500 bg-blue-600/30 text-white font-bold shadow-md shadow-blue-500/20'
-                                  : 'border-slate-800 bg-slate-950/40 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                                  ? 'border-blue-500 bg-blue-500/10 text-blue-400'
+                                  : 'border-transparent bg-slate-800/60 text-slate-300 hover:text-slate-200 hover:border-slate-700'
                               }`}
                             >
                               <CommentOutlined className="text-base" />
@@ -604,10 +592,10 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             <button
                               type="button"
                               onClick={() => setEngagementMode('COMMENT_ONLY')}
-                              className={`p-2.5 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                              className={`p-2.5 rounded-xl border flex items-center justify-center gap-2 transition-all cursor-pointer ${
                                 engagementMode === 'COMMENT_ONLY'
-                                  ? 'border-blue-500 bg-blue-600/30 text-white font-bold shadow-md shadow-blue-500/20'
-                                  : 'border-slate-800 bg-slate-950/40 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                                  ? 'border-blue-500 bg-blue-500/10 text-blue-400'
+                                  : 'border-transparent bg-slate-800/60 text-slate-300 hover:text-slate-200 hover:border-slate-700'
                               }`}
                             >
                               <EditOutlined className="text-base" />
@@ -616,23 +604,11 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                           </div>
                         </div>
 
-                        {/* Buff Share option (share to the Fanpage wall) */}
-                        <div className="px-3 py-2.5 rounded-xl border border-slate-800/80 flex items-center justify-between gap-3">
-                          <Tooltip title="Fanpage bấm Chia sẻ để đăng lên tường của mình, tăng tiếp cận">
-                            <span className="text-xs font-medium text-slate-200 flex items-center gap-2 cursor-help">
-                              <ShareAltOutlined className="text-slate-400" /> Chia sẻ lên tường Fanpage
-                            </span>
-                          </Tooltip>
-                          <Switch size="small" checked={enableShare} onChange={setEnableShare} />
-                        </div>
-
                         {/* 2. Reaction picker: 7 Facebook reactions + 2 natural-mix cards */}
                         {engagementMode !== 'COMMENT_ONLY' && (
                           <div className="space-y-2.5">
-                            <label className="text-xs font-semibold text-slate-300 block">Cảm xúc</label>
-
                             {/* Row 1: the 7 standard Facebook reactions */}
-                            <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 p-2 rounded-xl bg-slate-950/80 border border-slate-800">
+                            <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
                               {REACTIONS.filter((r) => !r.isRandom).map((r) => {
                                 const isSelected = selectedReaction === r.key;
                                 return (
@@ -642,7 +618,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     onClick={() => setSelectedReaction(r.key)}
                                     className={`py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer border active:scale-[0.95] hover:scale-[1.02] ${
                                       isSelected
-                                        ? 'bg-blue-600/30 border-blue-500 text-white shadow-md shadow-blue-500/20'
+                                        ? 'bg-blue-500/10 border-blue-500 text-blue-400'
                                         : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/60'
                                     }`}
                                     title={r.label}
@@ -665,7 +641,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     onClick={() => setSelectedReaction(r.key)}
                                     className={`px-3 py-2 rounded-xl flex items-center gap-2 transition-all cursor-pointer border text-left w-full ${
                                       isSelected
-                                        ? 'bg-blue-950/40 border-blue-500 text-white shadow-md shadow-blue-500/20'
+                                        ? 'bg-blue-500/10 border-blue-500 text-blue-400'
                                         : 'bg-slate-950/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                                     }`}
                                   >
@@ -693,15 +669,15 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   <CommentOutlined />
                                 </div>
                                 <span className="text-xs font-bold text-slate-200">
-                                  Nội dung bình luận seeding
+                                  Bình luận
                                 </span>
                                 {parsedCommentLines.length > 0 ? (
                                   <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-emerald-950/80 border border-emerald-700/60 text-emerald-300 font-bold">
-                                    {parsedCommentLines.length} dòng đã nạp
+                                    {parsedCommentLines.length} dòng
                                   </span>
                                 ) : (
                                   <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-950/60 border border-amber-800/60 text-amber-300 font-medium">
-                                    Chưa có dòng nào
+                                    Trống
                                   </span>
                                 )}
                               </div>
@@ -717,7 +693,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   className="bg-blue-600 hover:bg-blue-500 text-on-accent font-semibold text-xs h-7 px-2.5 rounded-lg border-none cursor-pointer"
                                   title="Tự viết bình luận bằng AI từ link bài"
                                 >
-                                  Tạo bằng AI
+                                  Viết bằng AI
                                 </Button>
                                 <Button
                                   size="small"
@@ -726,7 +702,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   className="text-xs h-7 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200 cursor-pointer font-medium"
                                   title="Mở Studio để chọn kịch bản theo ngành hoặc trộn Spintax"
                                 >
-                                  Soạn &amp; Mẫu seeding
+                                  Mẫu
                                 </Button>
                                 {parsedCommentLines.length > 0 && (
                                   <>
@@ -761,7 +737,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   onClick={() => setInlineCommentEditorOpen(!inlineCommentEditorOpen)}
                                   className="text-xs h-7 px-2 text-cyan-400 hover:text-cyan-300 cursor-pointer font-medium"
                                 >
-                                  {inlineCommentEditorOpen ? 'Thu gọn' : 'Nhập nhanh'}
+                                  {inlineCommentEditorOpen ? 'Thu gọn' : 'Tự nhập'}
                                 </Button>
                               </div>
                             </div>
@@ -794,10 +770,10 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             )}
 
                             {/* When there are no lines: 1-click script suggestions */}
-                            {parsedCommentLines.length === 0 && !inlineCommentEditorOpen && (
+                            {parsedCommentLines.length === 0 && !inlineCommentEditorOpen && seedingPresets.length > 0 && (
                               <div className="flex items-center gap-2 flex-wrap py-0.5">
                                 <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-                                  <BulbOutlined className="text-amber-400" /> Mẫu nhanh:
+                                  <BulbOutlined className="text-amber-400" />
                                 </span>
                                 {seedingPresets.map((pr) => (
                                   <button
@@ -849,7 +825,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             <div className="flex items-center gap-2">
                               <ControlOutlined className="text-cyan-400 text-sm" />
                               <span className="text-xs font-bold text-slate-200">
-                                Tốc độ &amp; Nâng cao
+                                Cài đặt thêm
                               </span>
                               <span className="text-[10px] text-cyan-300 font-mono bg-cyan-950/80 border border-cyan-800/60 px-2 py-0.5 rounded-full">
                                 {getSpeedLabel(speedMode, customSpeed, delayMs, engagementMode !== 'LIKE_ONLY')} · {concurrency} luồng{dripFeedMode ? ` · rải ${dripDurationMinutes}p` : ''}
@@ -872,7 +848,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     </span>
                                     <span className="text-[11px] text-slate-400">
                                       {engagementMode !== 'LIKE_ONLY'
-                                        ? `Khi có bình luận, mỗi lượt nghỉ ít nhất 12s (hiện tại: ${formatDelaySeconds(delayMs)})`
+                                        ? 'nghỉ ít nhất 12s'
                                         : `nghỉ ${formatDelaySeconds(delayMs)} giữa các like`}
                                     </span>
                                   </div>
@@ -927,7 +903,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
                                     <span className="text-slate-200 font-semibold block">Giả lập người thật</span>
-                                    <span className="text-[10px] text-slate-400">Đọc bài tự nhiên</span>
                                   </div>
                                   <Checkbox
                                     checked={enableHumanBehavior}
@@ -942,7 +917,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/80 border border-slate-800 text-xs shadow-sm">
                                     <div>
                                       <span className="text-slate-200 font-bold block">Độ trễ</span>
-                                      <span className="text-[10px] text-slate-400">Nghỉ giữa các lượt</span>
                                     </div>
                                     <Select
                                       size="small"
@@ -968,7 +942,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
                                     <span className="text-slate-200 font-semibold block">Đổi Page nhanh</span>
-                                    <span className="text-[10px] text-slate-400">Chuyển trực tiếp trên bài</span>
                                   </div>
                                   <Checkbox
                                     checked={fastSwitch}
@@ -983,7 +956,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     <span className="text-slate-200 font-semibold flex items-center gap-1">
                                       <ThunderboltFilled className="text-sky-400" /> Số luồng
                                     </span>
-                                    <span className="text-[11px] text-slate-400">Nhiều luồng chạy nhanh hơn</span>
                                   </div>
                                   <Segmented
                                     block
@@ -1002,7 +974,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
                                     <span className="text-slate-200 font-semibold block">Buff nhỏ giọt</span>
-                                    <span className="text-[10px] text-slate-400">Rải đều theo thời gian</span>
                                   </div>
                                   <div className="flex items-center gap-2">
                                     {dripFeedMode && (
@@ -1031,7 +1002,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
                                     <span className="text-slate-200 font-semibold block">Bảo vệ Via</span>
-                                    <span className="text-[10px] text-slate-400">Nghỉ theo đợt &amp; chống chặn</span>
                                   </div>
                                   <Checkbox
                                     checked={antiCheckpointGuard}
@@ -1044,7 +1014,6 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-white/[0.08] text-xs">
                                   <div>
                                     <span className="text-slate-200 font-semibold block">Tự bù Via</span>
-                                    <span className="text-[10px] text-slate-400">Đổi Via khác khi gặp lỗi</span>
                                   </div>
                                   <Checkbox
                                     checked={autoFailoverLiveVia}
@@ -1055,6 +1024,18 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                 </div>
                               </div>
 
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="text-xs text-slate-200">Chia sẻ lên tường Fanpage</span>
+                                <Switch size="small" checked={enableShare} onChange={setEnableShare} />
+                              </div>
+                              <Input
+                                allowClear
+                                maxLength={60}
+                                placeholder="Tên khách hàng"
+                                value={customerTag}
+                                onChange={(e) => setCustomerTag(e.target.value)}
+                              />
+
                               {/* Avoid duplicate likes checkbox */}
                               <div className="flex items-center justify-between p-2.5 rounded-xl border border-slate-800/80 bg-slate-950/60 text-xs">
                                 <Checkbox
@@ -1062,11 +1043,8 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   onChange={(e) => setAutoSkipAlreadyLiked(e.target.checked)}
                                   className="text-slate-200 font-medium"
                                 >
-                                  Tự bỏ qua tài khoản/page đã like bài này
+                                  Bỏ qua Page đã like bài này
                                 </Checkbox>
-                                <span className="text-amber-400 font-semibold text-[11px] hidden sm:inline">
-                                  Chống trùng
-                                </span>
                               </div>
                             </div>
                           )}
@@ -1082,7 +1060,8 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             <span className="w-6 h-6 rounded-full bg-slate-800 border border-slate-700 text-slate-300 font-semibold flex items-center justify-center text-xs shrink-0">
                               3
                             </span>
-                            <span className="text-sm sm:text-base font-semibold text-slate-100">Tài khoản thực hiện</span>
+                            <span className="text-sm sm:text-base font-semibold text-slate-100">Page chạy</span>
+                            <span className="text-sm text-slate-400 tabular-nums">{selectedPageIds.length}/{scannedPages.length}</span>
                           </div>
                           <div className="flex items-center gap-2">
                             <Button
@@ -1105,13 +1084,18 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                               type="text"
                               size="small"
                               onClick={() => handleOpenManagePages(selectedAccountId)}
-                              className="!text-[#409cff] text-xs"
+                              className="!text-blue-300 text-xs"
                             >
                               Quản lý Page
+                            </Button>
+                            <Button size="small" onClick={() => setShowPagePicker((v) => !v)} aria-expanded={pickerOpen}>
+                              {pickerOpen ? 'Thu gọn' : 'Tự chọn'}
                             </Button>
                           </div>
                         </div>
 
+                        {pickerOpen && (
+                        <>
                         {/* Parent account dropdown */}
                         <div>
                           <label className="block text-[12px] text-slate-400 mb-1.5">Via sở hữu Page</label>
@@ -1285,7 +1269,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                         ],
                                       }}
                                     >
-                                      <Button type="text" size="small" className="!text-[#409cff] text-xs">
+                                      <Button type="text" size="small" className="!text-blue-300 text-xs">
                                         Chọn nhanh <DownOutlined className="text-[9px]" />
                                       </Button>
                                     </Dropdown>
@@ -1369,7 +1353,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                   size="small"
                                   type="text"
                                   onClick={handleReplaceExpiredPagesWithLiveOnes}
-                                  className="!text-[#409cff] text-xs shrink-0"
+                                  className="!text-blue-300 text-xs shrink-0"
                                 >
                                   Thay bằng Page live
                                 </Button>
@@ -1390,7 +1374,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                     message.success('Đã tự bỏ chọn các Page đã like bài này!');
                                   }}
                                   type="text"
-                                  className="!text-[#409cff] text-xs shrink-0"
+                                  className="!text-blue-300 text-xs shrink-0"
                                 >
                                   Bỏ chọn Page đã like
                                 </Button>
@@ -1434,7 +1418,7 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                                       size="small"
                                       onClick={() => setPageDisplayLimit((prev) => prev + 60)}
                                       type="text"
-                                      className="!text-[#409cff] text-xs"
+                                      className="!text-blue-300 text-xs"
                                     >
                                       Hiện thêm 60
                                     </Button>
@@ -1463,6 +1447,8 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                             </button>
                           </div>
                         )}
+                        </>
+                        )}
                       </div>
                     </div>
                   </Col>
@@ -1486,27 +1472,15 @@ export default function CreateBuffTab({ controller }: { controller: BuffControll
                               muted: buffMode === 'SINGLE' ? !targetPostUrl : parsedBatchLinks.length === 0,
                             },
                             {
-                              k: 'Loại',
-                              v: engagementMode === 'LIKE_ONLY' ? 'Chỉ like' : engagementMode === 'COMMENT_ONLY' ? 'Chỉ bình luận' : 'Like + bình luận',
-                            },
-                            {
-                              k: 'Cảm xúc',
-                              v: (() => {
-                                const r = REACTIONS.find((x) => x.key === selectedReaction);
-                                return r ? `${r.emoji} ${r.shortLabel}` : selectedReaction;
-                              })(),
-                            },
-                            {
-                              k: 'Tài khoản',
-                              v: `${selectedPageIds.length} ${actorMode === 'VIAS' ? 'tài khoản cá nhân' : 'Page'}`,
+                              k: 'Page',
+                              v: `${selectedPageIds.length}`,
                               muted: selectedPageIds.length === 0,
                             },
-                            { k: 'Tốc độ', v: `${getSpeedLabel(speedMode, customSpeed, delayMs, engagementMode !== 'LIKE_ONLY')} · ${concurrency} luồng` },
                             {
-                              k: 'Ước tính',
+                              k: 'Thời gian',
                               v: runEstimate
                                 ? `~${formatDuration(runEstimate.total)}${runEstimate.links > 1 ? ` (${formatDuration(runEstimate.perLink)}/bài)` : ''}`
-                                : 'Chưa đủ thông tin',
+                                : '—',
                               muted: !runEstimate,
                             },
                           ].map((row) => (

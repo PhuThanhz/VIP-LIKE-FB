@@ -47,13 +47,12 @@ export default function LikeCapacityCard({ bmOverview }: { bmOverview: any }) {
 
       <div>
         <div className="text-2xl font-semibold text-slate-100 leading-none">~{perPost}</div>
-        <div className="text-xs text-slate-500 mt-1.5">
-          like/bài (ước tính) · {liveUsable} Page dùng được
-          {maxPerPost > 0 && estimateTotal > maxPerPost ? ` · tối đa ${maxPerPost}` : ''}
-        </div>
+        <div className="mt-1.5 text-xs text-slate-500">like mỗi bài</div>
       </div>
 
-      <div className="divide-y divide-slate-800/80 border-t border-slate-800/80">
+      <details>
+        <summary className="cursor-pointer text-[13px] text-blue-400">Theo từng Via</summary>
+      <div className="mt-2 divide-y divide-slate-800/80">
         {rows.map((r) => (
           <div key={r.uid} className="py-2 text-xs">
             <div className="flex items-center gap-2">
@@ -74,7 +73,7 @@ export default function LikeCapacityCard({ bmOverview }: { bmOverview: any }) {
                   title={
                     r.rate === null
                       ? 'Chưa đủ dữ liệu 7 ngày, tạm tính 100%'
-                      : `${r.recentSuccess}/${r.recentTried} successful in 7 days`
+                      : `${r.recentSuccess}/${r.recentTried} thành công trong 7 ngày`
                   }
                 >
                   <span className={r.rate !== null && r.rate < 0.7 ? 'text-amber-300' : ''}>
@@ -86,6 +85,7 @@ export default function LikeCapacityCard({ bmOverview }: { bmOverview: any }) {
           </div>
         ))}
       </div>
+      </details>
     </div>
   );
 }

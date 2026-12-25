@@ -1,18 +1,17 @@
 import { offerTopUpAfterCookieUpdate } from '../../utils/topUp';
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Modal, Tabs, Alert, Input, Button, Tag, Space, Segmented, Typography, Table, Badge, App } from 'antd';
 import {
-  WarningFilled,
-  AlertOutlined,
-  CheckCircleOutlined,
-  ReloadOutlined,
-  ThunderboltOutlined,
-  SafetyCertificateOutlined,
-  CloseOutlined,
-  KeyOutlined,
-  ExclamationCircleOutlined,
-  LinkOutlined,
-} from '@ant-design/icons';
+  Modal,
+  Tabs,
+  Input,
+  Button,
+  Tag,
+  Space,
+  Segmented,
+  Typography,
+  App,
+} from 'antd';
+import { CheckCircleOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import api from '../../config/axios';
 import { useVisibleInterval } from '../../hooks/useVisibleInterval';
 import { parseFacebookCookie } from '../../utils/cookieHelper';
@@ -172,29 +171,9 @@ export const CookieAlertProvider: React.FC<{
               duration: 10,
             });
           }
-        } else {
-          // First load: if some Vias are already dead, warn once so the user knows
-          if (deadCount > 0) {
-            notification.warning({
-              key: 'init-dead-cookie-warning',
-              message: '⚠️ Một số Via cần cập nhật Cookie',
-              description: `${deadCount} Via đã hết hạn hoặc dính checkpoint. Cập nhật để không gián đoạn tương tác.`,
-              placement: 'bottomRight',
-              duration: 8,
-              btn: (
-                <Button
-                  size="small"
-                  type="primary"
-                  onClick={() => setIsModalOpen(true)}
-                  icon={<ThunderboltOutlined />}
-                >
-                  Xem & Cập nhật
-                </Button>
-              ),
-            });
-          }
-          isFirstLoadRef.current = false;
         }
+        // Vias already dead on first load are shown by the strip on the page, without a popup
+        isFirstLoadRef.current = false;
 
         knownDeadUidsRef.current = currentUids;
       }
@@ -384,69 +363,6 @@ export const CookieAlertProvider: React.FC<{
   );
 };
 
-/** Warning banner pinned at the top of the page */
-export const CookieAlertBanner: React.FC = () => {
-  const { totalDeadCount, deadVias, openModal } = useCookieAlert();
-  const [dismissed, setDismissed] = useState(false);
-
-  // Show the banner again if the number of dead vias goes up
-  const prevCountRef = useRef(totalDeadCount);
-  useEffect(() => {
-    if (totalDeadCount > prevCountRef.current) {
-      setDismissed(false);
-    }
-    prevCountRef.current = totalDeadCount;
-  }, [totalDeadCount]);
-
-  if (totalDeadCount === 0 || dismissed) return null;
-
-  const firstFew = deadVias.slice(0, 3).map((v) => v.viaName || v.uid).join(', ');
-  const more = deadVias.length > 3 ? ` và ${deadVias.length - 3} Via khác` : '';
-
-  return (
-    <div className="relative z-30 bg-gradient-to-r from-rose-950/90 via-red-900/80 to-amber-950/90 border-b border-rose-600/40 px-4 py-2.5 shadow-lg backdrop-blur-md animate-in fade-in duration-300">
-      <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs sm:text-sm">
-        <div className="flex items-center gap-2.5 min-w-0 text-rose-200">
-          <span className="relative flex h-3 w-3 shrink-0">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
-          </span>
-          <WarningFilled className="text-amber-400 text-base shrink-0" />
-          <div className="truncate">
-            <span className="font-bold text-white uppercase tracking-wide mr-1.5">
-              Cảnh báo hết hạn cookie:
-            </span>
-            <span className="text-rose-100">
-              <strong className="text-amber-300 font-bold">{totalDeadCount} Via</strong> đang bị gián đoạn ({firstFew}{more}). Vui lòng cập nhật Cookie để tiếp tục tương tác!
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <Button
-            size="small"
-            type="primary"
-            danger
-            icon={<ThunderboltOutlined />}
-            onClick={() => openModal()}
-            className="!font-semibold shadow-md !bg-rose-600 hover:!bg-rose-500 !border-rose-400"
-          >
-            Cập nhật Cookie ngay
-          </Button>
-          <Button
-            size="small"
-            type="text"
-            icon={<CloseOutlined />}
-            onClick={() => setDismissed(true)}
-            className="!text-rose-300 hover:!text-white hover:!bg-rose-900/50"
-            title="Tạm ẩn cảnh báo"
-          />
-        </div>
-      </div>
-    </div>
-  );
-};
-
 /** Warning & quick Cookie update popup modal */
 export const CookieAlertModal: React.FC<{
   open: boolean;
@@ -577,13 +493,7 @@ export const CookieAlertModal: React.FC<{
       className="cookie-alert-modal apple-sheet"
       title={
         <div className="flex items-center gap-2.5">
-          <span className="h-7 w-7 rounded-full bg-rose-500/15 text-rose-400 inline-flex items-center justify-center text-[13px]">
-            <WarningFilled />
-          </span>
-          <div className="leading-tight">
-            <div className="text-[15px] font-semibold text-white">Via cần cập nhật Cookie</div>
-            <div className="text-[12px] font-normal text-slate-400">Cookie hết hạn hoặc bị checkpoint</div>
-          </div>
+          Cookie của Via
         </div>
       }
     >
@@ -605,9 +515,7 @@ export const CookieAlertModal: React.FC<{
               children: (
                 <div className="space-y-4 pt-1">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="text-[13px] text-slate-400 leading-relaxed m-0">
-                      Via lỗi sẽ tạm dừng tương tác để tránh bị khóa. Dán Cookie mới để chạy lại.
-                    </p>
+                    <p className="m-0 text-[13px] text-slate-300">Dán cookie mới để chạy lại.</p>
                     <Button
                       size="small"
                       loading={isCheckingHealth}
@@ -731,7 +639,7 @@ export const CookieAlertModal: React.FC<{
             {
               key: 'update',
               label: (
-<span>Cập nhật Cookie</span>
+<span>Cập nhật</span>
               ),
               children: (
                 <div className="space-y-4 pt-1">
@@ -740,23 +648,23 @@ export const CookieAlertModal: React.FC<{
                     if (targetUid && !chips.some((v) => v.uid === targetUid)) {
                       chips.unshift({ id: targetUid, uid: targetUid, tokenStatus: 'EXPIRED' });
                     }
-                    if (chips.length <= 1) return null;
+                    if (chips.length === 0) return null;
                     return (
-                      <div className="space-y-2">
-                        <div className="text-[12px] text-slate-400">Via cần cập nhật</div>
+                      <div>
                         <div className="flex gap-2 flex-wrap">
                           {chips.map((v) => (
                             <button
                               key={v.uid}
                               type="button"
                               onClick={() => setTargetUid(v.uid)}
-                              className={`px-3 h-7 rounded-full text-[12px] transition-colors ${
+                              title={v.uid}
+                              className={`h-9 rounded-full px-4 text-[13px] font-medium transition-colors cursor-pointer ${
                                 targetUid === v.uid
-                                  ? 'bg-[#0a84ff] text-white'
-                                  : 'bg-white/[0.06] text-slate-300 hover:bg-white/[0.1]'
+                                  ? 'bg-white text-slate-900'
+                                  : 'bg-white/10 text-white hover:bg-white/20'
                               }`}
                             >
-                              {v.viaName || v.uid} {v.viaName ? `(${v.uid})` : ''}
+                              {v.viaName || v.uid}
                             </button>
                           ))}
                         </div>
@@ -764,17 +672,16 @@ export const CookieAlertModal: React.FC<{
                     );
                   })()}
 
-                  <div>
-                    <label className="block text-[12px] text-slate-400 mb-1.5">
-                      UID tài khoản{selectedViaInfo?.viaName ? ` · ${selectedViaInfo.viaName}` : ''}
-                    </label>
+                  {/* The chips already name the Via; ask for a UID only for one outside that list */}
+                  {!selectedViaInfo && <div>
+                    <label className="mb-1.5 block text-[13px] text-slate-300">UID</label>
                     <Input
                       value={targetUid}
                       onChange={(e) => setTargetUid(e.target.value.trim())}
-                      placeholder="Nhập UID tài khoản (VD: 100089123456789)"
-                      className="font-mono text-sm"
+                      placeholder="100089123456789"
+                      className="text-sm"
                     />
-                  </div>
+                  </div>}
 
                   {/* COOKIE INPUT METHOD */}
                   <Segmented
@@ -782,7 +689,7 @@ export const CookieAlertModal: React.FC<{
                     value={cookieInputMode}
                     onChange={(v) => setCookieInputMode(v as typeof cookieInputMode)}
                     options={[
-                      { label: 'Dán Cookie / JSON', value: 'full' },
+                      { label: 'Cookie đầy đủ', value: 'full' },
                       { label: 'Chỉ xs', value: 'xs_only' },
                     ]}
                   />
@@ -790,15 +697,15 @@ export const CookieAlertModal: React.FC<{
                   {cookieInputMode === 'full' ? (
                     <div>
                       <label className="block text-[12px] text-slate-400 mb-1.5">
-                        Cookie mới — xuất từ J2TEAM Cookies hoặc Cookie-Editor trên facebook.com rồi dán vào đây
+                        Cookie mới
                       </label>
                       <TextArea
                         ref={cookieTextAreaRef}
                         rows={6}
                         value={newCookie}
                         onChange={(e) => setNewCookie(e.target.value)}
-                        placeholder="Dán JSON hoặc chuỗi c_user=…; xs=…"
-                        className="font-mono text-xs"
+                        placeholder="Dán cookie từ J2TEAM hoặc Cookie-Editor"
+                        className="!text-[13px]"
                       />
 
                       {newCookie.trim() && (
@@ -854,7 +761,7 @@ export const CookieAlertModal: React.FC<{
                   ) : (
                     <div>
                       <label className="block text-[12px] text-slate-400 mb-1.5">
-                        Giá trị xs — chỉ lưu c_user + xs nên dễ bị checkpoint hơn
+                        xs · dễ bị checkpoint hơn
                       </label>
                       <TextArea
                         rows={3}
@@ -884,7 +791,7 @@ export const CookieAlertModal: React.FC<{
 
                   <div>
                     <label className="block text-[12px] text-slate-400 mb-1.5">
-                      Proxy <span className="text-slate-500">· không bắt buộc, để trống để giữ proxy cũ</span>
+                      Proxy <span className="text-slate-500">· không bắt buộc</span>
                     </label>
                     <Input
                       value={newProxy}
@@ -915,12 +822,12 @@ export const CookieAlertModal: React.FC<{
             {
               key: 'check',
               label: (
-<span>Kiểm tra Cookie</span>
+<span>Kiểm tra</span>
               ),
               children: (
                 <div className="space-y-4 pt-1">
                   <p className="text-[13px] text-slate-400 leading-relaxed m-0">
-                    Kiểm tra một Cookie còn sống, hết hạn hay bị checkpoint. Không lưu gì vào hệ thống.
+                    Chỉ kiểm tra, không lưu.
                   </p>
 
                   <div>

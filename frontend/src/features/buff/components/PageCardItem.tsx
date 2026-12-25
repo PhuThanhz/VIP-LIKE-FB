@@ -36,18 +36,17 @@ export const PageCardItem = memo<PageCardItemProps>(({
             src={avatarUrl}
             alt={cleanName}
             loading="lazy"
-            className="w-full h-full object-cover"
+            className="absolute inset-0 w-full h-full object-cover"
             onError={(e) => {
-              (e.target as HTMLElement).style.display = 'none';
-              const fallback = (e.target as HTMLElement).nextElementSibling as HTMLElement;
-              if (fallback) fallback.classList.remove('hidden');
+              // The initials below are always drawn; dropping the picture reveals them
+              e.currentTarget.style.display = 'none';
             }}
           />
         ) : null}
         <div
-          className={`w-full h-full text-on-accent font-semibold text-[10px] items-center justify-center ${
+          className={`w-full h-full text-on-accent font-semibold text-[10px] flex items-center justify-center ${
             actorMode === 'VIAS' ? 'bg-emerald-600' : getAvatarGradient(cleanName)
-          } ${avatarUrl ? 'hidden' : 'flex'}`}
+          }`}
         >
           {getInitials(cleanName)}
         </div>

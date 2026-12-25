@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { WORKER_BASE_URL } from '../../../config/axios';
 import { useVisibleInterval } from '../../../hooks/useVisibleInterval';
@@ -62,8 +62,10 @@ function usePolledResource<T>(
     } catch {
       // Ignore canceled / transient polling errors
     } finally {
-      inFlightRef.current = false;
-      if (abortRef.current === controller) abortRef.current = null;
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        inFlightRef.current = false;
+      }
     }
   }, [url]);
 
@@ -71,6 +73,9 @@ function usePolledResource<T>(
     refetch();
     return () => {
       abortRef.current?.abort();
+      // Let a remount fetch right away instead of waiting for the next interval
+      abortRef.current = null;
+      inFlightRef.current = false;
     };
   }, [refetch]);
 
@@ -84,7 +89,7 @@ export function useBuffQueue() {
   const queueHasRunning = queueItems.some((i) => i.status === 'RUNNING');
 
   const fetchBuffQueue = usePolledResource<any[]>(
-    `${WORKER_BASE_URL}/api/buff-queue/list`,
+    `${WORKER_BASE_URL}/api/buff-queue/list?slim=1`,
     (data) => (data?.success ? data.queue || [] : null),
     setQueueItems,
     queueHasRunning ? 3000 : 8000
@@ -150,11 +155,17 @@ export function useSystemSettings() {
     maxDailyPageActions: 25,
   });
 
+  /** What the backend holds: null until loaded */
+  const [saved, setSaved] = useState<any>(null);
+  const settingsUnsaved = useMemo(() => Boolean(saved) && JSON.stringify(saved) !== JSON.stringify(systemSettings), [saved, systemSettings]);
+  const discardSettings = useCallback(() => saved && setSystemSettings(saved), [saved]);
+
   const fetchSettings = useCallback(async (signal?: AbortSignal) => {
     try {
       const res = await axios.get(`${WORKER_BASE_URL}/api/buff-settings`, { signal });
       if (res.data?.success && res.data.settings) {
         setSystemSettings(res.data.settings);
+        setSaved(res.data.settings);
       }
     } catch {}
   }, []);
@@ -165,5 +176,5 @@ export function useSystemSettings() {
     return () => controller.abort();
   }, [fetchSettings]);
 
-  return { systemSettings, setSystemSettings, fetchSettings };
+  return { systemSettings, setSystemSettings, fetchSettings, settingsUnsaved, discardSettings };
 }

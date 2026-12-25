@@ -112,6 +112,19 @@ function saveSettings(settings) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Kind of a message for the history list, read from its title line */
+function detectEventType(title) {
+  const s = String(title || '').toLowerCase();
+  if (s.includes('kết nối telegram')) return 'TEST';
+  if (s.includes('via cần đăng nhập')) return 'VIA_DEAD';
+  if (s.includes('facebook chặn')) return 'ACTION_BLOCKED';
+  if (s.includes('đã dừng tất cả')) return 'EMERGENCY_STOP';
+  if (s.includes('có bài mới')) return 'HUNTER';
+  if (s.includes('hàng đợi') || s.includes('lỗi liên tiếp')) return 'QUEUE_IDLE';
+  if (/xong \d+\/\d+/.test(s)) return 'BUFF_COMPLETED';
+  return 'GENERAL';
+}
+
 /** Sends 1 message; retries up to 2 times on network errors / Telegram overload (5xx, 429) */
 async function sendTelegramMessage(text, parseMode = 'HTML', replyMarkup = null) {
   const settings = loadSettings();
@@ -119,7 +132,7 @@ async function sendTelegramMessage(text, parseMode = 'HTML', replyMarkup = null)
   const chatId = settings.telegramChatId;
 
   if (!token || !chatId) {
-    return { success: false, reason: 'Telegram Bot Token or Chat ID is not configured' };
+    return { success: false, reason: 'Chưa nhập Bot token hoặc Chat ID' };
   }
 
   const url = `https://api.telegram.org/bot${token}/sendMessage`;
@@ -128,15 +141,7 @@ async function sendTelegramMessage(text, parseMode = 'HTML', replyMarkup = null)
 
   const cleanText = (text || '').replace(/<[^>]*>/g, '');
   const firstLine = (text || '').split('\n')[0]?.replace(/<[^>]*>/g, '')?.trim() || 'Telegram notification';
-  let eventType = 'GENERAL';
-  const upper = (text || '').toUpperCase();
-  if (upper.includes('BUFF HOÀN TẤT') || upper.includes('CHIẾN DỊCH') || upper.includes('BUFF CAMPAIGN COMPLETE') || upper.includes('CAMPAIGN')) eventType = 'BUFF_COMPLETED';
-  else if (upper.includes('CHECKPOINT') || (upper.includes('VIA') && (upper.includes('HẾT HẠN') || upper.includes('EXPIRED')))) eventType = 'VIA_DEAD';
-  else if (upper.includes('HẠN CHẾ') || upper.includes('ACTION_BLOCKED') || upper.includes('CHẶN') || upper.includes('QUÁ NHANH') || upper.includes('RESTRICT') || upper.includes('ACTION BLOCKED') || upper.includes('TOO FAST')) eventType = 'ACTION_BLOCKED';
-  else if (upper.includes('KHẨN CẤP') || upper.includes('DỪNG') || upper.includes('EMERGENCY')) eventType = 'EMERGENCY_STOP';
-  else if (upper.includes('BÀI VIẾT MỚI') || upper.includes('HUNTER') || upper.includes('NEW POST')) eventType = 'HUNTER';
-  else if (upper.includes('HÀNG ĐỢI') || upper.includes('QUEUE')) eventType = 'QUEUE_IDLE';
-  else if (upper.includes('TEST') || upper.includes('XÁC NHẬN KẾT NỐI') || upper.includes('CONNECTION CONFIRMED')) eventType = 'TEST';
+  const eventType = detectEventType(firstLine);
 
   const payload = {
     chat_id: chatId,
@@ -197,7 +202,7 @@ async function sendTelegramPhoto(photoPathOrBuffer, caption = '', { parseMode = 
   const chatId = settings.telegramChatId;
 
   if (!token || !chatId) {
-    return { success: false, reason: 'Telegram Bot Token or Chat ID is not configured' };
+    return { success: false, reason: 'Chưa nhập Bot token hoặc Chat ID' };
   }
 
   const url = `https://api.telegram.org/bot${token}/sendPhoto`;
@@ -301,7 +306,7 @@ function sendAlert(text, { critical = false, replyMarkup = null } = {}) {
   if (critical) return sendTelegramMessage(text, 'HTML', replyMarkup);
   const settings = loadSettings();
   if (!settings.telegramBotToken || !settings.telegramChatId) {
-    return Promise.resolve({ success: false, reason: 'Telegram is not configured' });
+    return Promise.resolve({ success: false, reason: 'Chưa kết nối Telegram' });
   }
   pendingDigest.push({ text, at: Date.now(), replyMarkup });
   return Promise.resolve({ success: true, queued: true });
@@ -320,7 +325,7 @@ async function flushDigest() {
   }
 
   const sep = '\n\n';
-  let chunk = `📬 <b>${items.length} notifications</b>`;
+  let chunk = `📬 <b>${items.length} thông báo</b>`;
   for (const it of items) {
     if ((chunk + sep + it.text).length > TELEGRAM_MAX_CHARS) {
       await sendTelegramMessage(chunk);
@@ -341,22 +346,16 @@ digestTimer.unref?.();
 async function notifyViaDead(viaInfo = {}, error = '') {
   const settings = loadSettings();
   if (!settings.notifyOnViaDead) return;
-
-  const now = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-  const msg = [
-    `🚨 <b>[FB VIA PROTECTION ALERT]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `👤 <b>Via name:</b> ${viaInfo.viaName || viaInfo.name || 'Unknown'}`,
-    `🆔 <b>UID:</b> <code>${viaInfo.uid || 'N/A'}</code>`,
-    `🌐 <b>Proxy:</b> <code>${viaInfo.proxyUrl ? viaInfo.proxyUrl.replace(/:[^:]+@/, ':***@') : 'Direct IP'}</code>`,
-    `⚠️ <b>Status:</b> <b>${viaInfo.tokenStatus || 'CHECKPOINT / DIE'}</b>`,
-    `📝 <b>Details:</b> ${error || 'Cookie expired or FB requires verification'}`,
-    `⏰ <b>Time:</b> ${now}`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `🛡️ <i>This Via has been marked as failing and won't be used for new runs. Update its Cookie to use it again.</i>`,
-  ].join('\n');
-
-  return sendAlert(msg, { critical: true });
+  const status = viaInfo.tokenStatus === 'EXPIRED' ? 'Hết cookie' : 'Bị checkpoint';
+  return sendAlert(
+    [
+      `🔴 <b>Via cần đăng nhập lại</b>`,
+      `${esc(viaInfo.viaName || viaInfo.name || 'Không rõ tên')} · <code>${esc(viaInfo.uid || '—')}</code>`,
+      `${status}${error ? ` · ${esc(error).slice(0, 200)}` : ''}`,
+      `Via này tạm nghỉ cho tới khi bạn cập nhật cookie.`,
+    ].join('\n'),
+    { critical: true, replyMarkup: keyboard([['👤 Xem Via', 'vias']]) }
+  );
 }
 
 // 2. HUNTER NEW POST NOTIFICATION
@@ -364,29 +363,23 @@ async function notifyPostHunted({ targetName, targetUrl, postUrl, delayMinutes, 
   const settings = loadSettings();
   if (!settings.notifyOnHunter) return;
 
-  const now = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
   const msg = [
-    `🎯 <b>[HUNTER: BÀI MỚI PHÁT HIỆN]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `📌 <b>Nguồn:</b> ${targetName || 'Fanpage/Group'}`,
-    `🔗 <b>Link bài:</b> <a href="${postUrl}">${postUrl}</a>`,
-    Number.isFinite(existingReactions) && existingReactions > 0
-      ? `👍 <b>Like hiện có trên bài:</b> ${existingReactions}`
-      : '',
-    `⚡ <b>Mục tiêu buff:</b> ${targetLikes === 'ALL' ? 'xoay vòng toàn bộ Page' : `${targetLikes || 30} like & tương tác`}`,
-    `⏳ <b>Chờ tự nhiên:</b> ${Number(delayMinutes) || 0} phút trước khi chạy`,
-    `⏰ <b>Phát hiện lúc:</b> ${now}`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `🤖 <i>Đã tự động đưa vào Hàng chờ! Bấm nút bên dưới nếu muốn bỏ qua hoặc chạy ngay:</i>`,
-  ].filter(Boolean).join('\n');
+    `🎯 <b>Có bài mới</b> · ${esc(targetName || 'Fanpage/Group')}`,
+    linkTag(postUrl),
+    [
+      targetLikes === 'ALL' ? 'Tất cả Page' : `${targetLikes || 30} like`,
+      Number(delayMinutes) > 0 ? `chạy sau ${Number(delayMinutes)} phút` : 'chạy ngay',
+      Number.isFinite(existingReactions) && existingReactions > 0 ? `đang có ${existingReactions} like` : '',
+    ].filter(Boolean).join(' · '),
+  ].join('\n');
 
   const safeTaskId = taskId ? String(taskId).slice(0, 56) : '';
   const replyMarkup = safeTaskId
     ? {
         inline_keyboard: [
           [
-            { text: '⏭️ Bỏ qua bài này', callback_data: `hskip:${safeTaskId}` },
-            { text: '⚡ Buff ngay', callback_data: `hrun:${safeTaskId}` },
+            { text: '⏭️ Bỏ qua', callback_data: `hskip:${safeTaskId}` },
+            { text: '⚡ Chạy ngay', callback_data: `hrun:${safeTaskId}` },
           ],
         ],
       }
@@ -413,188 +406,117 @@ async function notifyBuffCompleted({
   const settings = loadSettings();
   if (!settings.notifyOnBuffDone) return;
 
-  const now = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-  const successRate = total > 0 ? Math.round((success / total) * 100) : 0;
-  const statusEmoji = successRate >= 80 ? '🎉' : '⚠️';
-  const refillText = autoRefilled > 0 ? ` <i>(auto-replaced ${autoRefilled} failed Pages to reach the KPI)</i>` : '';
-
-  const requestedKpi = parseInt(originalTarget, 10) || total;
-  const isCapped = requestedKpi > total;
-
+  const rate = total > 0 ? Math.round((success / total) * 100) : 0;
+  const requested = parseInt(originalTarget, 10) || total;
   const msg = [
-    `${statusEmoji} <b>[BUFF CAMPAIGN COMPLETE]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `🔗 <b>Post:</b> <a href="${targetUrl}">${targetUrl}</a>`,
-    `❤️ <b>Reaction type:</b> ${reactionType || 'RANDOM'}`,
-    isCapped
-      ? `🎯 <b>Original target:</b> <b>${requestedKpi}</b> likes\n⚠️ <b>Available Pages that hadn't liked:</b> <b>${total}</b> Pages <i>(ran through 100% of the available Pages of the LIVE Vias)</i>`
-      : `🎯 <b>KPI target:</b> <b>${total}</b> likes`,
-    `✅ <b>Success:</b> <b>${success}</b> / ${total} available likes (${successRate}%)${refillText}`,
-    failed > 0 ? `❌ <b>Failed & replaced:</b> ${failed} Pages` : ``,
-    `⏱️ <b>Processing time:</b> ${formatDurationVi(durationSec)}`,
-    `⏰ <b>Completed at:</b> ${now}`,
-    `━━━━━━━━━━━━━━━━━━`,
-    screenshotPath ? `📸 <i>Real proof screenshot of the post with the likes</i>` : ``,
-  ]
-    .filter(Boolean)
-    .join('\n');
+    `${rate >= 80 ? '✅' : '⚠️'} <b>Xong ${success}/${total} like</b> (${rate}%)`,
+    linkTag(targetUrl),
+    [
+      reactionLabel(reactionType),
+      formatDurationVi(durationSec),
+      failed > 0 ? `${failed} Page lỗi` : '',
+      autoRefilled > 0 ? `${autoRefilled} Page chạy thay` : '',
+    ].filter(Boolean).join(' · '),
+    requested > total ? `Đặt ${requested} nhưng chỉ còn ${total} Page chưa like bài này.` : '',
+  ].filter(Boolean).join('\n');
 
   const shortId = registerShortUrl(targetUrl);
-  const replyMarkup = {
-    inline_keyboard: [
-      [
-        { text: '🔁 Buff 50 more Likes', callback_data: `rebuff:${shortId}:50` },
-        { text: '🔁 Buff 100 more Likes', callback_data: `rebuff:${shortId}:100` },
-      ],
-      [
-        { text: '📊 Check system', callback_data: 'status' },
-      ],
-    ],
-  };
+  const replyMarkup = keyboard(
+    [['➕ 50 like', `rebuff:${shortId}:50`], ['➕ 100 like', `rebuff:${shortId}:100`]],
+    [['📋 Hàng đợi', 'queue']]
+  );
 
   if (screenshotPath && fs.existsSync(screenshotPath)) {
     return sendTelegramPhoto(screenshotPath, msg, { replyMarkup });
   }
-
   return sendAlert(msg, { critical: true, replyMarkup });
 }
 
 // 3.1. NEW BUFF CAMPAIGN STARTED NOTIFICATION
-async function notifyBuffStarted({
-  targetUrl,
-  total,
-  reactionType = 'LIKE',
-  speedMode = 'NORMAL',
-  concurrency = 2,
-  accountName = 'Facebook Via fleet',
-}) {
+async function notifyBuffStarted({ targetUrl, total, reactionType = 'LIKE' }) {
   const settings = loadSettings();
   if (settings.notifyOnBuffStart === false) return;
-
-  const now = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-  const reactionEmoji =
-    reactionType === 'LIKE' ? '👍 Like'
-    : reactionType === 'LOVE' ? '❤️ Love'
-    : reactionType === 'CARE' ? '🥰 Care'
-    : reactionType === 'HAHA' ? '😆 Haha'
-    : reactionType === 'WOW' ? '😮 Wow'
-    : reactionType === 'SAD' ? '😢 Sad'
-    : reactionType === 'ANGRY' ? '😡 Angry'
-    : reactionType === 'RANDOM_POSITIVE' ? '🎲 Random positive (Like/Love/Care)'
-    : reactionType;
-
-  const msg = [
-    `📥 <b>[NEW BUFF CAMPAIGN RECEIVED]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `🔗 <b>Post:</b> <a href="${targetUrl}">${targetUrl}</a>`,
-    `🎯 <b>Target:</b> <b>${total}</b> likes`,
-    `💖 <b>Reaction:</b> ${reactionEmoji}`,
-    `⚡ <b>Speed:</b> ${concurrency} threads (${speedMode})`,
-    `🤖 <b>Accounts:</b> ${accountName}`,
-    `⏰ <b>Started at:</b> ${now}`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `🚀 <i>The Playwright bot is dispatching and engaging live...</i>`,
-  ].join('\n');
-
-  const replyMarkup = {
-    inline_keyboard: [
-      [
-        { text: '🛑 Stop now', callback_data: 'stop' },
-        { text: '📊 Available Pages', callback_data: 'check_pages' },
-      ],
-      [
-        { text: '📋 Processing queue', callback_data: 'status' },
-      ],
-    ],
-  };
-
-  return sendAlert(msg, { critical: true, replyMarkup });
+  return sendAlert(
+    [`▶️ <b>Bắt đầu chạy</b> · ${total} like`, linkTag(targetUrl), reactionLabel(reactionType)].join('\n'),
+    { critical: true, replyMarkup: keyboard([['📋 Hàng đợi', 'queue'], ['🛑 Dừng tất cả', 'stop']]) }
+  );
 }
 
 // 3.2. ORDER ADDED TO QUEUE NOTIFICATION
-async function notifyQueueAdded({
-  targetUrl,
-  targetLikes,
-  reactionType = 'LIKE',
-  delayMinutes = 0,
-}) {
+async function notifyQueueAdded({ targetUrl, targetLikes, reactionType = 'LIKE', delayMinutes = 0 }) {
   const settings = loadSettings();
   if (settings.notifyOnBuffStart === false) return;
-
-  const now = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-  const delayText = delayMinutes > 0 ? `In ${delayMinutes} minutes` : 'As soon as its turn comes';
-
-  const msg = [
-    `📥 <b>[ADDED TO THE BUFF QUEUE]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `🔗 <b>Post:</b> <a href="${targetUrl}">${targetUrl}</a>`,
-    `🎯 <b>Amount:</b> <b>${targetLikes}</b> likes`,
-    `💖 <b>Reaction:</b> ${reactionType}`,
-    `⏳ <b>Schedule:</b> ${delayText}`,
-    `⏰ <b>Received at:</b> ${now}`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `📋 <i>The system schedules it and rotates the Pages automatically, one after another.</i>`,
-  ].join('\n');
-
-  const replyMarkup = {
-    inline_keyboard: [
-      [
-        { text: '🛑 Stop now', callback_data: 'stop' },
-        { text: '📋 View queue', callback_data: 'status' },
-      ],
-      [
-        { text: '📊 Available Pages', callback_data: 'check_pages' },
-      ],
-    ],
-  };
-
-  return sendAlert(msg, { critical: true, replyMarkup });
+  return sendAlert(
+    [
+      `📥 <b>Đã thêm vào hàng đợi</b> · ${targetLikes === 'ALL' ? 'tất cả Page' : `${targetLikes} like`}`,
+      linkTag(targetUrl),
+      `${reactionLabel(reactionType)} · ${delayMinutes > 0 ? `chạy sau ${delayMinutes} phút` : 'chạy khi tới lượt'}`,
+    ].join('\n'),
+    { critical: true, replyMarkup: keyboard([['📋 Hàng đợi', 'queue'], ['🛑 Dừng tất cả', 'stop']]) }
+  );
 }
 
 // 4. EMERGENCY STOP ALERT
-async function notifyEmergencyStop({ triggeredBy = 'Admin', reason = '' }) {
-  const now = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-  const msg = [
-    `🛑 <b>[EMERGENCY: ENTIRE SYSTEM STOPPED]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `👤 <b>Triggered by:</b> ${triggeredBy}`,
-    `⚠️ <b>Reason:</b> ${reason || 'Emergency stop requested by an administrator'}`,
-    `⏰ <b>Time:</b> ${now}`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `⛔ <i>Every Playwright browser and the Queue were paused immediately.</i>`,
-  ].join('\n');
-
-  return sendAlert(msg, { critical: true });
+async function notifyEmergencyStop({ reason = '' }) {
+  return sendAlert(
+    [`🛑 <b>Đã dừng tất cả</b>`, reason ? esc(reason) : '', `Bài đang chờ vẫn được giữ lại.`].filter(Boolean).join('\n'),
+    { critical: true, replyMarkup: keyboard([['▶️ Chạy lại', 'resume']]) }
+  );
 }
 
 // 4.5. FACEBOOK ACTION RESTRICTION ALERT (ACTION BLOCKED - AUTO-STOP TO PROTECT THE VIA)
-async function notifyActionBlocked({ viaName = '', viaUid = '', postUrl = '', reason = '', stoppedAt = null } = {}) {
+async function notifyActionBlocked({ viaName = '', viaUid = '', postUrl = '' } = {}) {
   const settings = loadSettings();
   if (settings.notifyOnActionBlocked === false) return;
-  const now = stoppedAt || new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
-  const cleanPostUrl = (postUrl || '').split('?')[0];
-  const msg = [
-    `🚨 <b>[VIA PROTECTION ALERT: ACTION RESTRICTION DETECTED]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `👤 <b>Via:</b> ${viaName || 'Via'} (<code>${viaUid || 'N/A'}</code>)`,
-    cleanPostUrl ? `🔗 <b>Post:</b> <a href="${postUrl}">${cleanPostUrl.slice(0, 45)}...</a>` : '',
-    `⚠️ <b>Facebook said:</b> "You're temporarily blocked for going too fast"`,
-    `🛡️ <b>Automatic action:</b> The system AUTO-STOPPED the buff session immediately to keep the Via & its child Fanpages safe!`,
-    `💡 <b>Recommendation:</b> You can buff other posts or switch Vias as usual. For this post, rest 30-45 minutes before buffing again.`,
-    `⏰ <b>Time:</b> ${now}`,
-    `━━━━━━━━━━━━━━━━━━`,
-    `✨ <i>Smart Adaptive Pacing is active to preserve Via longevity.</i>`,
-  ].filter(Boolean).join('\n');
-
-  return sendAlert(msg, { critical: true });
+  return sendAlert(
+    [
+      `⛔ <b>Facebook chặn thao tác</b>`,
+      `${esc(viaName || 'Via')} · <code>${esc(viaUid || '—')}</code>`,
+      postUrl ? linkTag(postUrl) : '',
+      `App đã tự dừng bài này.`,
+    ].filter(Boolean).join('\n'),
+    { critical: true, replyMarkup: keyboard([['👤 Xem Via', 'vias'], ['📋 Hàng đợi', 'queue']]) }
+  );
 }
 
 function formatDurationVi(totalSec) {
   const sec = Math.max(0, Math.round(Number(totalSec) || 0));
-  if (sec < 60) return `${sec}s`;
+  if (sec < 60) return `${sec} giây`;
   const m = Math.floor(sec / 60);
-  if (m < 60) return `${m}m ${sec % 60}s`;
-  return `${Math.floor(m / 60)}h ${m % 60}m`;
+  if (m < 60) return `${m} phút ${sec % 60} giây`;
+  return `${Math.floor(m / 60)} giờ ${m % 60} phút`;
+}
+
+/** Text that comes from Facebook or the user must be escaped, or Telegram rejects the whole message */
+function esc(value) {
+  return String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** A link with a short, readable label */
+function linkTag(url) {
+  const full = String(url || '');
+  const label = full.replace(/^https?:\/\/(?:www\.|m\.|web\.|mbasic\.)?/i, '').split('?')[0];
+  return `<a href="${esc(full)}">${esc(label.length > 48 ? `${label.slice(0, 47)}…` : label)}</a>`;
+}
+
+const REACTION_LABELS = {
+  LIKE: '👍 Like',
+  LOVE: '❤️ Yêu thích',
+  CARE: '🥰 Thương thương',
+  HAHA: '😆 Haha',
+  WOW: '😮 Wow',
+  SAD: '😢 Buồn',
+  ANGRY: '😡 Phẫn nộ',
+  SHARE: '🔗 Chia sẻ',
+  RANDOM_POSITIVE: '🎲 Like / Tim / Thương',
+};
+function reactionLabel(type) {
+  return REACTION_LABELS[type] || REACTION_LABELS.RANDOM_POSITIVE;
+}
+
+/** keyboard([['Label', 'callback'], ...], ...rows) */
+function keyboard(...rows) {
+  return { inline_keyboard: rows.map((row) => row.map(([text, callback_data]) => ({ text, callback_data }))) };
 }
 
 // 5. QUEUE FINISHED EVERYTHING
@@ -602,7 +524,7 @@ async function notifyQueueIdle({ completedCount = 0 } = {}) {
   const settings = loadSettings();
   if (!settings.notifyOnBuffDone) return;
   return sendAlert(
-    [`✅ <b>[QUEUE IS EMPTY]</b>`, `Finished every post in the queue (${completedCount} posts just completed).`].join('\n')
+    `✅ <b>Đã chạy hết hàng đợi</b> · ${completedCount} bài`
   );
 }
 
@@ -611,15 +533,12 @@ async function notifyQueueTrouble({ consecutiveFailures = 0, lastError = '', las
   const settings = loadSettings();
   if (!settings.notifyOnQueueIssue) return;
   const msg = [
-    `⚠️ <b>[QUEUE: ${consecutiveFailures} POSTS FAILED IN A ROW]</b>`,
-    `━━━━━━━━━━━━━━━━━━`,
-    lastUrl ? `🔗 Latest post: <a href="${lastUrl}">${lastUrl}</a>` : '',
-    `📝 Error: ${String(lastError || 'Unknown').slice(0, 300)}`,
-    `👉 Check the Vias (cookie/proxy) or the network, then click Retry in the Queue tab.`,
-  ]
-    .filter(Boolean)
-    .join('\n');
-  return sendAlert(msg, { critical: true });
+    `⚠️ <b>${consecutiveFailures} bài lỗi liên tiếp</b>`,
+    lastUrl ? linkTag(lastUrl) : '',
+    esc(String(lastError || 'Không rõ lỗi').slice(0, 300)),
+    `Kiểm tra cookie, proxy hoặc mạng rồi bấm chạy lại trong app.`,
+  ].filter(Boolean).join('\n');
+  return sendAlert(msg, { critical: true, replyMarkup: keyboard([['👤 Xem Via', 'vias'], ['📋 Hàng đợi', 'queue']]) });
 }
 
 // ---------------------------------------------------------------------------
@@ -627,7 +546,7 @@ async function notifyQueueTrouble({ consecutiveFailures = 0, lastError = '', las
 // ---------------------------------------------------------------------------
 let commandListenerStarted = false;
 
-function startCommandListener({ getStatusText, onBuffRequested, getPagesStats, onHunterSkip, onHunterRunNow } = {}) {
+function startCommandListener(handlers = {}) {
   if (commandListenerStarted) return;
   commandListenerStarted = true;
 
@@ -645,6 +564,7 @@ function startCommandListener({ getStatusText, onBuffRequested, getPagesStats, o
           const r = await axios.get(base, { params: { offset: -1, timeout: 0 }, timeout: 10000 });
           const last = (r.data?.result || []).slice(-1)[0];
           offset = last ? last.update_id + 1 : 0;
+          await registerBotCommands(st.telegramBotToken);
         } else {
           const r = await axios.get(base, {
             params: {
@@ -662,15 +582,16 @@ function startCommandListener({ getStatusText, onBuffRequested, getPagesStats, o
             if (u.message) {
               const msg = u.message;
               if (msg.text && String(msg.chat?.id) === String(st.telegramChatId)) {
-                await handleIncomingMessage(msg.text, { getStatusText, onBuffRequested, getPagesStats });
+                await handleIncomingMessage(msg.text, handlers);
               }
             }
 
             // 2. HANDLE INLINE BUTTONS (CALLBACK QUERY)
             if (u.callback_query) {
               const cq = u.callback_query;
-              if (String(cq.from?.id) === String(st.telegramChatId)) {
-                await handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPagesStats, onHunterSkip, onHunterRunNow });
+              // The chat the button sits in, not the person: in a group the two differ
+              if (String(cq.message?.chat?.id ?? cq.from?.id) === String(st.telegramChatId)) {
+                await handleCallbackQuery(cq, handlers);
               }
             }
           }
@@ -687,75 +608,89 @@ function startCommandListener({ getStatusText, onBuffRequested, getPagesStats, o
   loop();
 }
 
-async function handleIncomingMessage(text, { getStatusText, onBuffRequested, getPagesStats }) {
+const BOT_COMMANDS = [
+  ['status', 'Tình hình chung'],
+  ['queue', 'Bài đang chạy và đang chờ'],
+  ['via', 'Via nào ổn, Via nào lỗi'],
+  ['pages', 'Số Page sẵn sàng'],
+  ['report', 'Kết quả 24 giờ qua'],
+  ['stop', 'Dừng tất cả'],
+  ['resume', 'Chạy lại'],
+  ['help', 'Hướng dẫn'],
+];
+
+/** Fills Telegram's own "/" menu, so the commands don't have to be remembered */
+async function registerBotCommands(token) {
+  try {
+    await axios.post(
+      `https://api.telegram.org/bot${token}/setMyCommands`,
+      { commands: BOT_COMMANDS.map(([command, description]) => ({ command, description })) },
+      { timeout: 8000 }
+    );
+  } catch {
+    // Only the menu is missing; the commands still work when typed
+  }
+}
+
+const MAIN_BUTTONS = keyboard(
+  [['📋 Hàng đợi', 'queue'], ['👤 Via', 'vias']],
+  [['📄 Page', 'check_pages'], ['📈 24 giờ qua', 'report']]
+);
+
+/** Replies shared by typed commands and buttons */
+async function runBotCommand(name, handlers) {
+  if (name === 'stop') {
+    if (isEmergencyStopped()) return sendTelegramMessage('🛑 App đang dừng sẵn rồi.', 'HTML', keyboard([['▶️ Chạy lại', 'resume']]));
+    setEmergencyStop(true, 'Dừng từ Telegram');
+    return;
+  }
+  if (name === 'resume') {
+    if (!isEmergencyStopped()) return sendTelegramMessage('▶️ App vẫn đang chạy bình thường.');
+    setEmergencyStop(false);
+    return sendTelegramMessage('▶️ <b>Đã chạy lại.</b> Các bài đang chờ sẽ chạy tiếp.');
+  }
+  const replies = {
+    status: [handlers.getStatusText, MAIN_BUTTONS],
+    queue: [handlers.getQueueText, keyboard([['🔄 Làm mới', 'queue'], ['🛑 Dừng tất cả', 'stop']])],
+    vias: [handlers.getViaText, keyboard([['🔄 Làm mới', 'vias'], ['📄 Page', 'check_pages']])],
+    pages: [handlers.getPagesStats, null],
+    report: [handlers.getReportText, null],
+  };
+  const [getText, buttons] = replies[name] || [];
+  const body = getText ? await getText() : 'Chưa có dữ liệu.';
+  return sendTelegramMessage(body, 'HTML', buttons || null);
+}
+
+const COMMAND_ALIASES = {
+  '/status': 'status',
+  '/queue': 'queue',
+  '/via': 'vias',
+  '/vias': 'vias',
+  '/pages': 'pages',
+  '/check_pages': 'pages',
+  '/report': 'report',
+  '/stop': 'stop',
+  '/resume': 'resume',
+};
+
+async function handleIncomingMessage(text, handlers = {}) {
+  const { onBuffRequested } = handlers;
   const clean = String(text || '').trim();
   const cmd = clean.split(/[\s@]/)[0].toLowerCase();
 
-  if (cmd === '/status') {
-    const body = getStatusText ? await getStatusText() : 'No system data yet.';
-    const replyMarkup = {
-      inline_keyboard: [
-        [
-          { text: '🛑 Emergency stop', callback_data: 'stop' },
-          { text: '📊 Available Pages', callback_data: 'check_pages' },
-        ],
-      ],
-    };
-    return sendTelegramMessage(body, 'HTML', replyMarkup);
-  }
-
-  if (cmd === '/stop') {
-    if (isEmergencyStopped()) return sendTelegramMessage('⛔ The system is already in emergency stop.');
-    setEmergencyStop(true, 'Emergency stop from a Telegram command');
-    return;
-  }
-
-  if (cmd === '/resume') {
-    if (!isEmergencyStopped()) return sendTelegramMessage('▶️ The system is running normally.');
-    setEmergencyStop(false);
-    return sendTelegramMessage('▶️ Operations restored. The queue will continue processing waiting posts.');
-  }
-
-  if (cmd === '/pages' || cmd === '/check_pages') {
-    const body = getPagesStats ? await getPagesStats() : 'No Page stats yet.';
-    return sendTelegramMessage(body);
-  }
-
-  if (cmd === '/queue') {
-    const body = getQueueText ? await getQueueText() : 'No queue info yet.';
-    const replyMarkup = {
-      inline_keyboard: [
-        [
-          { text: '🛑 Stop now', callback_data: 'stop' },
-          { text: '📊 System status', callback_data: 'status' },
-        ],
-      ],
-    };
-    return sendTelegramMessage(body, 'HTML', replyMarkup);
-  }
+  if (COMMAND_ALIASES[cmd]) return runBotCommand(COMMAND_ALIASES[cmd], handlers);
 
   if (cmd === '/help' || cmd === '/start') {
     return sendTelegramMessage(
       [
-        `🤖 <b>VIP LIKE SYSTEM - TELEGRAM CONTROL</b>`,
-        `━━━━━━━━━━━━━━━━━━`,
-        `👉 <b>HOW TO BUFF ENGAGEMENT ("CHAT TO BUFF"):</b>`,
-        `Just send a Facebook link with the amount and engagement type:`,
-        `• <code>https://facebook.com/share/p/xxx 100 LIKE</code> (Buff 100 Like)`,
-        `• <code>https://facebook.com/share/p/xxx 200 LOVE</code> (Buff 200 Tim)`,
-        `• <code>https://facebook.com/share/p/xxx 500 RANDOM</code> (Buff 500 Reactions)`,
-        `• <code>https://facebook.com/share/p/xxx 20 SHARE</code> (Share the post to Fanpages)`,
-        `• <code>/share https://facebook.com/share/p/xxx 30</code> (Quick share command)`,
-        `<i>(Or just paste the post link and the Bot shows a quick-pick button menu!)</i>`,
+        `👋 <b>VIP LIKE</b>`,
+        `Dán link bài Facebook vào đây rồi chọn số like.`,
+        `Hoặc gõ luôn một dòng: <code>link 100 tim</code>`,
         ``,
-        `🛠️ <b>SYSTEM COMMANDS:</b>`,
-        `/status — System overview & Via fleet`,
-        `/queue — Details of running & waiting posts`,
-        `/pages — Details of available Fanpages`,
-        `/stop — Emergency stop the whole system`,
-        `/resume — Resume the queue`,
-        `/help — Usage guide`,
-      ].join('\n')
+        ...BOT_COMMANDS.filter(([c]) => c !== 'help').map(([c, d]) => `/${c} · ${d}`),
+      ].join('\n'),
+      'HTML',
+      MAIN_BUTTONS
     );
   }
 
@@ -801,67 +736,26 @@ async function handleIncomingMessage(text, { getStatusText, onBuffRequested, get
     } else {
       // The user only pasted a link -> show the quick-pick menu
       const shortId = registerShortUrl(rawUrl);
-      const replyMarkup = {
-        inline_keyboard: [
-          [
-            { text: '👍 50 Like', callback_data: `qb:${shortId}:50:LIKE` },
-            { text: '👍 100 Like', callback_data: `qb:${shortId}:100:LIKE` },
-            { text: '👍 200 Like', callback_data: `qb:${shortId}:200:LIKE` },
-          ],
-          [
-            { text: '❤️ 100 Love', callback_data: `qb:${shortId}:100:LOVE` },
-            { text: '🎲 200 Random', callback_data: `qb:${shortId}:200:RANDOM_POSITIVE` },
-            { text: '🚀 20 Share', callback_data: `qb:${shortId}:20:SHARE` },
-          ],
-          [
-            { text: '❌ Cancel', callback_data: 'cancel_buff' },
-          ],
-        ],
-      };
       return sendTelegramMessage(
-        [
-          `🎯 <b>[FACEBOOK POST LINK DETECTED]</b>`,
-          `━━━━━━━━━━━━━━━━━━`,
-          `🔗 <b>Link:</b> <a href="${rawUrl}">${rawUrl}</a>`,
-          ``,
-          `👇 <i>Pick the engagement package you want to buff:</i>`,
-        ].join('\n'),
+        [`🔗 ${linkTag(rawUrl)}`, `Chọn số lượng:`].join('\n'),
         'HTML',
-        replyMarkup
+        keyboard(
+          [['👍 50', `qb:${shortId}:50:LIKE`], ['👍 100', `qb:${shortId}:100:LIKE`], ['👍 200', `qb:${shortId}:200:LIKE`]],
+          [['❤️ 100', `qb:${shortId}:100:LOVE`], ['🎲 200', `qb:${shortId}:200:RANDOM_POSITIVE`], ['🔗 20 chia sẻ', `qb:${shortId}:20:SHARE`]],
+          [['Hủy', 'cancel_buff']]
+        )
       );
     }
   }
 }
 
-async function handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPagesStats, onHunterSkip, onHunterRunNow }) {
+async function handleCallbackQuery(cq, handlers = {}) {
+  const { onBuffRequested, onHunterSkip, onHunterRunNow } = handlers;
   const data = String(cq.data || '');
-  await answerCallbackQuery(cq.id, 'Command received!');
+  await answerCallbackQuery(cq.id, 'Đã nhận');
 
-  if (data === 'stop') {
-    if (isEmergencyStopped()) {
-      return sendTelegramMessage('⛔ The system is already in emergency stop.');
-    }
-    setEmergencyStop(true, 'Emergency stop from a Telegram button');
-    return;
-  }
-
-  if (data === 'resume') {
-    if (!isEmergencyStopped()) {
-      return sendTelegramMessage('▶️ The system is running normally.');
-    }
-    setEmergencyStop(false);
-    return sendTelegramMessage('▶️ Operations restored. The queue will continue processing waiting posts.');
-  }
-
-  if (data === 'status') {
-    const body = getStatusText ? await getStatusText() : 'No system data yet.';
-    return sendTelegramMessage(body);
-  }
-
-  if (data === 'check_pages') {
-    const body = getPagesStats ? await getPagesStats() : 'No Page stats yet.';
-    return sendTelegramMessage(body);
-  }
+  if (['stop', 'resume', 'status', 'queue', 'vias', 'report'].includes(data)) return runBotCommand(data, handlers);
+  if (data === 'check_pages') return runBotCommand('pages', handlers);
 
   if (data.startsWith('qb:')) {
     // Format: qb:shortId:count:reaction
@@ -872,7 +766,7 @@ async function handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPage
     const targetUrl = getShortUrl(shortId);
 
     if (!targetUrl) {
-      return sendTelegramMessage('⚠️ This post link has expired from the temporary cache. Please send the post link to the bot again.');
+      return sendTelegramMessage('⚠️ Link này cũ quá rồi, bạn gửi lại link bài giúp nhé.');
     }
 
     if (typeof onBuffRequested === 'function') {
@@ -898,7 +792,7 @@ async function handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPage
     const targetUrl = getShortUrl(shortId);
 
     if (!targetUrl) {
-      return sendTelegramMessage('⚠️ This post link has expired from the temporary cache. Please send the post link to the bot again.');
+      return sendTelegramMessage('⚠️ Link này cũ quá rồi, bạn gửi lại link bài giúp nhé.');
     }
 
     if (typeof onBuffRequested === 'function') {
@@ -929,7 +823,7 @@ async function handleCallbackQuery(cq, { getStatusText, onBuffRequested, getPage
   }
 
   if (data === 'cancel_buff') {
-    return sendTelegramMessage('ℹ️ Buff action cancelled.');
+    return sendTelegramMessage('Đã hủy.');
   }
 }
 
@@ -970,6 +864,12 @@ module.exports = {
   sendAlert,
   isQuietNow,
   formatDurationVi,
+  esc,
+  linkTag,
+  reactionLabel,
+  keyboard,
+  handleIncomingMessage,
+  handleCallbackQuery,
   startCommandListener,
   isEmergencyStopped,
   setEmergencyStop,

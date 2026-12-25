@@ -535,7 +535,7 @@ export default function PostScanTab({ workerBaseUrl, onBuffUrl, onMonitorUrl, on
         )}
         {!scanning && vias.length === 0 && (
           <div className="px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
-            Chưa có Via nào còn sống. Vào "Via &amp; Fanpage" thêm Via trước khi quét.
+            Chưa có Via nào còn sống. Vào mục "Via" thêm Via trước khi quét.
           </div>
         )}
       </div>

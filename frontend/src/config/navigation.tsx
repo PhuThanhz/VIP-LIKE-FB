@@ -1,17 +1,22 @@
 import React from 'react';
 import {
+  BarChartOutlined,
   ThunderboltOutlined,
   PlayCircleOutlined,
   SearchOutlined,
   ClockCircleOutlined,
   HistoryOutlined,
   IdcardOutlined,
+  HeartOutlined,
+  FlagOutlined,
+  CameraOutlined,
   SettingOutlined,
   KeyOutlined,
   AimOutlined,
 } from '@ant-design/icons';
 
 export type NavKey =
+  | 'overview'
   | 'buff-like'
   | 'buff-running'
   | 'buff-queue'
@@ -19,6 +24,9 @@ export type NavKey =
   | 'buff-hunter'
   | 'post-scan'
   | 'via-management'
+  | 'via-health'
+  | 'fanpage-management'
+  | 'avatar-management'
   | 'system-settings'
   | 'license-management';
 
@@ -38,9 +46,18 @@ export interface NavItem {
   group: 'engagement' | 'management';
 }
 
-export const DEFAULT_NAV_KEY: NavKey = 'buff-like';
+export const DEFAULT_NAV_KEY: NavKey = 'overview';
 
 export const NAV_ITEMS: NavItem[] = [
+  {
+    key: 'overview',
+    label: 'Tổng quan',
+    title: 'Tổng quan',
+    subtitle: 'Số liệu 7 ngày qua',
+    iconColor: 'text-blue-400',
+    Icon: BarChartOutlined,
+    group: 'engagement',
+  },
   {
     key: 'buff-like',
     label: 'Like & Bình luận',
@@ -93,8 +110,8 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     key: 'post-scan',
-    label: 'Quét bài Page/Group',
-    title: 'Quét bài Fanpage & Group',
+    label: 'Quét bài',
+    title: 'Quét bài',
     subtitle: 'Cào bài từ Fanpage, Group hoặc từ khóa',
     iconColor: 'text-teal-400',
     Icon: SearchOutlined,
@@ -102,11 +119,38 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     key: 'via-management',
-    label: 'Via & Fanpage',
-    title: 'Via & Fanpage',
-    subtitle: 'Cookie, Proxy & Fanpage',
+    label: 'Via',
+    title: 'Via',
+    subtitle: 'Cookie, Proxy & trạng thái',
     iconColor: 'text-sky-400',
     Icon: IdcardOutlined,
+    group: 'management',
+  },
+  {
+    key: 'via-health',
+    label: 'Sức khỏe Via',
+    title: 'Sức khỏe Via',
+    subtitle: 'Via nào ổn, Via nào cần xử lý',
+    iconColor: 'text-rose-400',
+    Icon: HeartOutlined,
+    group: 'management',
+  },
+  {
+    key: 'fanpage-management',
+    label: 'Fanpage',
+    title: 'Fanpage',
+    subtitle: 'Danh sách Page của từng Via',
+    iconColor: 'text-cyan-400',
+    Icon: FlagOutlined,
+    group: 'management',
+  },
+  {
+    key: 'avatar-management',
+    label: 'Đổi avatar',
+    title: 'Đổi avatar',
+    subtitle: 'Ảnh đại diện của Via & Fanpage',
+    iconColor: 'text-violet-400',
+    Icon: CameraOutlined,
     group: 'management',
   },
   {

@@ -11,6 +11,22 @@ export interface WallpaperPreset {
 
 export const WALLPAPER_PRESETS: WallpaperPreset[] = [
   {
+    id: 'dem-nhung',
+    name: 'Đêm nhung',
+    description: 'Mặc định',
+    url: '/wallpapers/dem-nhung.svg',
+    thumbnail: '/wallpapers/dem-nhung.svg',
+    category: 'apple',
+  },
+  {
+    id: 'tim-xanh-dam',
+    name: 'Tím xanh đậm',
+    description: 'Vệt sáng tím xanh',
+    url: '/wallpapers/tim-xanh-dam.webp',
+    thumbnail: '/wallpapers/tim-xanh-dam.webp',
+    category: 'apple',
+  },
+  {
     id: 'apple-midnight',
     name: 'Midnight Blue',
     description: 'Xanh đêm kiểu macOS',
@@ -307,11 +323,13 @@ export interface WallpaperConfig {
   blurAmount: number; // 0 - 16px
 }
 
-const STORAGE_KEY = 'viplike_wallpaper_config_v10';
+const STORAGE_KEY = 'viplike_wallpaper_config_v12';
+const OLD_STORAGE_KEY = 'viplike_wallpaper_config_v10';
+const OLD_DEFAULT_ID = 'dark-midnight-ink';
 
 const DEFAULT_CONFIG: WallpaperConfig = {
-  wallpaperId: 'dark-midnight-ink',
-  overlayOpacity: 0.06,
+  wallpaperId: 'dem-nhung',
+  overlayOpacity: 0,
   blurAmount: 0,
 };
 
@@ -333,9 +351,10 @@ export const WallpaperProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [config, setConfig] = useState<WallpaperConfig>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        return { ...DEFAULT_CONFIG, ...JSON.parse(saved) };
-      }
+      if (saved) return { ...DEFAULT_CONFIG, ...JSON.parse(saved) };
+      // The old default was saved for everyone, so only carry over a wallpaper that was really picked
+      const old = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY) || 'null');
+      if (old && old.wallpaperId !== OLD_DEFAULT_ID) return { ...DEFAULT_CONFIG, ...old };
     } catch (e) {
       console.warn('Failed to read wallpaper config from localStorage:', e);
     }
@@ -364,6 +383,11 @@ export const WallpaperProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
     return currentPreset?.url || '/wallpapers/alpine-mist.jpg';
   }, [config.wallpaperId, config.customUrl, currentPreset]);
+
+  // The default background is already smooth, so index.css skips the costly glass blur on it
+  useEffect(() => {
+    document.documentElement.dataset.wall = config.wallpaperId === DEFAULT_CONFIG.wallpaperId ? 'soft' : 'photo';
+  }, [config.wallpaperId]);
 
   const setPreset = useCallback((id: string) => {
     setConfig((prev) => ({ ...prev, wallpaperId: id }));
@@ -424,7 +448,7 @@ export const WallpaperProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       <div
         className="fixed inset-0 pointer-events-none z-0 transition-opacity duration-700 ease-in-out"
         style={{
-          backgroundColor: '#050a1a',
+          backgroundColor: '#14123a',
           backgroundImage: activeUrl ? `url("${activeUrl}")` : 'none',
           backgroundSize: 'cover',
           backgroundPosition: 'center center',
@@ -439,7 +463,7 @@ export const WallpaperProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         className="fixed inset-0 pointer-events-none z-0 transition-all duration-300"
         style={{
           backgroundColor: `rgba(8, 9, 12, ${config.overlayOpacity})`,
-          backgroundImage: 'radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(2, 5, 14, 0.35) 100%)',
+          backgroundImage: 'none',
         }}
       />
 

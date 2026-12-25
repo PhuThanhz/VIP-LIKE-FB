@@ -7,10 +7,10 @@ import PageSkeleton from './components/common/SaaSLoadingSkeleton';
 import api from './config/axios';
 import { useVisibleInterval } from './hooks/useVisibleInterval';
 import { DEFAULT_NAV_KEY } from './config/navigation';
-import { DARK_THEME } from './theme/antdTheme';
+import { APP_THEME } from './theme/antdTheme';
 import { WallpaperProvider } from './theme/WallpaperContext';
 import type { DbStatus } from './types/dbStatus';
-import CookieAlertProvider, { CookieAlertBanner, useCookieAlert } from './components/common/CookieAlertManager';
+import CookieAlertProvider, { useCookieAlert } from './components/common/CookieAlertManager';
 import { AutoUpdateModal } from './components/AutoUpdateModal';
 import BackendGate from './components/common/BackendGate';
 import {
@@ -166,9 +166,8 @@ const DashboardInner: React.FC<MainDashboardProps & { openViaManager: () => void
           onLogout={onLogout}
           dbConnected={dbStatus.connected}
         />
-        <CookieAlertBanner />
 
-        <Content className="apple-glass flex-1 p-3 sm:p-5 lg:p-6 overflow-y-auto">
+        <Content className="flex-1 px-3 pb-8 sm:px-5">
           {/* BuffEngagement counts accountsCount from the account list itself and reports it via onStatsUpdate */}
           <Suspense fallback={<PageSkeleton title="Đang tải Engagement Buff 2.0..." />}>
             <BuffEngagement
@@ -245,7 +244,7 @@ const ThemedApp: React.FC = () => {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-[#090d16] flex flex-col items-center justify-center gap-3">
+      <div className="min-h-screen bg-[#14123a] flex flex-col items-center justify-center gap-3">
         <Spin size="large" />
         <span className="text-xs font-mono text-cyan-400">Đang xác thực phiên đăng nhập...</span>
       </div>
@@ -255,7 +254,7 @@ const ThemedApp: React.FC = () => {
   return (
     <AntdApp>
       {!currentUser ? (
-        <Suspense fallback={<div className="min-h-screen bg-[#090d16] flex items-center justify-center"><Spin size="large" /></div>}>
+        <Suspense fallback={<div className="min-h-screen bg-[#14123a] flex items-center justify-center"><Spin size="large" /></div>}>
           <LoginPage onLoginSuccess={setCurrentUser} />
         </Suspense>
       ) : (
@@ -270,7 +269,7 @@ const ThemedApp: React.FC = () => {
 export const App: React.FC = () => {
   return (
     <QueryClientProvider client={queryClient}>
-      <ConfigProvider theme={DARK_THEME}>
+      <ConfigProvider theme={APP_THEME}>
         <WallpaperProvider>
           {/* Outside the gate: an update must still be installable when the backend fails to start */}
           <AutoUpdateModal />

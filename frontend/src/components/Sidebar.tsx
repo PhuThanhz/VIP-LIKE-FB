@@ -30,7 +30,7 @@ interface SidebarProps {
 
 /** Small number to the right of a menu item (plain grey text, no colored box) */
 const Count: React.FC<{ value?: number }> = ({ value }) =>
-  value ? <span className="ml-auto text-xs text-slate-500 tabular-nums">{value > 99 ? '99+' : value}</span> : null;
+  value ? <span className="ml-auto text-xs text-white/70 tabular-nums">{value > 99 ? '99+' : value}</span> : null;
 
 const renderBadge = (key: NavKey, stats: SidebarStats): React.ReactNode => {
   switch (key) {
@@ -41,9 +41,7 @@ const renderBadge = (key: NavKey, stats: SidebarStats): React.ReactNode => {
     case 'via-management':
       if (stats.deadViasCount && stats.deadViasCount > 0) {
         return (
-          <span className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-rose-400 bg-rose-500/20 border border-rose-500/40 px-1.5 py-0.5 rounded-full animate-pulse">
-            ⚠️ {stats.deadViasCount} Via bị lỗi
-          </span>
+          <span className="ml-auto text-xs font-medium text-rose-300 tabular-nums">{stats.deadViasCount} lỗi</span>
         );
       }
       return <Count value={stats.accountsCount} />;
@@ -86,6 +84,7 @@ const SidebarComponent: React.FC<SidebarProps> = ({
       });
     }
 
+    const top: any[] = [];
     const groups: { [key: string]: { items: any[] } } = {
       engagement: { items: [] },
       channels: { items: [] },
@@ -108,9 +107,11 @@ const SidebarComponent: React.FC<SidebarProps> = ({
         ),
       };
 
-      if (['buff-like', 'buff-queue', 'buff-history', 'post-scan'].includes(item.key)) {
+      if (item.key === 'overview') {
+        top.push(menuItem);
+      } else if (['buff-like', 'buff-queue', 'buff-history', 'post-scan'].includes(item.key)) {
         groups.engagement.items.push(menuItem);
-      } else if (item.key === 'via-management') {
+      } else if (['via-management', 'via-health', 'fanpage-management', 'avatar-management'].includes(item.key)) {
         groups.channels.items.push(menuItem);
       } else {
         groups.system.items.push(menuItem);
@@ -119,6 +120,7 @@ const SidebarComponent: React.FC<SidebarProps> = ({
 
     const groupLabel = (text: string) => <span className="px-1">{text}</span>;
     return [
+      ...top,
       { type: 'group', label: groupLabel('Chiến dịch'), children: groups.engagement.items },
       { type: 'group', label: groupLabel('Tài khoản'), children: groups.channels.items },
       { type: 'group', label: groupLabel('Hệ thống'), children: groups.system.items },
@@ -140,8 +142,8 @@ const SidebarComponent: React.FC<SidebarProps> = ({
       trigger={null}
       width={236}
       collapsedWidth={72}
-      className="app-sider flex flex-col justify-between select-none z-30 transition-all duration-300 border border-white/[0.12] backdrop-blur-2xl overflow-hidden"
-      style={{ position: 'sticky', top: 12, height: 'calc(100vh - 24px)', left: 0, margin: 12, borderRadius: 26 }}
+      className="app-sider flex flex-col justify-between select-none z-30 transition-all duration-300  overflow-hidden"
+      style={{ position: 'sticky', top: 12, height: 'calc(100vh - 24px)', margin: '12px 0 12px 12px', borderRadius: 22 }}
     >
       <div className="flex flex-col h-full">
         {/* Brand */}
@@ -160,15 +162,7 @@ const SidebarComponent: React.FC<SidebarProps> = ({
           </div>
           {!collapsed && (
             <div className="min-w-0 leading-tight">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[13.5px] font-extrabold text-white tracking-wide whitespace-nowrap">
-                  VIP LIKE
-                </span>
-                <span className="text-[9.5px] font-mono font-bold tracking-wider px-1.5 py-[1px] rounded bg-blue-500/20 text-blue-300 border border-blue-400/30">
-                  RADIANT
-                </span>
-              </div>
-              <div className="text-[11px] text-slate-400/90 truncate mt-0.5">Hệ thống tương tác Meta</div>
+              <span className="text-[17px] font-bold text-white whitespace-nowrap">VIP LIKE</span>
             </div>
           )}
         </div>

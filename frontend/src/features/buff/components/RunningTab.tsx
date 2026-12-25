@@ -1,9 +1,10 @@
-import { splitRuns, outcomeLabel, countOutcomes } from '../runCounts';
+import { splitRuns, countOutcomes } from '../runCounts';
+import { PageResults } from './PageResults';
 import React, { useState } from 'react';
 import { App } from 'antd';
 import type { AutoBuffProgress, BatchOrder, BuffLogEntry } from '../types';
 import { useVisibleInterval } from '../../../hooks/useVisibleInterval';
-import { Button, Card, Input, Progress, Tag } from 'antd';
+import { Button, Input, Progress, Tag } from 'antd';
 import { CheckCircleFilled, CheckCircleOutlined, CheckOutlined, ClockCircleOutlined, CodeOutlined, ExclamationCircleOutlined, ExportOutlined, HistoryOutlined, InfoCircleOutlined, LoadingOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, RocketOutlined, SearchOutlined, StopOutlined, ThunderboltFilled, ThunderboltOutlined } from '@ant-design/icons';
 import { REACTIONS } from '../constants';
 import { cleanPageName, formatDuration, getAvatarGradient, getInitials } from '../utils';
@@ -111,11 +112,11 @@ export default function RunningTab({
   const totalBatchLikesTarget = batchOrders.reduce((sum, o) => sum + (o.totalLikesTarget || 0), 0);
   const totalBatchSuccess = batchOrders.reduce((sum, o) => sum + (o.successLikes || 0), 0);
   const totalBatchAlreadyLiked = batchOrders.reduce((sum, o) => sum + (o.details?.filter((d) => d.status === 'ALREADY_LIKED').length || 0), 0);
-  const totalBatchFailed = batchOrders.reduce((sum, o) => sum + (o.details?.filter((d) => d.status === 'FAILED' || d.status === 'ERROR').length || 0), 0);
 
   return (
               <div className="space-y-4">
-                {/* Header bar */}
+                {/* Header bar: a queue run shows its own card below, so it needs no banner */}
+                {(autoBuffProgress.status !== 'IDLE' || isBatchRunning || batchOrders.length > 0) && (
                 <div className="app-surface p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2.5">
@@ -185,6 +186,8 @@ export default function RunningTab({
                   </div>
                 </div>
 
+                )}
+
                 {/* Empty State when IDLE or Active Queue Worker View */}
                 {autoBuffProgress.status === 'IDLE' && !isBatchRunning && batchOrders.length === 0 ? (
                   queueItems.some((i) => i.status === 'RUNNING') ? (
@@ -198,7 +201,6 @@ export default function RunningTab({
                           const total = task.progress?.total || targetKpi;
                           const successCount = task.progress?.success ?? (task.pageDetails?.filter((p: any) => p.status === 'SUCCESS').length || 0);
                           const { current, previous, counts, old } = splitRuns<any>(task.pageDetails || [], task.runStartedAt);
-                          const failedCount = counts.failed;
                           const remainingNeeded = isKpiMode ? Math.max(0, targetKpi - successCount) : Math.max(0, total - done);
                           const pct = isKpiMode
                             ? Math.min(100, Math.max(0, Math.round((successCount / Math.max(1, targetKpi)) * 100)))
@@ -214,15 +216,15 @@ export default function RunningTab({
                           })();
 
                           return (
-                            <div key={task.id || idx} className="app-surface p-5 rounded-2xl border border-cyan-500/30 bg-gradient-to-b from-cyan-950/20 to-slate-900/60 space-y-4 shadow-xl">
+                            <div key={task.id || idx} className="app-surface p-5 space-y-4">
                               {/* Header Card */}
-                              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 ">
                                 <div className="space-y-1.5 min-w-0 flex-1">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <Tag color="cyan" className="font-bold text-xs px-2.5 py-0.5 rounded-full border-cyan-500/40">
-                                      <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse inline-block mr-1.5 align-middle" />
-                                      Hàng đợi tự động (Worker {idx + 1})
-                                    </Tag>
+                                    <span className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100">
+                                      <span className="h-2.5 w-2.5 rounded-full bg-blue-400 animate-pulse" />
+                                      Đang chạy
+                                    </span>
                                     <Tag className="font-semibold text-xs rounded-full">
                                       {rObj.emoji} {rObj.shortLabel}
                                     </Tag>
@@ -233,14 +235,13 @@ export default function RunningTab({
                                     )}
                                   </div>
                                   <div className="flex items-center gap-2 pt-1">
-                                    <span className="text-xs text-slate-400 shrink-0">Link bài:</span>
                                     <a
                                       href={task.targetUrl}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="font-mono text-sm text-cyan-300 hover:text-cyan-200 truncate underline max-w-xl"
+                                      className="text-[13px] text-slate-300 hover:text-blue-400 truncate max-w-xl"
                                     >
-                                      {task.targetUrl}
+                                      {task.targetUrl.replace(/^https?:\/\/(www\.)?/, '')}
                                     </a>
                                   </div>
                                 </div>
@@ -256,63 +257,17 @@ export default function RunningTab({
                                   >
                                     {task.stopRequested ? 'Đang dừng...' : 'Dừng'}
                                   </Button>
-                                  <Button
-                                    size="small"
-                                    onClick={() => setActiveTabKey('buff-queue')}
-                                    className="rounded-xl text-xs"
-                                  >
-                                    Xem hàng đợi
-                                  </Button>
-                                  <Button
-                                    size="small"
-                                    type="primary"
-                                    ghost
-                                    icon={<ExportOutlined />}
-                                    onClick={() => window.open(task.targetUrl, '_blank')}
-                                    className="rounded-xl text-xs"
-                                  >
-                                    Mở Facebook
-                                  </Button>
-                                </div>
-                              </div>
-
-                              {/* Metrics */}
-                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                                <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-center">
-                                  <div className="text-[11px] text-slate-400 font-bold uppercase">{isKpiMode ? 'Mục tiêu KPI' : 'Mục tiêu'}</div>
-                                  <div className="text-xl font-bold text-slate-100 mt-0.5">{targetKpi} {isKpiMode ? 'Like' : 'Page'}</div>
-                                </div>
-                                <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-center">
-                                  <div className="text-[11px] text-emerald-400 font-bold uppercase">Thành công tổng</div>
-                                  <div className="text-xl font-bold text-emerald-300 mt-0.5">{successCount}</div>
-                                </div>
-                                <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/30 text-center">
-                                  <div className="text-[11px] text-rose-400 font-bold uppercase">Lỗi lần này</div>
-                                  <div className="text-xl font-bold text-rose-300 mt-0.5">{failedCount}</div>
-                                </div>
-                                <div className="p-3 rounded-xl bg-amber-950/30 border border-amber-500/30 text-center">
-                                  <div className="text-[11px] text-amber-400 font-bold uppercase">Bỏ qua lần này</div>
-                                  <div className="text-xl font-bold text-amber-300 mt-0.5">{counts.skipped}</div>
-                                </div>
-                                <div className="p-3 rounded-xl bg-blue-950/40 border border-blue-500/30 text-center">
-                                  <div className="text-[11px] text-blue-400 font-bold uppercase">{isKpiMode ? 'Còn thiếu' : 'Đang chờ'}</div>
-                                  <div className="text-xl font-bold text-blue-300 mt-0.5">{remainingNeeded}</div>
                                 </div>
                               </div>
 
                               {/* Progress bar */}
-                              <div className="space-y-1.5 p-3 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                                <div className="flex items-center justify-between text-xs flex-wrap gap-1">
-                                  <span className="text-slate-300 font-semibold">
-                                    Tiến độ: <b className="text-cyan-400">{isKpiMode ? successCount : done}</b> / {targetKpi} {isKpiMode ? 'like thành công' : 'Fanpage'} ({pct}%)
-                                    {current.length > 0 && (
-                                      <span className="text-slate-400 font-normal ml-2 text-[11px]">
-                                        Lần này · {counts.success} thành công · {counts.alreadyLiked} đã thích trước · {counts.unverified} chưa xác minh
-                                      </span>
-                                    )}
+                              <div className="space-y-1.5">
+                                <div className="flex items-end justify-between text-xs flex-wrap gap-1">
+                                  <span className="text-slate-300">
+                                    <b className="text-2xl font-semibold text-slate-50 tabular-nums">{isKpiMode ? successCount : done}</b> / {targetKpi} {isKpiMode ? 'like' : 'Page'}
                                   </span>
                                   {timing && (
-                                    <span className="text-slate-400 font-mono text-[11px]">
+                                    <span className="text-slate-400 tabular-nums">
                                       Đã chạy {formatDuration(timing.elapsed)}
                                       {timing.remaining !== null && ` · còn ~${formatDuration(timing.remaining)}`}
                                     </span>
@@ -327,54 +282,17 @@ export default function RunningTab({
                                 />
                               </div>
 
-                              {/* Recent Fanpage Activities (Last 10) */}
+                              {/* Results of this run, one cell per Page */}
                               {previous.length > 0 && <div className="text-xs text-slate-400 mt-2">Các lần trước · {old.success} thành công · {old.alreadyLiked} đã thích trước · {old.failed} lỗi · {old.skipped} bỏ qua · {old.unverified} chưa xác minh</div>}
                               {current.length > 0 && (
                                 <div className="space-y-2">
-                                  <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
-                                    <span>Hoạt động lần này ({current.length} lượt)</span>
-                                    <span className="text-[11px]">Tự cập nhật theo thời gian thực</span>
-                                  </div>
-                                  <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/80 divide-y divide-slate-800/60">
-                                    {[...current].reverse().slice(0, 10).map((p: any, pIdx: number) => (
-                                      <div key={pIdx} className="px-3 py-2 flex items-center justify-between text-xs">
-                                        <div className="flex items-center gap-2 truncate">
-                                          <span className="text-slate-500 font-mono text-[11px]">#{current.length - pIdx}</span>
-                                          <span className="font-semibold text-slate-200 truncate">{p.pageName || p.pageId || 'Fanpage'}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 shrink-0">
-                                          {p.status === 'SUCCESS' ? (
-                                            <Tag color="success" className="text-[10px] m-0 border-0">
-                                              ✅ Thành công
-                                            </Tag>
-                                          ) : (
-                                            <Tag title={p.error || p.message} color={outcomeLabel(p) === 'Lỗi' ? 'error' : p.status === 'SKIPPED' ? 'gold' : 'blue'} className="text-[10px] m-0 border-0">
-                                              {outcomeLabel(p)}
-                                            </Tag>
-                                          )}
-                                          <span className="text-[11px] font-mono text-slate-500">{p.time || 'vừa xong'}</span>
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
+                                  <PageResults rows={current} pending={remainingNeeded} />
                                 </div>
                               )}
                             </div>
                           );
                         })}
 
-                      {/* Next queued tasks teaser */}
-                      {queueItems.filter((i) => i.status === 'QUEUED').length > 0 && (
-                        <div className="p-3.5 rounded-xl bg-slate-900/60 border border-slate-800 flex items-center justify-between text-xs">
-                          <span className="text-slate-300 flex items-center">
-                            <ClockCircleOutlined className="text-amber-400 mr-1.5" />
-                            <span><b>{queueItems.filter((i) => i.status === 'QUEUED').length}</b> bài nữa đang chờ trong hàng đợi</span>
-                          </span>
-                          <Button size="small" type="link" onClick={() => setActiveTabKey('buff-queue')} className="text-cyan-400 p-0 text-xs">
-                            Quản lý toàn bộ hàng đợi →
-                          </Button>
-                        </div>
-                      )}
                     </div>
                   ) : (
                     <div className="space-y-6 max-w-2xl mx-auto">
@@ -735,10 +653,6 @@ export default function RunningTab({
                             : (autoBuffProgress.details.length > 0 && !isWaitingOrRunning)
                         );
                         const elapsedSec = Math.max(0, Math.round(((runTiming.end || clockNow) - (runTiming.start || clockNow)) / 1000));
-                        const totalBatchLikesTarget = batchOrders.reduce((sum, o) => sum + (o.totalLikesTarget || 0), 0);
-                        const totalBatchSuccess = batchOrders.reduce((sum, o) => sum + (o.successLikes || 0), 0);
-                        const totalBatchAlreadyLiked = batchOrders.reduce((sum, o) => sum + (o.details?.filter((d) => d.status === 'ALREADY_LIKED').length || 0), 0);
-                        const totalBatchFailed = batchOrders.reduce((sum, o) => sum + (o.details?.filter((d) => d.status === 'FAILED' || d.status === 'ERROR').length || 0), 0);
                         const currentSuccessCount = isBatch ? totalBatchSuccess : (autoBuffProgress.success || 0);
                         const speedLikesPerMin = elapsedSec >= 4 && currentSuccessCount > 0 ? Math.round((currentSuccessCount / elapsedSec) * 60) : 0;
                         const speedSecPerLike = currentSuccessCount > 0 && elapsedSec > 0 ? (elapsedSec / currentSuccessCount).toFixed(1) : '0';
@@ -1227,7 +1141,7 @@ export default function RunningTab({
                                   size={['100%', 4]}
                                   showInfo={false}
                                   strokeColor={{ '0%': '#06b6d4', '100%': '#10b981' }}
-                                  trailColor="#1e293b"
+                                  trailColor="rgba(255,255,255,0.14)"
                                   className="m-0 mt-2"
                                 />
 
@@ -1453,18 +1367,16 @@ export default function RunningTab({
                                         <img
                                           src={detailAvatar}
                                           alt={cleanDetailName}
-                                          className="w-full h-full object-cover"
+                                          className="absolute inset-0 w-full h-full object-cover"
                                           onError={(e) => {
-                                            (e.target as HTMLElement).style.display = 'none';
-                                            const fallback = (e.target as HTMLElement).nextElementSibling as HTMLElement;
-                                            if (fallback) fallback.classList.remove('hidden');
+                                            e.currentTarget.style.display = 'none';
                                           }}
                                         />
                                       ) : null}
                                       <div
-                                        className={`w-full h-full text-on-accent font-semibold text-xs items-center justify-center ${getAvatarGradient(
+                                        className={`w-full h-full text-on-accent font-semibold text-xs flex items-center justify-center ${getAvatarGradient(
                                           cleanDetailName
-                                        )} ${detailAvatar ? 'hidden' : 'flex'}`}
+                                        )}`}
                                       >
                                         {getInitials(cleanDetailName)}
                                       </div>
