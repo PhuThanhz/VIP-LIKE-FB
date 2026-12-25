@@ -53,19 +53,26 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-// Library upload: full image as JPEG (longest side <= 1024px) + a 112px square thumbnail
+// JPEG with the longest side <= 1024px, same proportions; keeps a many-image request far below the server limit
+function shrinkToJpeg(img: HTMLImageElement): string {
+  const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff'; // JPEG has no transparency: without this, transparent PNGs turn black
+  g.fillRect(0, 0, c.width, c.height);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.9);
+}
+
+// Library upload: shrunk image + a 112px square thumbnail
 async function prepareLibraryImage(file: File): Promise<{ name: string; data: string; thumb: string }> {
   const img = await loadImage(await readAsDataUrl(file));
   const w = img.naturalWidth;
   const h = img.naturalHeight;
-  const scale = Math.min(1, 1024 / Math.max(w, h));
-  const c = document.createElement('canvas');
-  c.width = Math.round(w * scale);
-  c.height = Math.round(h * scale);
-  const g = c.getContext('2d')!;
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(img, 0, 0, c.width, c.height);
-  const data = c.toDataURL('image/jpeg', 0.9);
+  const data = shrinkToJpeg(img);
   const t = document.createElement('canvas');
   t.width = 112;
   t.height = 112;
@@ -366,7 +373,13 @@ const ChangeAvatarModal: React.FC<Props> = ({
       message.error(`Ảnh "${file.name}" lớn hơn 5MB`);
       return Upload.LIST_IGNORE;
     }
-    const dataUrl = await readAsDataUrl(file);
+    let dataUrl: string;
+    try {
+      dataUrl = shrinkToJpeg(await loadImage(await readAsDataUrl(file)));
+    } catch {
+      message.error(`Không đọc được ảnh "${file.name}"`);
+      return Upload.LIST_IGNORE;
+    }
     // A Via has a single profile picture, so a new pick replaces the previous one
     setImages((prev) => (isVia ? [dataUrl] : [...prev, dataUrl]));
     return false; // keep it client-side, do not auto-upload

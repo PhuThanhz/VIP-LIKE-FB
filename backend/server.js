@@ -1983,6 +1983,14 @@ const AVATAR_MAX_PAGES_PER_RUN = 200;
 const AVATAR_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 let activeAvatarJob = null; // { cancel: () => void }
 
+// Avatar changes open the same browser profile (via_<uid>) as buff runs, so they take the Via's lane too.
+// Returns why the lane is not free right now, or '' when it can be taken at once.
+function avatarLaneBusyReason(uid) {
+  if (busyBuffLanes.has(uid)) return 'Via này đang chạy bài, hãy đợi bài xong rồi đổi avatar';
+  if (busyBuffLanes.size >= getBuffParallelVias()) return 'Các Via khác đang chạy bài, hãy đợi một bài xong rồi đổi avatar';
+  return '';
+}
+
 app.get('/api/avatars/presets', (req, res) => {
   try {
     const presets = avatarTool.getAvatarPresets();
@@ -2228,6 +2236,9 @@ app.post('/api/avatars/update-stream', async (req, res) => {
   if (activeAvatarJob) {
     return res.status(409).json({ success: false, error: 'Đang có tác vụ đổi avatar khác chạy, hãy đợi hoặc bấm Dừng' });
   }
+  const laneUid = fbBuffTool.getUserIdFromCookie(cookieString);
+  const busyReason = avatarLaneBusyReason(laneUid);
+  if (busyReason) return res.status(409).json({ success: false, error: busyReason });
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -2254,26 +2265,33 @@ app.post('/api/avatars/update-stream', async (req, res) => {
 
   try {
     sendEvent({ type: 'INIT', total: cleanPages.length });
-    const result = await avatarTool.bulkUpdateFanpageAvatars(
-      cookieString,
-      cleanPages,
-      {
-        presetCategory,
-        customImages: images,
-        delaySeconds: Math.min(60, Math.max(1, Number(delaySeconds) || 4)),
-        proxyUrl: proxyUrl || '',
-        shouldStop: () => isCancelled || isEmergencyStopped(),
-      },
-      (evt) => {
-        if (evt?.type === 'PAGE_FINISH' && evt.status === 'SUCCESS' && libraryByPage[String(evt.pageId)]) {
-          avatarLibrary.markUsed(libraryByPage[String(evt.pageId)], evt.pageId);
+    let laneLost = false;
+    const result = await withBuffLane(laneUid, (fence) =>
+      avatarTool.bulkUpdateFanpageAvatars(
+        cookieString,
+        cleanPages,
+        {
+          presetCategory,
+          customImages: images,
+          delaySeconds: Math.min(60, Math.max(1, Number(delaySeconds) || 4)),
+          proxyUrl: proxyUrl || '',
+          shouldStop: () => {
+            if (fence.isStale()) laneLost = true;
+            return laneLost || isCancelled || isEmergencyStopped();
+          },
+        },
+        (evt) => {
+          fence.touch();
+          if (evt?.type === 'PAGE_FINISH' && evt.status === 'SUCCESS' && libraryByPage[String(evt.pageId)]) {
+            avatarLibrary.markUsed(libraryByPage[String(evt.pageId)], evt.pageId);
+          }
+          sendEvent(evt);
         }
-        sendEvent(evt);
-      }
+      )
     );
     sendEvent({
       type: 'DONE',
-      stopped: isCancelled,
+      stopped: isCancelled || laneLost,
       total: result.total,
       updatedCount: result.updatedCount,
       details: result.details,
@@ -2309,6 +2327,8 @@ app.post('/api/avatars/update-via-stream', async (req, res) => {
   if (activeAvatarJob) {
     return res.status(409).json({ success: false, error: 'Đang có tác vụ đổi avatar khác chạy, hãy đợi hoặc bấm Dừng' });
   }
+  const busyReason = avatarLaneBusyReason(uid);
+  if (busyReason) return res.status(409).json({ success: false, error: busyReason });
 
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
@@ -2337,12 +2357,14 @@ app.post('/api/avatars/update-via-stream', async (req, res) => {
   try {
     sendEvent({ type: 'INIT', total: 1 });
     sendEvent({ type: 'PAGE_START', index: 1, total: 1, pageId: uid, pageName, status: 'RUNNING' });
-    await avatarTool.updateViaProfileAvatar(cookieString, {
-      image,
-      presetCategory,
-      proxyUrl,
-      shouldStop: () => isCancelled || isEmergencyStopped(),
-    });
+    await withBuffLane(uid, (fence) =>
+      avatarTool.updateViaProfileAvatar(cookieString, {
+        image,
+        presetCategory,
+        proxyUrl,
+        shouldStop: () => fence.isStale() || isCancelled || isEmergencyStopped(),
+      })
+    );
     ok = true;
     sendEvent({ type: 'PAGE_FINISH', index: 1, total: 1, pageId: uid, pageName, status: 'SUCCESS' });
   } catch (err) {
@@ -2521,6 +2543,7 @@ app.post('/api/buff-like', async (req, res) => {
     dripFeedMode = false,
     dripDurationMinutes = 30,
     customerTag = '',
+    kpiTarget = 0,
   } = req.body;
 
   if (!cookieString || !targetUrl) {

@@ -10,6 +10,7 @@ const { chromium } = require('playwright');
 const axios = require('axios');
 const path = require('path');
 const fs = require('fs');
+const { pipeline } = require('stream/promises');
 const { getDeviceForUid, applyFingerprintToContext } = require('./device-fingerprints');
 const { parseCookieString, parseProxy } = require('./fb-buff-tool');
 const browserPool = require('./browser-pool');
@@ -357,6 +358,8 @@ function getAvatarPresets() {
   };
 }
 
+const DOWNLOAD_TIMEOUT_MS = 30000;
+
 /**
  * Downloads an image from a URL to a temp folder on disk for Playwright to upload
  */
@@ -364,23 +367,16 @@ async function downloadImageToTemp(url, prefix = 'avatar') {
   const filename = `${prefix}_${Date.now()}_${Math.random().toString(36).substring(2, 7)}.jpg`;
   const filePath = path.join(TEMP_AVATARS_DIR, filename);
 
-  const writer = fs.createWriteStream(filePath);
-  const response = await axios({
-    url,
-    method: 'GET',
-    responseType: 'stream',
-    timeout: 15000,
-  });
-
-  response.data.pipe(writer);
-
-  return new Promise((resolve, reject) => {
-    writer.on('finish', () => resolve(filePath));
-    writer.on('error', (err) => {
-      fs.unlink(filePath, () => {});
-      reject(err);
-    });
-  });
+  // One deadline for the whole download: axios' own timeout only catches a silent connection, not a very slow one
+  const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+  try {
+    const response = await axios({ url, method: 'GET', responseType: 'stream', timeout: 15000, signal });
+    await pipeline(response.data, fs.createWriteStream(filePath), { signal });
+    return filePath;
+  } catch (err) {
+    await fs.promises.unlink(filePath).catch(() => {});
+    throw new Error(`Không tải được ảnh mẫu: ${signal.aborted ? 'mạng quá chậm' : err.message === 'aborted' ? 'mạng bị ngắt giữa chừng' : err.message}`);
+  }
 }
 
 // =============================================================================
