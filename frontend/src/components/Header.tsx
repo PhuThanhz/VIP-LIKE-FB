@@ -1,6 +1,6 @@
 import React, { useState, lazy, Suspense } from 'react';
 import { Tooltip } from 'antd';
-import { MenuUnfoldOutlined, MenuFoldOutlined, SafetyCertificateOutlined, DashboardOutlined } from '@ant-design/icons';
+import { MenuOutlined, SafetyCertificateOutlined, DashboardOutlined } from '@ant-design/icons';
 const SystemTelemetryModal = lazy(() =>
   import('./common/SystemTelemetryModal').then((m) => ({ default: m.SystemTelemetryModal }))
 );
@@ -45,7 +45,7 @@ const HeaderComponent: React.FC<HeaderProps> = ({
               onClick={onToggleCollapse}
               className="w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-slate-300 hover:text-slate-100 hover:bg-white/[0.1] transition-all cursor-pointer"
             >
-              {collapsed ? <MenuUnfoldOutlined className="text-sm" /> : <MenuFoldOutlined className="text-sm" />}
+              <MenuOutlined className="text-base" />
             </button>
           </Tooltip>
 
