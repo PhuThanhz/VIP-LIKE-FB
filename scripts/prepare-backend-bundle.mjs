@@ -35,6 +35,7 @@ const RUNTIME_FILES = [
   'fb-posted-time.js',
   'browser-pool.js',
   'avatar-tool.js',
+  'avatar-library.js',
   'device-fingerprints.js',
   'telegram-alert.js',
   'page-post-registry.js',
