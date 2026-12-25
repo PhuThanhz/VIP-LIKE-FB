@@ -183,10 +183,10 @@ html[data-wall='soft'] { --surface: linear-gradient(160deg, rgba(128, 146, 255, 
 }
 
 /* ---------- Sidebar menu ---------- */
-/* Its own clear blue: the shared glass surface looked gray-purple here */
+/* Opaque neutral graphite: glass picked up the blue glow of the background here */
 html .app-sider.app-sider {
-  background: linear-gradient(180deg, #2c68e6 0%, #2150c2 45%, #1a3c98 100%) !important;
-  border-color: rgba(255, 255, 255, 0.2) !important;
+  background: linear-gradient(180deg, #47434f 0%, #383540 50%, #2d2a34 100%) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
 }
 .app-sider .ant-menu { background: transparent !important; }
 .app-sider .ant-menu-item-group-title {
@@ -208,7 +208,7 @@ html .app-sider.app-sider {
 .app-sider .ant-menu-item-selected,
 .app-sider .ant-menu-item-selected:hover {
   background: rgba(255, 255, 255, 0.24) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 8px 18px -12px rgba(4, 12, 50, 0.7);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 8px 18px -12px rgba(0, 0, 0, 0.6);
   color: #fff !important;
   font-weight: 600;
 }
