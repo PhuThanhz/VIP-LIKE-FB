@@ -72,6 +72,7 @@ const {
 const { generateSeedingComments } = require('./ai-seeding');
 const avatarTool = require('./avatar-tool');
 const avatarLibrary = require('./avatar-library');
+const { encryptBackup, openBackup } = require('./backup-file');
 const telemetry = require('./telemetry');
 
 const app = express();
@@ -2772,115 +2773,125 @@ app.post('/api/system/housekeeping', async (req, res) => {
   }
 });
 
-app.get('/api/system/backup', async (req, res) => {
+// Never copied between machines: what is stopped right now and which report was already sent
+const dropMachineState = ({ isEmergencyStopped, emergencyReason, emergencyStoppedAt, lastDailyReportDate, ...rest }) => rest;
+const accountUid = (a) =>
+  String(a.platformAccountId || (String(a.cookieString || a.accessToken || '').match(/c_user=([^;\s]+)/) || [])[1] || '');
+const monitorKey = (m) => String(m?.targetUrl || '').trim().toLowerCase();
+
+// Vias (with cookies), Pages, monitors and settings, encrypted with the given password. ADMIN only.
+app.post('/api/system/backup', requireAdmin, async (req, res) => {
   try {
+    // The list helpers return an empty or cached list when the database is down: fail instead of saving half a backup
+    await db.getPool().execute('SELECT 1');
     const accounts = await db.getSocialAccounts();
-    const pageAccesses = await db.getFacebookPageAccesses().catch(() => []);
-    const monitors = (loadBuffMonitors().monitors || []).map(({ seenPostUrls, postLog, ...rest }) => rest);
-    const settings = loadBuffSettings();
-    const pagesCache = typeof fbBuffTool.loadPagesCache === 'function' ? fbBuffTool.loadPagesCache() : {};
-    return res.json({
-      success: true,
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      data: {
+    const monitors = loadBuffMonitors().monitors.map(({ seenPostUrls, postLog, ...rest }) => rest);
+    const file = await encryptBackup(
+      {
         accounts,
-        pageAccesses,
+        pageAccesses: await db.getFacebookPageAccesses(),
         monitors,
-        settings,
-        pagesCache,
+        settings: dropMachineState(loadBuffSettings()),
+        pagesCache: fbBuffTool.loadPagesCache(),
+        commentTemplates: Array.isArray(req.body?.commentTemplates) ? req.body.commentTemplates : [],
       },
-    });
+      req.body?.password
+    );
+    return res.json({ success: true, file, vias: accounts.length, monitors: monitors.length });
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(err.status || 500).json({ success: false, error: err.message });
   }
 });
 
-app.post('/api/system/restore', async (req, res) => {
+// { file, password, preview, restoreSettings }. With preview, only reports what the file would add.
+// Nothing already here is replaced, except the settings when restoreSettings is true.
+app.post('/api/system/restore', requireAdmin, async (req, res) => {
   try {
-    const payload = req.body?.data || req.body;
-    if (!payload || typeof payload !== 'object') {
-      return res.status(400).json({ success: false, error: 'File sao lưu không hợp lệ.' });
+    const { file, password, preview = false, restoreSettings = false } = req.body || {};
+    const data = await openBackup(file, password);
+    const list = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+
+    await db.getPool().execute('SELECT 1');
+    const seenUids = new Set((await db.getSocialAccounts()).map(accountUid).filter(Boolean));
+    const accounts = list(data.accounts).filter((a) => {
+      const uid = accountUid(a);
+      if (!(a.cookieString || a.accessToken) || (uid && seenUids.has(uid))) return false;
+      if (uid) seenUids.add(uid);
+      return true;
+    });
+    const pages = list(data.pageAccesses).filter((p) => p.id && p.personalProfileId);
+    const seenUrls = new Set(loadBuffMonitors().monitors.map(monitorKey));
+    const monitors = list(data.monitors).filter((m) => {
+      const key = monitorKey(m);
+      if (!key || seenUrls.has(key)) return false;
+      seenUrls.add(key);
+      return true;
+    });
+    const settings = data.settings && typeof data.settings === 'object' ? dropMachineState(data.settings) : null;
+
+    if (preview) {
+      return res.json({
+        success: true,
+        vias: { total: list(data.accounts).length, added: accounts.length },
+        pages: { total: pages.length },
+        monitors: { total: list(data.monitors).length, added: monitors.length },
+        hasSettings: Boolean(settings),
+      });
     }
 
-    let importedVias = 0;
-    let importedPages = 0;
-    let importedMonitors = 0;
+    for (const acc of accounts) {
+      const saved = await db.addSocialAccount({
+        userId: acc.userId || 1,
+        platform: acc.platform || 'FACEBOOK_PROFILE',
+        platformAccountId: accountUid(acc),
+        cookieString: acc.cookieString || acc.accessToken,
+        pageName: acc.pageName || `Via ${accountUid(acc)}`,
+        accountType: acc.accountType || 'PERSONAL_PROFILE_COOKIE',
+        proxyUrl: acc.proxyUrl || '',
+      });
+      if (!saved.dbSaved) throw new Error('Không lưu được Via vào cơ sở dữ liệu. Hãy thử khôi phục lại');
+      // New rows start as OK: keep the warning on Vias whose cookie was already dead
+      if (acc.tokenStatus && acc.tokenStatus !== 'OK') await db.updateSocialAccount(saved.id, { tokenStatus: acc.tokenStatus });
+    }
+    if (accounts.length) accountsMutationEpoch++;
 
-    if (Array.isArray(payload.accounts) && payload.accounts.length > 0) {
-      const existing = await db.getSocialAccounts();
-      const existingUids = new Set(
-        existing
-          .map((a) => String(a.platformAccountId || (String(a.cookieString || a.accessToken || '').match(/c_user=([^;\s]+)/) || [])[1] || ''))
-          .filter(Boolean)
-      );
-      for (const acc of payload.accounts) {
-        if (!acc || (!acc.cookieString && !acc.accessToken)) continue;
-        const cookieStr = acc.cookieString || acc.accessToken || '';
-        const uid = String(acc.platformAccountId || (cookieStr.match(/c_user=([^;\s]+)/) || [])[1] || '');
-        if (uid && existingUids.has(uid)) continue;
-        await db.addSocialAccount({
-          userId: acc.userId || 1,
-          platform: acc.platform || 'FACEBOOK_PROFILE',
-          platformAccountId: uid,
-          cookieString: cookieStr,
-          pageName: acc.pageName || (uid ? `Via ${uid}` : 'Via'),
-          accountType: acc.accountType || 'PERSONAL_PROFILE_COOKIE',
-          proxyUrl: acc.proxyUrl || '',
-        });
-        if (uid) existingUids.add(uid);
-        importedVias++;
+    const byVia = new Map();
+    for (const p of pages) {
+      const viaId = String(p.personalProfileId);
+      if (!byVia.has(viaId)) byVia.set(viaId, { name: p.profileName || '', pages: [] });
+      byVia.get(viaId).pages.push({ id: p.id, name: p.name, verified: p.verificationStatus === 'VERIFIED' });
+    }
+    for (const [viaId, group] of byVia) {
+      const saved = await db.saveFacebookPageAccesses(group.pages, viaId, group.name);
+      if (!saved.success) throw new Error('Không lưu được danh sách Page. Hãy thử khôi phục lại');
+    }
+    if (data.pagesCache && typeof data.pagesCache === 'object' && !Array.isArray(data.pagesCache)) {
+      fbBuffTool.savePagesCache({ ...data.pagesCache, ...fbBuffTool.loadPagesCache() });
+    }
+
+    if (monitors.length) {
+      const current = loadBuffMonitors();
+      const usedIds = new Set(current.monitors.map((m) => m.id));
+      for (const m of monitors) {
+        const id = m.id && !usedIds.has(m.id) ? m.id : `mon_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+        usedIds.add(id);
+        // Paused, so a restore never starts liking posts by itself
+        current.monitors.push({ ...m, id, status: 'PAUSED' });
       }
+      saveBuffMonitors(current);
     }
-
-    if (Array.isArray(payload.pageAccesses) && payload.pageAccesses.length > 0) {
-      const byVia = new Map();
-      for (const pg of payload.pageAccesses) {
-        const pid = String(pg.personalProfileId || '');
-        if (!pid || !pg.id) continue;
-        if (!byVia.has(pid)) byVia.set(pid, { profileName: pg.profileName || '', pages: [] });
-        byVia.get(pid).pages.push({ id: pg.id, name: pg.name, verified: pg.verificationStatus === 'VERIFIED' });
-      }
-      for (const [pid, group] of byVia.entries()) {
-        const r = await db.saveFacebookPageAccesses(group.pages, pid, group.profileName);
-        importedPages += Number(r?.count || group.pages.length);
-      }
-    }
-
-    if (payload.pagesCache && typeof payload.pagesCache === 'object' && typeof fbBuffTool.savePagesCache === 'function') {
-      const currentCache = fbBuffTool.loadPagesCache();
-      fbBuffTool.savePagesCache({ ...currentCache, ...payload.pagesCache });
-    }
-
-    if (Array.isArray(payload.monitors) && payload.monitors.length > 0) {
-      const monData = loadBuffMonitors();
-      const existingByUrl = new Set((monData.monitors || []).map((m) => String(m.targetUrl || '').trim().toLowerCase()));
-      for (const m of payload.monitors) {
-        const u = String(m?.targetUrl || '').trim().toLowerCase();
-        if (!u || existingByUrl.has(u)) continue;
-        monData.monitors.push({
-          ...m,
-          id: m.id || `mon_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        });
-        existingByUrl.add(u);
-        importedMonitors++;
-      }
-      if (importedMonitors > 0) saveBuffMonitors(monData);
-    }
-
-    if (payload.settings && typeof payload.settings === 'object') {
-      const merged = { ...loadBuffSettings(), ...payload.settings };
-      saveBuffSettings(merged);
-    }
+    if (restoreSettings && settings && !saveBuffSettings(settings)) throw new Error('Không lưu được cài đặt');
 
     return res.json({
       success: true,
-      importedVias,
-      importedPages,
-      importedMonitors,
+      importedVias: accounts.length,
+      importedPages: pages.length,
+      importedMonitors: monitors.length,
+      restoredSettings: Boolean(restoreSettings && settings),
+      commentTemplates: list(data.commentTemplates),
     });
   } catch (err) {
-    return res.status(500).json({ success: false, error: err.message });
+    return res.status(err.status || 500).json({ success: false, code: err.code, error: err.message });
   }
 });
 

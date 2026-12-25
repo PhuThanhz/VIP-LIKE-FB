@@ -36,6 +36,7 @@ const RUNTIME_FILES = [
   'browser-pool.js',
   'avatar-tool.js',
   'avatar-library.js',
+  'backup-file.js',
   'device-fingerprints.js',
   'telegram-alert.js',
   'page-post-registry.js',

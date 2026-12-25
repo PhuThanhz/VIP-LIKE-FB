@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Alert, App, Input, Button, Switch, ConfigProvider, Select, Tag } from 'antd';
-import { SendOutlined, ReloadOutlined, CaretRightOutlined, DeleteOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { SendOutlined, ReloadOutlined, CaretRightOutlined, DeleteOutlined } from '@ant-design/icons';
 import { isAdmin, useCurrentUser } from '../auth/session';
 import api from '../config/axios';
+import { BackupSection } from '../components/common/BackupSection';
 import { isTauri } from '../utils/tauriBridge';
 import { checkForUpdate, setUpdateDialog, useAppUpdate } from '../update/appUpdate';
 
@@ -135,86 +136,12 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
   const [sendingScenario, setSendingScenario] = useState<string | null>(null);
   const [retentionDays, setRetentionDays] = useState<number>(60);
   const [pruningData, setPruningData] = useState<boolean>(false);
-  const [exportingBackup, setExportingBackup] = useState<boolean>(false);
-  const [restoringBackup, setRestoringBackup] = useState<boolean>(false);
-  const restoreInputRef = useRef<HTMLInputElement | null>(null);
   const [lastPruneResult, setLastPruneResult] = useState<{
     retentionDays: number;
     deletedLogs: number;
     deletedHistory: number;
     deletedNotifications: number;
   } | null>(null);
-
-  const handleExportBackup = async () => {
-    setExportingBackup(true);
-    try {
-      const res = await api.get('/system/backup');
-      if (!res.data?.success) {
-        message.error(res.data?.error || 'Không xuất được file sao lưu');
-        return;
-      }
-      let commentTemplates: any[] = [];
-      try {
-        const raw = localStorage.getItem('viplike_comment_templates_v1');
-        if (raw) commentTemplates = JSON.parse(raw);
-      } catch {}
-      const bundle = {
-        ...res.data,
-        data: {
-          ...res.data.data,
-          commentTemplates,
-        },
-      };
-      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `viplike-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      message.success(`Đã xuất sao lưu (${res.data.data?.accounts?.length || 0} Via, ${res.data.data?.monitors?.length || 0} monitor).`);
-    } catch (err: any) {
-      message.error(err.response?.data?.error || err.message || 'Lỗi khi xuất sao lưu');
-    } finally {
-      setExportingBackup(false);
-    }
-  };
-
-  const handleRestoreFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setRestoringBackup(true);
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const data = parsed?.data || parsed;
-      const res = await api.post('/system/restore', { data });
-      if (Array.isArray(data?.commentTemplates) && data.commentTemplates.length > 0) {
-        try {
-          const curRaw = localStorage.getItem('viplike_comment_templates_v1');
-          const cur = curRaw ? JSON.parse(curRaw) : [];
-          const seenNames = new Set((Array.isArray(cur) ? cur : []).map((t: any) => t.name));
-          const merged = [
-            ...(Array.isArray(cur) ? cur : []),
-            ...data.commentTemplates.filter((t: any) => t?.name && !seenNames.has(t.name)),
-          ].slice(0, 30);
-          localStorage.setItem('viplike_comment_templates_v1', JSON.stringify(merged));
-        } catch {}
-      }
-      if (res.data?.success) {
-        message.success(
-          `Đã khôi phục: +${res.data.importedVias || 0} Via, +${res.data.importedPages || 0} Page, +${res.data.importedMonitors || 0} monitor.`
-        );
-      } else {
-        message.error(res.data?.error || 'Khôi phục thất bại');
-      }
-    } catch (err: any) {
-      message.error(err.response?.data?.error || err.message || 'File sao lưu không hợp lệ');
-    } finally {
-      setRestoringBackup(false);
-    }
-  };
 
   const handleRunHousekeeping = async () => {
     setPruningData(true);
@@ -676,35 +603,9 @@ export const SystemSettingsPage: React.FC<SystemSettingsPageProps> = React.memo(
               Dọn dữ liệu cũ ngay
             </Button>
           </div>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-t border-slate-800/80">
-            <div className="text-xs text-slate-300">
-              <span className="font-medium text-slate-200">Sao lưu &amp; Khôi phục dữ liệu</span>
-              <span className="block text-[11px] text-slate-500 mt-0.5">
-                Chuyển Via, Page và cài đặt sang máy khác. File có cookie, đừng gửi cho người lạ.
-              </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <input
-                ref={restoreInputRef}
-                type="file"
-                accept=".json,application/json"
-                className="hidden"
-                onChange={handleRestoreFileChange}
-              />
-              <Button size="small" icon={<DownloadOutlined />} loading={exportingBackup} onClick={handleExportBackup}>
-                Xuất sao lưu
-              </Button>
-              <Button
-                size="small"
-                icon={<UploadOutlined />}
-                loading={restoringBackup}
-                onClick={() => restoreInputRef.current?.click()}
-              >
-                Khôi phục
-              </Button>
-            </div>
-          </div>
         </Section>
+
+        <BackupSection />
 
         {/* Notification history (collapsed) */}
         <section className="app-surface rounded-2xl">
