@@ -183,14 +183,9 @@ html[data-wall='soft'] { --surface: linear-gradient(160deg, rgba(128, 146, 255, 
 }
 
 /* ---------- Sidebar menu ---------- */
-/* Opaque midnight navy, close to the wallpapers; a lighter gray or glass looked muddy here */
-html .app-sider.app-sider {
-  background: linear-gradient(180deg, #161d3a 0%, #10152b 50%, #0b0f20 100%) !important;
-  border-color: rgba(150, 175, 255, 0.18) !important;
-}
 .app-sider .ant-menu { background: transparent !important; }
 .app-sider .ant-menu-item-group-title {
-  color: rgba(200, 212, 245, 0.7) !important;
+  color: rgba(255, 255, 255, 0.78) !important;
   font-size: 12px !important;
   font-weight: 600 !important;
   padding: 14px 14px 5px !important;
@@ -204,7 +199,7 @@ html .app-sider.app-sider {
   font-weight: 500;
   color: rgba(255, 255, 255, 0.95) !important;
 }
-.app-sider .ant-menu-item:hover { background: rgba(255, 255, 255, 0.08) !important; }
+.app-sider .ant-menu-item:hover { background: rgba(255, 255, 255, 0.12) !important; }
 .app-sider .ant-menu-item-selected,
 .app-sider .ant-menu-item-selected:hover {
   background: var(--accent-fill) !important;
